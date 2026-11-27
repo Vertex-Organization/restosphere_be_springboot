@@ -845,6 +845,11 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             }
             case "reject" -> {
                 require(r, Reservation.Status.PENDING);
+                // The guest kept their side; refusing after taking the money needs a manager.
+                if (paidDeposit(r))
+                    throw ApiException.conflict(
+                            "Đơn đã nhận cọc, không thể từ chối. Hãy xếp bàn hoặc nhờ quản lý"
+                                    + " duyệt.");
                 required(c, "reason", 1000);
                 r.setStatus(Reservation.Status.REJECTED);
                 mailer.send(

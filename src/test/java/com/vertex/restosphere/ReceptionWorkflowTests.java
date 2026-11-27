@@ -925,6 +925,40 @@ class ReceptionWorkflowTests {
     }
 
     @Test
+    void receptionCannotRejectABookingWhoseDepositWasReceived() {
+        var reception = user(Role.RECEPTIONIST);
+        var area = area("Paid reject");
+        table(area, 4);
+        var items = List.of(map("dishId", id(dish("200000")), "quantity", 1));
+        var paid =
+                byCode(
+                        reservations
+                                .createPublic(webBooking(area, "0905000006", items))
+                                .get("code")
+                                .toString());
+        var unpaid =
+                byCode(
+                        reservations
+                                .createPublic(webBooking(area, "0905000007", items))
+                                .get("code")
+                                .toString());
+        payDeposit(paid);
+
+        var e =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                run(
+                                        reception, "type", "reject", "id", id(paid), "reason",
+                                        "Hết bàn"));
+        assertEquals(409, e.getStatus().value());
+        assertEquals(Reservation.Status.PENDING, paid.getStatus());
+
+        run(reception, "type", "reject", "id", id(unpaid), "reason", "Hết bàn");
+        assertEquals(Reservation.Status.REJECTED, unpaid.getStatus());
+    }
+
+    @Test
     void webBookingEmailsOnlyOnceReceptionConfirms() {
         var reception = user(Role.RECEPTIONIST);
         var area = area("Confirm email");
