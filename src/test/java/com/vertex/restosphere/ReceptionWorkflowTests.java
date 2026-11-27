@@ -617,6 +617,42 @@ class ReceptionWorkflowTests {
         assertDoesNotThrow(() -> reservations.createPublic(groupInput(soon.plusDays(2), area, 20)));
     }
 
+    @Test
+    void overlappingWebBookingOnOnePhoneAsksBeforeCreating() {
+        var area = area("Dup");
+        table(area, 4);
+        table(area, 4);
+        db.lock().setOpeningHours(null);
+        var at = LocalDateTime.now(ZoneId.of(db.lock().getTimezone())).plusDays(2).withHour(19);
+        var original = groupInput(at, area, 2);
+        original.put("phone", "0903111222");
+        var first = reservations.createPublic(original);
+        long before = db.query(Reservation.class, "from Reservation r").size();
+
+        var again = groupInput(at.plusMinutes(30), area, 2);
+        again.put("phone", "+84 903 111 222");
+        var e = assertThrows(ApiException.class, () -> reservations.createPublic(again));
+        assertEquals(409, e.getStatus().value());
+        assertEquals("duplicate", e.getField());
+        assertFalse(e.getMessage().contains(first.get("code").toString()));
+        assertEquals(before, db.query(Reservation.class, "from Reservation r").size());
+
+        var later = groupInput(at.plusHours(3), area, 2);
+        later.put("phone", "0903111222");
+        assertDoesNotThrow(() -> reservations.createPublic(later));
+        again.put("confirmDuplicate", true);
+        var second = byCode(reservations.createPublic(again).get("code").toString());
+        assertTrue(
+                db.query(
+                                AuditLog.class,
+                                "from AuditLog h where h.targetId=?1 and h.action=?2",
+                                second.getId(),
+                                "duplicate-phone")
+                        .getFirst()
+                        .getDescription()
+                        .contains(first.get("code").toString()));
+    }
+
     Map<String, Object> groupInput(LocalDateTime at, Area area, int guests) {
         var time = at.format(DateTimeFormatter.ofPattern("HH:mm"));
         var input = new HashMap<>(hoursInput(at.toLocalDate().toString(), time, area));

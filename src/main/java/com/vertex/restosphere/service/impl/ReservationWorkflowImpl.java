@@ -48,6 +48,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     static final int DEPOSIT_WINDOW_MINUTES = 15;
     static final int LARGE_GROUP_GUESTS = 20;
     static final int LARGE_GROUP_NOTICE_HOURS = 24;
+    static final String DUPLICATE_FIELD = "duplicate";
     static final java.util.regex.Pattern HOURS =
             java.util.regex.Pattern.compile(
                     "(\\d{1,2})[:h](\\d{2})\\s*[-–]\\s*(\\d{1,2})[:h](\\d{2})");
@@ -130,6 +131,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                                 ? Reservation.Source.WALK_IN
                                 : Reservation.Source.PHONE);
         fill(r, input, web, walkIn);
+        var duplicates = web ? overlappingSamePhone(r) : List.<Reservation>of();
+        if (!duplicates.isEmpty() && !Boolean.TRUE.equals(input.get("confirmDuplicate")))
+            throw duplicateConflict(duplicates.getFirst());
         r.setCode(newCode(Instant.now()));
         db.save(r);
         history(
@@ -137,6 +141,14 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 actor,
                 "CREATED",
                 walkIn ? "Khách trực tiếp đã đến" : web ? "Khách đặt bàn qua web" : "Tạo lịch đặt");
+        if (!duplicates.isEmpty())
+            history(
+                    r,
+                    null,
+                    "duplicate-phone",
+                    "Khách xác nhận đặt thêm dù trùng giờ với "
+                            + String.join(
+                                    ", ", duplicates.stream().map(Reservation::getCode).toList()));
         var tableIds = tableIds(input);
         if (walkIn && tableIds.isEmpty())
             throw invalid("tableId", "Chọn bàn trống cho khách trực tiếp.");
@@ -159,6 +171,30 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             if (!web && !Boolean.TRUE.equals(input.get("counter"))) tryOpenDepositLink(r, actor);
         }
         return r;
+    }
+
+    // Not a block: a second overlapping web booking on one phone is usually a double submit, so the
+    // guest is asked once; the other booking's code is never revealed to an anonymous caller.
+    private List<Reservation> overlappingSamePhone(Reservation r) {
+        return db.query(
+                Reservation.class,
+                "from Reservation o where o.phone in ?1 and o.status in ?2 and o.startsAt<?3 and"
+                        + " o.endsAt>?4 order by o.startsAt",
+                phoneVariants(r.getPhone()),
+                ACTIVE,
+                r.getEndsAt(),
+                r.getStartsAt());
+    }
+
+    private ApiException duplicateConflict(Reservation other) {
+        var at =
+                other.getStartsAt()
+                        .atZone(ZoneId.of(db.lock().getTimezone()))
+                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM"));
+        return new ApiException(
+                org.springframework.http.HttpStatus.CONFLICT,
+                "Số điện thoại này đã có lịch đặt lúc " + at + " trùng khung giờ.",
+                DUPLICATE_FIELD);
     }
 
     // Online deposits go through payOS only: if it is down the booking is refused, not left unpaid.
