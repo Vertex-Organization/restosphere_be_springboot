@@ -22,6 +22,7 @@ public record ManagerReservationResponse(
         Instant until,
         UUID tableId,
         String tableCode,
+        List<UUID> tableIds,
         Reservation.Status status,
         String employeeId,
         String note,

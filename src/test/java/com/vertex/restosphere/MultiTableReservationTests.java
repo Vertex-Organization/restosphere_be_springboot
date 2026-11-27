@@ -199,6 +199,80 @@ class MultiTableReservationTests {
         assertEquals(409, e.getStatus().value());
     }
 
+    String pendingBooking(int guests) {
+        var input =
+                map(
+                        "customer",
+                        map("name", "Group", "phone", "0907000003"),
+                        "startsAt",
+                        Instant.now().plusSeconds(7200).toString(),
+                        "guests",
+                        guests,
+                        "duration",
+                        120,
+                        "areaId",
+                        id(area),
+                        "notes",
+                        "");
+        return workspace
+                .command(id(reception), map("type", "create", "input", input))
+                .get("reservationId")
+                .toString();
+    }
+
+    List<UUID> assignedTables(String reservationId) {
+        return db
+                .query(
+                        ReservationTable.class,
+                        "from ReservationTable a where a.reservation.id=?1",
+                        UUID.fromString(reservationId))
+                .stream()
+                .map(a -> a.getTable().getId())
+                .toList();
+    }
+
+    @Test
+    void confirmCombinesFewestFreeTablesWhenNoSingleTableFits() {
+        seatedBooking(6);
+        var big = table(8);
+        var mid = table(6);
+        table(2);
+        table(20).setStatus(TableStatus.OUT_OF_SERVICE);
+
+        String id = pendingBooking(12);
+        run("type", "confirm", "id", id);
+
+        assertEquals(
+                java.util.Set.of(big.getId(), mid.getId()),
+                java.util.Set.copyOf(assignedTables(id)));
+        assertEquals(Reservation.Status.CONFIRMED, db.get(Reservation.class, id).getStatus());
+    }
+
+    @Test
+    void confirmPrefersTheSmallestSingleTable() {
+        seatedBooking(6);
+        table(10);
+        var snug = table(8);
+        table(2);
+
+        String id = pendingBooking(7);
+        run("type", "confirm", "id", id);
+
+        assertEquals(List.of(snug.getId()), assignedTables(id));
+    }
+
+    @Test
+    void confirmFailsWhenFreeTablesCannotSeatTheGroup() {
+        seatedBooking(6);
+        table(2);
+        table(2);
+
+        String id = pendingBooking(6);
+
+        assertThrows(ApiException.class, () -> run("type", "confirm", "id", id));
+        assertTrue(assignedTables(id).isEmpty());
+    }
+
     @Test
     void payingTheSharedBillClosesEverySessionOfTheBooking() {
         var r = seatedBooking(6);

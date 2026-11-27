@@ -27,6 +27,7 @@ import com.vertex.restosphere.service.RestaurantLock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,9 +115,13 @@ public class ManagerReservationServiceImpl implements ManagerReservationService 
         }
         RestaurantTable table =
                 tables.findById(req.tableId()).orElseThrow(() -> ApiException.notFound("Table"));
-        ReservationTable current = reservationWorkflow.assignment(r);
-        String oldCode = current == null ? "chưa có bàn" : current.getTable().getCode();
-        if (current != null && current.getTable().getId().equals(table.getId())) {
+        List<ReservationTable> current = reservationWorkflow.assignments(r);
+        String oldCode =
+                current.isEmpty()
+                        ? "chưa có bàn"
+                        : String.join(
+                                " + ", current.stream().map(a -> a.getTable().getCode()).toList());
+        if (current.size() == 1 && current.getFirst().getTable().getId().equals(table.getId())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Choose a different table");
         }
         if (r.getStatus() == Reservation.Status.ARRIVED
@@ -150,13 +155,16 @@ public class ManagerReservationServiceImpl implements ManagerReservationService 
             return List.of();
         }
         List<UUID> ids = list.stream().map(Reservation::getId).toList();
-        Map<UUID, RestaurantTable> tableByReservation = new HashMap<>();
-        reservationTables
-                .findWithTableByReservationIdIn(ids)
-                .forEach(
-                        a ->
-                                tableByReservation.putIfAbsent(
-                                        a.getReservation().getId(), a.getTable()));
+        Map<UUID, List<RestaurantTable>> tablesByReservation =
+                reservationTables.findWithTableByReservationIdIn(ids).stream()
+                        .sorted(
+                                Comparator.comparing(ReservationTable::getCreatedAt)
+                                        .thenComparing(a -> a.getId().toString()))
+                        .collect(
+                                Collectors.groupingBy(
+                                        a -> a.getReservation().getId(),
+                                        Collectors.mapping(
+                                                ReservationTable::getTable, Collectors.toList())));
         Map<UUID, List<ReservationItem>> itemsByReservation =
                 reservationItems.findWithMenuItemByReservationIdIn(ids).stream()
                         .collect(Collectors.groupingBy(i -> i.getReservation().getId()));
@@ -168,7 +176,9 @@ public class ManagerReservationServiceImpl implements ManagerReservationService 
         return list.stream()
                 .map(
                         r -> {
-                            RestaurantTable t = tableByReservation.get(r.getId());
+                            List<RestaurantTable> assigned =
+                                    tablesByReservation.getOrDefault(r.getId(), List.of());
+                            RestaurantTable t = assigned.isEmpty() ? null : assigned.getFirst();
                             UUID employee = employeeByReservation.get(r.getId());
                             List<ManagerReservationResponse.Preorder> preorder =
                                     itemsByReservation.getOrDefault(r.getId(), List.of()).stream()
@@ -196,6 +206,7 @@ public class ManagerReservationServiceImpl implements ManagerReservationService 
                                     r.getEndsAt(),
                                     t == null ? null : t.getId(),
                                     t == null ? null : t.getCode(),
+                                    assigned.stream().map(RestaurantTable::getId).toList(),
                                     r.getStatus(),
                                     employee == null ? "" : employee.toString(),
                                     str(r.getNote()),

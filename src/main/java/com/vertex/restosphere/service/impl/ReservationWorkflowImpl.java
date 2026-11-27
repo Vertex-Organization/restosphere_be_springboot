@@ -630,45 +630,92 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     }
 
     void ensureFree(Reservation r, RestaurantTable table, Instant start, Instant end) {
-        long buffer = db.lock().getBufferMinutes() * 60L;
-        boolean clash =
-                db
-                        .query(
-                                ReservationTable.class,
-                                "from ReservationTable a where a.table=?1 and a.reservation.status"
-                                        + " in ?2 and a.reservation.startsAt<?3 and"
-                                        + " a.reservation.endsAt>?4",
-                                table,
-                                ACTIVE,
-                                end.plusSeconds(buffer),
-                                start.minusSeconds(buffer))
-                        .stream()
-                        .anyMatch(a -> !a.getReservation().equals(r));
-        if (clash) throw ApiException.conflict("Bàn đã có lịch khác trùng khung giờ này.");
+        if (clashes(r, table, start, end))
+            throw ApiException.conflict("Bàn đã có lịch khác trùng khung giờ này.");
     }
 
+    private boolean clashes(Reservation r, RestaurantTable table, Instant start, Instant end) {
+        long buffer = db.lock().getBufferMinutes() * 60L;
+        return db
+                .query(
+                        ReservationTable.class,
+                        "from ReservationTable a where a.table=?1 and a.reservation.status"
+                                + " in ?2 and a.reservation.startsAt<?3 and"
+                                + " a.reservation.endsAt>?4",
+                        table,
+                        ACTIVE,
+                        end.plusSeconds(buffer),
+                        start.minusSeconds(buffer))
+                .stream()
+                .anyMatch(a -> !a.getReservation().equals(r));
+    }
+
+    // The smallest single table that seats everyone; otherwise the fewest free tables of one area.
     void autoAssign(Reservation r) {
-        var tables =
+        int guests = r.getGuestCount();
+        var candidates =
                 r.getArea() == null
                         ? db.query(
                                 RestaurantTable.class,
                                 "from RestaurantTable t where t.area.active = true and"
-                                        + " t.capacity>=?1 order by t.capacity",
-                                r.getGuestCount())
+                                        + " t.status<>?1 order by t.capacity, t.code",
+                                TableStatus.OUT_OF_SERVICE)
                         : db.query(
                                 RestaurantTable.class,
-                                "from RestaurantTable t where t.area=?1 and t.capacity>=?2 order"
-                                        + " by t.capacity",
+                                "from RestaurantTable t where t.area=?1 and t.area.active = true"
+                                        + " and t.status<>?2 order by t.capacity, t.code",
                                 r.getArea(),
-                                r.getGuestCount());
-        for (var t : tables) {
-            try {
-                assign(r, id(t));
-                return;
-            } catch (ApiException ignored) {
+                                TableStatus.OUT_OF_SERVICE);
+        var free =
+                candidates.stream()
+                        .filter(t -> !clashes(r, t, r.getStartsAt(), r.getEndsAt()))
+                        .toList();
+        var single = free.stream().filter(t -> t.getCapacity() >= guests).findFirst();
+        if (single.isPresent()) {
+            assign(r, id(single.get()));
+            return;
+        }
+        var combined = combineTables(free, guests);
+        if (combined.isEmpty())
+            throw ApiException.conflict("Không còn bàn trống đủ chỗ trong khung giờ này.");
+        assign(r, combined.stream().map(t -> id(t)).toList());
+        String codes = String.join(", ", combined.stream().map(RestaurantTable::getCode).toList());
+        history(r, null, "assign", "Tự ghép bàn " + codes + ", cần kiểm tra vị trí bàn.");
+        service.notify(
+                Role.RECEPTIONIST,
+                "TABLES_COMBINED",
+                "Đã tự ghép bàn cho đoàn",
+                r.getCode() + " · " + guests + " khách · " + codes,
+                id(r));
+    }
+
+    // Largest tables first per area; picks the area needing fewest tables, then fewest spare seats.
+    static List<RestaurantTable> combineTables(List<RestaurantTable> free, int guests) {
+        List<RestaurantTable> best = List.of();
+        int bestSpare = Integer.MAX_VALUE;
+        var byArea = new LinkedHashMap<UUID, List<RestaurantTable>>();
+        for (var t : free)
+            byArea.computeIfAbsent(t.getArea().getId(), k -> new ArrayList<>()).add(t);
+        for (var tables : byArea.values()) {
+            var picked = new ArrayList<RestaurantTable>();
+            int seats = 0;
+            for (var t : tables.reversed()) {
+                if (seats >= guests) break;
+                picked.add(t);
+                seats += t.getCapacity();
+            }
+            if (seats < guests) continue;
+            int spare = seats - guests;
+            boolean better =
+                    best.isEmpty()
+                            || picked.size() < best.size()
+                            || (picked.size() == best.size() && spare < bestSpare);
+            if (better) {
+                best = picked;
+                bestSpare = spare;
             }
         }
-        throw ApiException.conflict("Không còn bàn trống đủ chỗ trong khung giờ này.");
+        return best;
     }
 
     static final List<Reservation.Status> ACTIVE =
