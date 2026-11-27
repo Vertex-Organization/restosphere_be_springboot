@@ -46,6 +46,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     static final int EARLY_CHECK_IN_MINUTES = 60;
     static final BigDecimal DEPOSIT_RATE = new BigDecimal("0.5");
     static final int DEPOSIT_WINDOW_MINUTES = 15;
+    static final int LARGE_GROUP_GUESTS = 20;
+    static final int LARGE_GROUP_NOTICE_HOURS = 24;
     static final java.util.regex.Pattern HOURS =
             java.util.regex.Pattern.compile(
                     "(\\d{1,2})[:h](\\d{2})\\s*[-–]\\s*(\\d{1,2})[:h](\\d{2})");
@@ -72,6 +74,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 hours == null ? null : hours[1],
                 "earlyCheckInMinutes",
                 EARLY_CHECK_IN_MINUTES,
+                "largeGroupGuests",
+                LARGE_GROUP_GUESTS,
+                "largeGroupNoticeHours",
+                LARGE_GROUP_NOTICE_HOURS,
                 "onlineReservations",
                 s.isOnlineReservations(),
                 "bufferMinutes",
@@ -268,6 +274,17 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             throw invalid(
                     text(input, "startsAt").isEmpty() ? "date" : "startsAt",
                     "Không đặt bàn vào thời điểm đã qua hoặc quá 365 ngày tới.");
+        if (web
+                && moved
+                && r.getGuestCount() >= LARGE_GROUP_GUESTS
+                && start.isBefore(Instant.now().plus(Duration.ofHours(LARGE_GROUP_NOTICE_HOURS))))
+            throw invalid(
+                    startField,
+                    "Đoàn từ "
+                            + LARGE_GROUP_GUESTS
+                            + " khách vui lòng đặt trước ít nhất "
+                            + LARGE_GROUP_NOTICE_HOURS
+                            + " giờ.");
         int duration =
                 input.containsKey(web ? "durationMinutes" : "duration")
                         ? integer(input, web ? "durationMinutes" : "duration", 15, 720)

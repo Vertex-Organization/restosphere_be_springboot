@@ -11,6 +11,7 @@ import com.vertex.restosphere.service.impl.ReservationMailer;
 import com.vertex.restosphere.service.impl.ReservationWorkflowImpl;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -601,6 +602,27 @@ class ReceptionWorkflowTests {
                 ApiException.class,
                 () -> run(reception, "type", "check-in", "id", id(early), "actualGuests", 2),
                 "seating now would overlap the next booking on this table");
+    }
+
+    @Test
+    void largeWebGroupNeedsOneDayNotice() {
+        var area = area("Group");
+        table(area, 20);
+        table(area, 20);
+        db.lock().setOpeningHours(null);
+        var soon = LocalDateTime.now(ZoneId.of(db.lock().getTimezone())).plusHours(3);
+        var group = groupInput(soon, area, 20);
+        assertThrows(ApiException.class, () -> reservations.createPublic(group));
+        assertDoesNotThrow(() -> reservations.createPublic(groupInput(soon, area, 19)));
+        assertDoesNotThrow(() -> reservations.createPublic(groupInput(soon.plusDays(2), area, 20)));
+    }
+
+    Map<String, Object> groupInput(LocalDateTime at, Area area, int guests) {
+        var time = at.format(DateTimeFormatter.ofPattern("HH:mm"));
+        var input = new HashMap<>(hoursInput(at.toLocalDate().toString(), time, area));
+        input.put("guests", guests);
+        input.put("phone", "09030000" + guests);
+        return input;
     }
 
     Map<String, Object> hoursInput(String day, String time, Area area) {
