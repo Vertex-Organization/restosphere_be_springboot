@@ -661,6 +661,38 @@ class ReceptionWorkflowTests {
         return input;
     }
 
+    // Mirrors the web slot grid: every 30 minutes, last slot 120 minutes before closing.
+    @Test
+    void webSlotGridMatchesServerOpeningHoursCheck() {
+        var area = area("Slots");
+        for (int i = 0; i < 6; i++) table(area, 4);
+        var day = LocalDate.now(ZoneId.of(db.lock().getTimezone())).plusDays(2);
+        db.lock().setOpeningHours("10:00 - 23:00");
+        assertDoesNotThrow(() -> reservations.createPublic(slotInput(day, "10:00", area, 1)));
+        assertDoesNotThrow(() -> reservations.createPublic(slotInput(day, "21:00", area, 2)));
+        assertThrows(
+                ApiException.class,
+                () -> reservations.createPublic(slotInput(day, "21:30", area, 3)));
+        assertThrows(
+                ApiException.class,
+                () -> reservations.createPublic(slotInput(day, "09:30", area, 4)));
+
+        db.lock().setOpeningHours("17:00-02:00");
+        var next = day.plusDays(1);
+        assertDoesNotThrow(() -> reservations.createPublic(slotInput(next, "00:00", area, 5)));
+        assertThrows(
+                ApiException.class,
+                () -> reservations.createPublic(slotInput(next, "00:30", area, 6)));
+        db.lock().setOpeningHours(null);
+    }
+
+    Map<String, Object> slotInput(LocalDate day, String time, Area area, int n) {
+        var input = new HashMap<>(hoursInput(day.toString(), time, area));
+        input.put("phone", "090400000" + n);
+        input.put("durationMinutes", 120);
+        return input;
+    }
+
     Map<String, Object> hoursInput(String day, String time, Area area) {
         return map(
                 "name",
