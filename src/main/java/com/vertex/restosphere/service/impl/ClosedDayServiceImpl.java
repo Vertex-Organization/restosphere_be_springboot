@@ -14,6 +14,7 @@ import com.vertex.restosphere.repository.ClosedDayRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.ClosedDayService;
 import com.vertex.restosphere.service.WorkspaceStore;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -55,8 +56,15 @@ public class ClosedDayServiceImpl implements ClosedDayService {
         var end = req.endDate() == null ? start : req.endDate();
         if (end.isBefore(start))
             throw ApiException.badRequest("endDate", "Ngày kết thúc phải từ ngày bắt đầu trở đi.");
-        if (start.isBefore(LocalDate.now(zone)))
-            throw ApiException.badRequest("startDate", "Không thêm ngày nghỉ cho ngày đã qua.");
+        // Guests may already be planning inside the open window, so closures go beyond it.
+        var firstClosable =
+                ReservationWorkflowImpl.lastBookableDate(settings, Instant.now()).plusDays(1);
+        if (start.isBefore(firstClosable))
+            throw ApiException.badRequest(
+                    "startDate",
+                    "Chỉ khai ngày nghỉ từ ngày "
+                            + firstClosable.format(DAY)
+                            + " trở đi (ngoài khoảng khách đang đặt được).");
         if (closedDays.overlaps(start, end))
             throw ApiException.conflict("Khoảng ngày này trùng với ngày nghỉ đã có.");
         long booked = activeBookings(start, end, zone);

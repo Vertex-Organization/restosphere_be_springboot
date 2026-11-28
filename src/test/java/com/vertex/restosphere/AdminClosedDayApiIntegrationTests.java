@@ -18,6 +18,8 @@ import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.repository.RefreshTokenRepository;
 import com.vertex.restosphere.repository.ReservationRepository;
 import com.vertex.restosphere.repository.RestaurantSettingsRepository;
+import com.vertex.restosphere.service.impl.ReservationWorkflowImpl;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -55,6 +57,7 @@ class AdminClosedDayApiIntegrationTests {
 
     final List<Reservation> created = new ArrayList<>();
     LocalDate today;
+    LocalDate firstClosable;
 
     @BeforeEach
     void setUp() {
@@ -62,19 +65,23 @@ class AdminClosedDayApiIntegrationTests {
         closedDays.deleteAll();
         saveUser(ADMIN_EMAIL, Role.ADMIN);
         today = LocalDate.now(zone());
+        firstClosable =
+                ReservationWorkflowImpl.lastBookableDate(settings(), Instant.now()).plusDays(1);
+    }
+
+    RestaurantSettings settings() {
+        return settingsRepo
+                .findBySingletonKey(1)
+                .orElseGet(
+                        () -> {
+                            var fresh = new RestaurantSettings();
+                            fresh.setName("RestoSphere");
+                            return settingsRepo.save(fresh);
+                        });
     }
 
     ZoneId zone() {
-        var s =
-                settingsRepo
-                        .findBySingletonKey(1)
-                        .orElseGet(
-                                () -> {
-                                    var fresh = new RestaurantSettings();
-                                    fresh.setName("RestoSphere");
-                                    return settingsRepo.save(fresh);
-                                });
-        return ZoneId.of(s.getTimezone());
+        return ZoneId.of(settings().getTimezone());
     }
 
     @AfterEach
@@ -93,7 +100,7 @@ class AdminClosedDayApiIntegrationTests {
     @Test
     void adminAddsListsAndRemovesClosedDaysWithAudit() throws Exception {
         String token = bearer(ADMIN_EMAIL);
-        var start = today.plusDays(20);
+        var start = firstClosable.plusDays(13);
         String id =
                 JsonPath.read(
                         create(token, start, start.plusDays(2), "  Nghỉ Tết  ")
@@ -129,7 +136,7 @@ class AdminClosedDayApiIntegrationTests {
     @Test
     void invalidRangesAndOverlapsAreRejected() throws Exception {
         String token = bearer(ADMIN_EMAIL);
-        var start = today.plusDays(5);
+        var start = firstClosable;
         create(token, today.minusDays(1), null, null)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.field").value("startDate"));
@@ -144,9 +151,45 @@ class AdminClosedDayApiIntegrationTests {
     }
 
     @Test
+    void closedDaysMustStartAfterTheLastBookableDayAndFollowTheWindow() throws Exception {
+        String token = bearer(ADMIN_EMAIL);
+        var s = settings();
+        int window = s.getBookingWindowDays();
+        try {
+            s.setBookingWindowDays(7);
+            settingsRepo.save(s);
+            var last = today.plusDays(7);
+            var expected =
+                    "Chỉ khai ngày nghỉ từ ngày "
+                            + last.plusDays(1)
+                                    .format(
+                                            java.time.format.DateTimeFormatter.ofPattern(
+                                                    "dd/MM/yyyy"))
+                            + " trở đi (ngoài khoảng khách đang đặt được).";
+            for (var inside : List.of(today, today.plusDays(1), last))
+                create(token, inside, null, null)
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.field").value("startDate"))
+                        .andExpect(jsonPath("$.detail").value(expected));
+            create(token, last.plusDays(1), null, null).andExpect(status().isCreated());
+
+            s.setBookingWindowDays(30);
+            settingsRepo.save(s);
+            create(token, last.plusDays(5), null, null)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.field").value("startDate"));
+            create(token, today.plusDays(31), null, null).andExpect(status().isCreated());
+            assertThat(closedDays.count()).isEqualTo(2);
+        } finally {
+            s.setBookingWindowDays(window);
+            settingsRepo.save(s);
+        }
+    }
+
+    @Test
     void dayWithActiveBookingsCannotBeClosedButCancelledOnesDoNotCount() throws Exception {
         String token = bearer(ADMIN_EMAIL);
-        var day = today.plusDays(3);
+        var day = firstClosable.plusDays(2);
         var active = booking(day, Reservation.Status.CONFIRMED);
         booking(day, Reservation.Status.CANCELLED);
         create(token, day, null, null)
@@ -163,7 +206,7 @@ class AdminClosedDayApiIntegrationTests {
         String manager = bearer("cd-manager@restosphere.test");
         mockMvc.perform(get(URL).header(HttpHeaders.AUTHORIZATION, manager))
                 .andExpect(status().isForbidden());
-        create(manager, today.plusDays(1), null, null).andExpect(status().isForbidden());
+        create(manager, firstClosable, null, null).andExpect(status().isForbidden());
         mockMvc.perform(get(URL)).andExpect(status().isUnauthorized());
     }
 
