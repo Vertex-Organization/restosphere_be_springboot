@@ -9,6 +9,7 @@ public record SystemSettingsResponse(
         int tableHoldMinutes,
         int noShowMinutes,
         int bufferMinutes,
+        int bookingWindowDays,
         Billing billing,
         String timezone,
         String currency,
@@ -28,6 +29,7 @@ public record SystemSettingsResponse(
                 s.getHoldMinutes(),
                 s.getNoShowMinutes(),
                 s.getBufferMinutes(),
+                s.getBookingWindowDays(),
                 new Billing(
                         s.getServiceChargeRate(),
                         s.getVatRate(),

@@ -48,6 +48,10 @@ public class RestaurantSettings extends BaseEntity {
     @Column(nullable = false)
     private int noShowMinutes = 30;
 
+    @ColumnDefault("7")
+    @Column(nullable = false)
+    private int bookingWindowDays = 7;
+
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal vatRate = BigDecimal.ZERO;
 

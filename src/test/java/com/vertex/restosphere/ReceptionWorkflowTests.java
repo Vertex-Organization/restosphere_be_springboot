@@ -618,6 +618,61 @@ class ReceptionWorkflowTests {
     }
 
     @Test
+    void bookingWindowAllowsTheWholeLastDayOnEveryChannel() {
+        var area = area("Window");
+        var t = table(area, 4);
+        table(area, 4);
+        var reception = user(Role.RECEPTIONIST);
+        var s = db.lock();
+        s.setOpeningHours(null);
+        s.setBookingWindowDays(7);
+        var zone = ZoneId.of(s.getTimezone());
+        var last = LocalDate.now(zone).plusDays(7);
+        assertEquals(last, ReservationWorkflowImpl.lastBookableDate(s, Instant.now()));
+        assertEquals(last.toString(), reservations.settings().get("lastBookableDate"));
+        assertEquals(7, reservations.settings().get("bookingWindowDays"));
+
+        var lastNight = groupInput(last.atTime(23, 0), area, 2);
+        assertDoesNotThrow(() -> reservations.createPublic(lastNight));
+        var tooFar = groupInput(last.plusDays(1).atTime(0, 30), area, 3);
+        var web = assertThrows(ApiException.class, () -> reservations.createPublic(tooFar));
+        assertEquals(400, web.getStatus().value());
+        assertEquals("date", web.getField());
+        assertTrue(
+                web.getMessage().contains(last.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))));
+
+        int beyond = (int) java.time.Duration.ofDays(9).toSeconds();
+        var phone =
+                assertThrows(
+                        ApiException.class,
+                        () -> staffBooking(reception, area, t, beyond, 60, "0905000001"));
+        assertEquals("startsAt", phone.getField());
+
+        var booking = staffBooking(reception, area, t, 3600, 60, "0905000002");
+        var moved =
+                map(
+                        "customer",
+                        map("name", "S", "phone", "0905000002"),
+                        "startsAt",
+                        Instant.now().plusSeconds(beyond).toString(),
+                        "guests",
+                        2,
+                        "duration",
+                        60,
+                        "areaId",
+                        id(area),
+                        "tableId",
+                        id(t));
+        assertThrows(
+                ApiException.class,
+                () -> run(reception, "type", "edit", "id", id(booking), "input", moved));
+
+        s.setBookingWindowDays(30);
+        assertDoesNotThrow(() -> reservations.createPublic(tooFar));
+        s.setBookingWindowDays(7);
+    }
+
+    @Test
     void overlappingWebBookingOnOnePhoneAsksBeforeCreating() {
         var area = area("Dup");
         table(area, 4);

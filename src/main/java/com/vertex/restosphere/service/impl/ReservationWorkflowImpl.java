@@ -87,6 +87,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 s.getNoShowMinutes(),
                 "tableHoldMinutes",
                 s.getHoldMinutes(),
+                "bookingWindowDays",
+                s.getBookingWindowDays(),
+                "lastBookableDate",
+                lastBookableDate(s, Instant.now()).toString(),
                 "timezone",
                 s.getTimezone(),
                 "areas",
@@ -237,6 +241,28 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         r.setDepositDueAt(Instant.now().plus(Duration.ofMinutes(DEPOSIT_WINDOW_MINUTES)));
     }
 
+    // Counted in calendar days of the restaurant: with 7 days, today 26/11 allows any time on
+    // 03/12.
+    public static LocalDate lastBookableDate(RestaurantSettings s, Instant now) {
+        return now.atZone(ZoneId.of(s.getTimezone()))
+                .toLocalDate()
+                .plusDays(s.getBookingWindowDays());
+    }
+
+    private void requireWithinBookingWindow(Instant start, String field) {
+        var s = db.lock();
+        var last = lastBookableDate(s, Instant.now());
+        if (start.atZone(ZoneId.of(s.getTimezone())).toLocalDate().isAfter(last))
+            throw invalid(
+                    field,
+                    "Chỉ nhận đặt bàn đến hết ngày "
+                            + last.format(
+                                    java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                            + " (tối đa "
+                            + s.getBookingWindowDays()
+                            + " ngày tới).");
+    }
+
     // RS-ddMMyy-NNN: booking creation date (restaurant timezone) + sequence; never changes, even if
     // the booking is moved.
     String newCode(Instant createdAt) {
@@ -305,11 +331,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             throw invalid(startField, "Ngày giờ đặt bàn không hợp lệ.");
         }
         boolean moved = r.getStartsAt() == null || !start.equals(r.getStartsAt());
-        if (moved && start.isBefore(Instant.now().minusSeconds(walkIn ? 1800 : 60))
-                || start.isAfter(Instant.now().plus(Duration.ofDays(365))))
-            throw invalid(
-                    text(input, "startsAt").isEmpty() ? "date" : "startsAt",
-                    "Không đặt bàn vào thời điểm đã qua hoặc quá 365 ngày tới.");
+        String dateField = text(input, "startsAt").isEmpty() ? "date" : "startsAt";
+        if (moved && start.isBefore(Instant.now().minusSeconds(walkIn ? 1800 : 60)))
+            throw invalid(dateField, "Không đặt bàn vào thời điểm đã qua.");
+        if (moved) requireWithinBookingWindow(start, dateField);
         if (web
                 && moved
                 && r.getGuestCount() >= LARGE_GROUP_GUESTS

@@ -63,6 +63,11 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
                             RestaurantSettings::getBufferMinutes,
                             (s, v) -> s.setBufferMinutes((Integer) v)),
                     new Field(
+                            "bookingWindowDays",
+                            SystemSettingsRequest::bookingWindowDays,
+                            RestaurantSettings::getBookingWindowDays,
+                            (s, v) -> s.setBookingWindowDays((Integer) v)),
+                    new Field(
                             "billing.serviceChargePercent",
                             r -> r.billing().serviceChargePercent().setScale(2),
                             RestaurantSettings::getServiceChargeRate,

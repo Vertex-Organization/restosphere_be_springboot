@@ -94,6 +94,7 @@ class AdminSettingsApiIntegrationTests {
         s.setHoldMinutes(original.getHoldMinutes());
         s.setNoShowMinutes(original.getNoShowMinutes());
         s.setBufferMinutes(original.getBufferMinutes());
+        s.setBookingWindowDays(original.getBookingWindowDays());
         s.setServiceChargeRate(original.getServiceChargeRate());
         s.setVatRate(original.getVatRate());
         s.setBankAccountNumber(original.getBankAccountNumber());
@@ -143,6 +144,7 @@ class AdminSettingsApiIntegrationTests {
                         "tableHoldMinutes",
                         "noShowMinutes",
                         "bufferMinutes",
+                        "bookingWindowDays",
                         "billing",
                         "timezone",
                         "currency",
@@ -166,6 +168,7 @@ class AdminSettingsApiIntegrationTests {
 
         Map<String, Object> body = settings();
         body.put("bufferMinutes", 20);
+        body.put("bookingWindowDays", 30);
         billing(body).put("vatPercent", 10);
         billing(body).put("bankName", "  ACB  ");
         putSettings(token, body)
@@ -173,6 +176,7 @@ class AdminSettingsApiIntegrationTests {
                 .andExpect(jsonPath("$.billing.bankName").value("ACB"));
         mockMvc.perform(get(URL).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(jsonPath("$.bufferMinutes").value(20))
+                .andExpect(jsonPath("$.bookingWindowDays").value(30))
                 .andExpect(jsonPath("$.billing.vatPercent").value(10.0))
                 .andExpect(jsonPath("$.billing.bankName").value("ACB"));
         assertThat(auditLogs.findAll())
@@ -184,8 +188,8 @@ class AdminSettingsApiIntegrationTests {
                             assertThat(a.getTargetId()).isEqualTo(original.getId());
                             assertThat(a.getDescription())
                                     .isEqualTo(
-                                            "Settings updated: bufferMinutes, billing.vatPercent,"
-                                                    + " billing.bankName");
+                                            "Settings updated: bufferMinutes, bookingWindowDays,"
+                                                    + " billing.vatPercent, billing.bankName");
                         });
 
         // Gui lai cung du lieu (5 trong khi DB luu 5.00): khong ghi them log.
@@ -226,6 +230,9 @@ class AdminSettingsApiIntegrationTests {
             {"noShowMinutes", 4},
             {"noShowMinutes", 121},
             {"bufferMinutes", 61},
+            {"bookingWindowDays", 0},
+            {"bookingWindowDays", 366},
+            {"bookingWindowDays", null},
             {"tableHoldMinutes", 4},
             {"billing.serviceChargePercent", 31},
             {"billing.vatPercent", 21},
@@ -337,6 +344,7 @@ class AdminSettingsApiIntegrationTests {
         body.put("tableHoldMinutes", 15);
         body.put("noShowMinutes", 30);
         body.put("bufferMinutes", 15);
+        body.put("bookingWindowDays", 7);
         body.put("billing", billing);
         body.put("timezone", "Asia/Ho_Chi_Minh");
         body.put("currency", "VND");
