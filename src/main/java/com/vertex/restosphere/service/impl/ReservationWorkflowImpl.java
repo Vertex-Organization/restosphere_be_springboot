@@ -7,6 +7,7 @@ import com.vertex.restosphere.entity.*;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.mapper.ReservationMapper;
 import com.vertex.restosphere.service.BillingWorkflow;
+import com.vertex.restosphere.service.ClosedDayService;
 import com.vertex.restosphere.service.PayosPayments;
 import com.vertex.restosphere.service.ReservationWorkflow;
 import com.vertex.restosphere.service.ServiceWorkflow;
@@ -28,6 +29,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     private final ReservationMapper mapper;
     private final BillingWorkflow billing;
     private final PayosLinks links;
+    private final ClosedDayService closedDays;
     // Lazy: PayosPayments confirms reservations through this class, so a direct reference loops.
     private final org.springframework.beans.factory.ObjectProvider<PayosPayments> payosPayments;
     static final Map<String, String> HISTORY_LABELS =
@@ -91,6 +93,18 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 s.getBookingWindowDays(),
                 "lastBookableDate",
                 lastBookableDate(s, Instant.now()).toString(),
+                "closedDays",
+                closedDays.upcoming(LocalDate.now(ZoneId.of(s.getTimezone()))).stream()
+                        .map(
+                                d ->
+                                        map(
+                                                "startDate",
+                                                d.startDate().toString(),
+                                                "endDate",
+                                                d.endDate().toString(),
+                                                "reason",
+                                                d.reason()))
+                        .toList(),
                 "timezone",
                 s.getTimezone(),
                 "areas",
@@ -263,6 +277,25 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                             + " ngày tới).");
     }
 
+    private void requireOpenDay(Instant start, String field) {
+        var day = start.atZone(ZoneId.of(db.lock().getTimezone())).toLocalDate();
+        closedDays
+                .covering(day)
+                .ifPresent(
+                        closed -> {
+                            throw invalid(
+                                    field,
+                                    "Nhà hàng nghỉ ngày "
+                                            + day.format(
+                                                    java.time.format.DateTimeFormatter.ofPattern(
+                                                            "dd/MM/yyyy"))
+                                            + (closed.reason().isEmpty()
+                                                    ? ""
+                                                    : " (" + closed.reason() + ")")
+                                            + ", vui lòng chọn ngày khác.");
+                        });
+    }
+
     // RS-ddMMyy-NNN: booking creation date (restaurant timezone) + sequence; never changes, even if
     // the booking is moved.
     String newCode(Instant createdAt) {
@@ -335,6 +368,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         if (moved && start.isBefore(Instant.now().minusSeconds(walkIn ? 1800 : 60)))
             throw invalid(dateField, "Không đặt bàn vào thời điểm đã qua.");
         if (moved) requireWithinBookingWindow(start, dateField);
+        if (moved) requireOpenDay(start, dateField);
         if (web
                 && moved
                 && r.getGuestCount() >= LARGE_GROUP_GUESTS
