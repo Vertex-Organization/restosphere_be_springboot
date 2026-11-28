@@ -13,5 +13,9 @@ public interface TableSessionService {
 
     /** Chuyển các món sang phiên mới ở một bàn trống khác, có hóa đơn và gọi món riêng. */
     SessionChangeResponse split(
-            UUID actorId, UUID sessionId, UUID targetTableId, List<SplitItemRequest> items, int guestCount);
+            UUID actorId,
+            UUID sessionId,
+            UUID targetTableId,
+            List<SplitItemRequest> items,
+            int guestCount);
 }

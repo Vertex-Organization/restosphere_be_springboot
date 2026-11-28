@@ -200,8 +200,7 @@ public class TableSessionServiceImpl implements TableSessionService {
                     "items", "Chỉ được tách số lượng nguyên với món không tính theo kg.");
         }
         if (!whole && item.getMenuItem().getPriceUnit() == PriceUnit.KG) {
-            throw ApiException.badRequest(
-                    "items", "Món tính theo kg chỉ được chuyển cả dòng.");
+            throw ApiException.badRequest("items", "Món tính theo kg chỉ được chuyển cả dòng.");
         }
         return new SplitLine(item, quantity);
     }

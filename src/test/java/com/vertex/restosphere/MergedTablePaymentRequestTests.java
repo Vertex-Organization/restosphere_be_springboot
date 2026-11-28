@@ -131,13 +131,7 @@ class MergedTablePaymentRequestTests {
         var e =
                 assertThrows(
                         ApiException.class,
-                        () ->
-                                run(
-                                        waiter,
-                                        "type",
-                                        "request-payment",
-                                        "sessionId",
-                                        id(first)));
+                        () -> run(waiter, "type", "request-payment", "sessionId", id(first)));
 
         assertEquals(409, e.getStatus().value());
         assertEquals(

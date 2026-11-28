@@ -92,12 +92,10 @@ class CashierPayosLinkCancelApiIntegrationTests extends CashierApiTestBase {
     void withoutAPendingQrItIsAConflict() throws Exception {
         Fixture f = billFixture();
         openShift(cashierToken, 0);
-        call(HttpMethod.POST, cancelPath(f), cashierToken, null)
-                .andExpect(status().isConflict());
+        call(HttpMethod.POST, cancelPath(f), cashierToken, null).andExpect(status().isConflict());
         createLink(f);
         ok(call(HttpMethod.POST, cancelPath(f), cashierToken, null));
-        call(HttpMethod.POST, cancelPath(f), cashierToken, null)
-                .andExpect(status().isConflict());
+        call(HttpMethod.POST, cancelPath(f), cashierToken, null).andExpect(status().isConflict());
         assertThat(auditCount("cancel-payos-link")).isEqualTo(1);
     }
 }

@@ -2,9 +2,9 @@ package com.vertex.restosphere;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.vertex.restosphere.common.enums.PriceUnit;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
-import com.vertex.restosphere.common.enums.PriceUnit;
 import com.vertex.restosphere.dto.request.SplitItemRequest;
 import com.vertex.restosphere.dto.request.SplitSessionRequest;
 import com.vertex.restosphere.entity.*;
@@ -132,8 +132,7 @@ class TableSessionServiceTests {
         var move = dish(a, "40000", 2);
         var free = table(TableStatus.AVAILABLE);
 
-        var result =
-                service.split(staff.getId(), a.getId(), free.getId(), whole(move), 1);
+        var result = service.split(staff.getId(), a.getId(), free.getId(), whole(move), 1);
 
         assertNotEquals(a.getBill().getId(), result.billId());
         assertEquals(new BigDecimal("100000"), a.getBill().getTotal());
@@ -164,7 +163,8 @@ class TableSessionServiceTests {
     }
 
     SplitItemRequest part(OrderItem item, String quantity) {
-        return new SplitItemRequest(item.getId(), quantity == null ? null : new BigDecimal(quantity));
+        return new SplitItemRequest(
+                item.getId(), quantity == null ? null : new BigDecimal(quantity));
     }
 
     @Test
@@ -175,8 +175,7 @@ class TableSessionServiceTests {
         var free = table(TableStatus.AVAILABLE);
 
         var result =
-                service.split(
-                        staff.getId(), a.getId(), free.getId(), List.of(part(line, "2")), 1);
+                service.split(staff.getId(), a.getId(), free.getId(), List.of(part(line, "2")), 1);
 
         assertEquals(0, new BigDecimal("2").compareTo(line.getQuantity()));
         assertEquals(a.getId(), line.getOrder().getSession().getId());
@@ -202,8 +201,7 @@ class TableSessionServiceTests {
         var free = table(TableStatus.AVAILABLE);
 
         var result =
-                service.split(
-                        staff.getId(), a.getId(), free.getId(), List.of(part(line, "3")), 1);
+                service.split(staff.getId(), a.getId(), free.getId(), List.of(part(line, "3")), 1);
 
         assertEquals(result.sessionId(), line.getOrder().getSession().getId());
         assertEquals(0, new BigDecimal("3").compareTo(line.getQuantity()));
@@ -221,8 +219,7 @@ class TableSessionServiceTests {
         var free = table(TableStatus.AVAILABLE);
 
         var result =
-                service.split(
-                        staff.getId(), a.getId(), free.getId(), List.of(part(line, null)), 1);
+                service.split(staff.getId(), a.getId(), free.getId(), List.of(part(line, null)), 1);
 
         assertEquals(result.sessionId(), line.getOrder().getSession().getId());
         assertEquals(0, new BigDecimal("3").compareTo(line.getQuantity()));
@@ -358,11 +355,7 @@ class TableSessionServiceTests {
                     ApiException.class,
                     () ->
                             service.split(
-                                    staff.getId(),
-                                    a.getId(),
-                                    free.getId(),
-                                    whole(move),
-                                    guests));
+                                    staff.getId(), a.getId(), free.getId(), whole(move), guests));
         }
         assertEquals(2, a.getGuestCount());
         assertEquals(TableStatus.AVAILABLE, free.getStatus());
@@ -380,24 +373,14 @@ class TableSessionServiceTests {
 
         assertThrows(
                 ApiException.class,
-                () ->
-                        service.split(
-                                staff.getId(), a.getId(), busy.getId(), whole(mine), 1));
+                () -> service.split(staff.getId(), a.getId(), busy.getId(), whole(mine), 1));
         assertThrows(
                 ApiException.class,
-                () ->
-                        service.split(
-                                staff.getId(),
-                                a.getId(),
-                                free.getId(),
-                                whole(foreign),
-                                1));
+                () -> service.split(staff.getId(), a.getId(), free.getId(), whole(foreign), 1));
         mine.setStatus(OrderItem.Status.CANCELLED);
         assertThrows(
                 ApiException.class,
-                () ->
-                        service.split(
-                                staff.getId(), a.getId(), free.getId(), whole(mine), 1));
+                () -> service.split(staff.getId(), a.getId(), free.getId(), whole(mine), 1));
     }
 
     @Test
@@ -413,9 +396,7 @@ class TableSessionServiceTests {
         var free = table(TableStatus.AVAILABLE);
         assertThrows(
                 ApiException.class,
-                () ->
-                        service.split(
-                                staff.getId(), a.getId(), free.getId(), whole(item), 1));
+                () -> service.split(staff.getId(), a.getId(), free.getId(), whole(item), 1));
     }
 
     @Test
@@ -436,13 +417,7 @@ class TableSessionServiceTests {
                     ApiException.class, () -> service.merge(staff.getId(), a.getId(), b.getId()));
             assertThrows(
                     ApiException.class,
-                    () ->
-                            service.split(
-                                    staff.getId(),
-                                    a.getId(),
-                                    free.getId(),
-                                    whole(item),
-                                    1));
+                    () -> service.split(staff.getId(), a.getId(), free.getId(), whole(item), 1));
         }
     }
 
@@ -475,9 +450,7 @@ class TableSessionServiceTests {
         assertThrows(ApiException.class, () -> service.merge(staff.getId(), a.getId(), b.getId()));
         assertThrows(
                 ApiException.class,
-                () ->
-                        service.split(
-                                staff.getId(), a.getId(), free.getId(), whole(item), 1));
+                () -> service.split(staff.getId(), a.getId(), free.getId(), whole(item), 1));
     }
 
     @Test
