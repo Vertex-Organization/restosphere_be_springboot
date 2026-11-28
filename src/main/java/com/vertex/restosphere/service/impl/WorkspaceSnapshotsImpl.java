@@ -8,7 +8,6 @@ import com.vertex.restosphere.entity.*;
 import com.vertex.restosphere.mapper.ApprovalMapper;
 import com.vertex.restosphere.mapper.BillMapper;
 import com.vertex.restosphere.mapper.CashierMapper;
-import com.vertex.restosphere.mapper.IncidentMapper;
 import com.vertex.restosphere.mapper.MenuMapper;
 import com.vertex.restosphere.mapper.NotificationMapper;
 import com.vertex.restosphere.mapper.OrderMapper;
@@ -58,7 +57,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
                             "menuCategories",
                             "menuItems",
                             "menuRequests",
-                            "incidents",
                             "notifications",
                             "outbox"),
                     "cashier",
@@ -119,7 +117,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
     private final NotificationMapper notifications;
     private final StaffMapper staffMapper;
     private final CashierMapper cashierMapper;
-    private final IncidentMapper incidents;
 
     @Override
     public Map<String, Object> snapshot(String workspace, Employee user) {
@@ -184,7 +181,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
         put.accept("bills", () -> billList(ctx));
         put.accept("payments", () -> paymentList(ctx));
         put.accept("requests", () -> requests(ctx, cashier));
-        put.accept("incidents", () -> incidentList(ctx));
 
         put.accept("notifications", () -> notificationList(ctx));
         put.accept("waiterNotifications", () -> notificationList(ctx));
@@ -357,15 +353,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
             default -> {}
         }
         return approvals.toMap(r, bill, item, payment);
-    }
-
-    private List<Map<String, Object>> incidentList(SnapshotContext ctx) {
-        var managerIds =
-                ctx.all(Employee.class).stream()
-                        .filter(u -> u.getRole() == Role.MANAGER)
-                        .map(u -> id(u))
-                        .toList();
-        return ctx.all(Incident.class).stream().map(i -> incidents.toMap(i, managerIds)).toList();
     }
 
     private List<Map<String, Object>> notificationList(SnapshotContext ctx) {

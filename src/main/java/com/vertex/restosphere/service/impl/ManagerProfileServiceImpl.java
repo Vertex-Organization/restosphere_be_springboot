@@ -25,7 +25,6 @@ public class ManagerProfileServiceImpl implements ManagerProfileService {
                     "shifts.manage",
                     "menu.manage",
                     "approvals.decide",
-                    "incidents.manage",
                     "reports.export");
 
     private final CurrentUserService currentUser;

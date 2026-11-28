@@ -59,7 +59,6 @@ public class NotificationMapper {
         if (n.getAudienceRole() != Role.MANAGER) {
             return str(target);
         }
-        String page = "INCIDENT".equals(n.getKind()) ? "incidents" : "approvals";
-        return "/staff/manager/" + page + "?id=" + str(target);
+        return "/staff/manager/approvals?id=" + str(target);
     }
 }

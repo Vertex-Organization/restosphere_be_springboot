@@ -30,10 +30,7 @@ public class StaffMapper {
                     "shifts.view",
                     "shifts.manage");
     private static final List<String> KITCHEN_PERMISSIONS =
-            List.of(
-                    "kitchen.items.update",
-                    "kitchen.incidents.create",
-                    "kitchen.menu.availability");
+            List.of("kitchen.items.update", "kitchen.menu.availability");
     private static final List<String> DEFAULT_PERMISSIONS =
             List.of(
                     "tables.edit",
@@ -42,7 +39,6 @@ public class StaffMapper {
                     "shifts.manage",
                     "menu.manage",
                     "approvals.decide",
-                    "incidents.manage",
                     "reports.export");
 
     public Map<String, Object> toMap(

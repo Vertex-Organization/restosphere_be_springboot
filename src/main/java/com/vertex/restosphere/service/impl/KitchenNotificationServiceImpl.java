@@ -29,10 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class KitchenNotificationServiceImpl implements KitchenNotificationService {
     private static final List<String> PERMISSIONS =
-            List.of(
-                    "kitchen.items.update",
-                    "kitchen.incidents.create",
-                    "kitchen.menu.availability");
+            List.of("kitchen.items.update", "kitchen.menu.availability");
 
     private final CurrentUserService currentUser;
     private final RestaurantLock restaurantLock;

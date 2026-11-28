@@ -49,6 +49,18 @@ class KitchenNotificationApiIntegrationTests extends KitchenApiTestBase {
     }
 
     @Test
+    void incidentEndpointsAreRemoved() throws Exception {
+        call(HttpMethod.GET, "/incidents", kitchenToken, null).andExpect(status().isNotFound());
+        call(HttpMethod.POST, "/incidents", kitchenToken, "{}").andExpect(status().isNotFound());
+        Employee manager = saveUser("k5-manager@restosphere.test", Role.MANAGER);
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                                        "/api/v1/manager/incidents")
+                                .header("Authorization", bearer(manager.getEmail())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void authIsEnforced() throws Exception {
         for (String p : List.of("/notifications", "/me")) {
             call(HttpMethod.GET, p, null, null).andExpect(status().isUnauthorized());
@@ -66,9 +78,9 @@ class KitchenNotificationApiIntegrationTests extends KitchenApiTestBase {
         String orderId = UUID.randomUUID().toString();
         Notification newOrder = notification("NEW_ORDER", Role.KITCHEN, null, orderId);
         Notification menu = notification("MENU_REQUEST", Role.KITCHEN, null, "x");
-        Notification direct = notification("INCIDENT_REPLY", null, kitchen, "y");
+        Notification direct = notification("REQUEST_DECIDED", null, kitchen, "y");
         notification("READY", Role.WAITER, null, "z");
-        notification("INCIDENT_REPLY", null, other, "w");
+        notification("REQUEST_DECIDED", null, other, "w");
         NotificationRead r = new NotificationRead();
         r.setNotification(newOrder);
         r.setEmployee(other);
@@ -149,7 +161,7 @@ class KitchenNotificationApiIntegrationTests extends KitchenApiTestBase {
     void readWithoutIdsReadsEverythingVisible() throws Exception {
         Notification a =
                 notification("NEW_ORDER", Role.KITCHEN, null, UUID.randomUUID().toString());
-        Notification b = notification("INCIDENT_REPLY", null, kitchen, "y");
+        Notification b = notification("REQUEST_DECIDED", null, kitchen, "y");
         notification("READY", Role.WAITER, null, "z");
 
         for (String payload : new String[] {null, "{}", "{\"ids\":[]}"}) {
@@ -182,10 +194,7 @@ class KitchenNotificationApiIntegrationTests extends KitchenApiTestBase {
         assertThat((String) json(none, "$.role")).isEqualTo("KITCHEN");
         assertThat((String) json(none, "$.position")).isEqualTo("KITCHEN");
         assertThat((List<String>) json(none, "$.permissions"))
-                .containsExactly(
-                        "kitchen.items.update",
-                        "kitchen.incidents.create",
-                        "kitchen.menu.availability");
+                .containsExactly("kitchen.items.update", "kitchen.menu.availability");
 
         assignShift("K5 Now", now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.HOURS));
         String cur = ok(call(HttpMethod.GET, "/me", kitchenToken, null));

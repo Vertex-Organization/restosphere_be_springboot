@@ -83,16 +83,11 @@ abstract class KitchenApiTestBase {
                         em.createQuery("delete from NotificationRead r where r.employee in :u")
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
-                        em.createQuery("delete from Incident i where i.reporter in :u")
-                                .setParameter("u", testUsers)
-                                .executeUpdate();
                         em.createQuery("delete from ApprovalRequest a where a.requestedBy in :u")
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
                     }
-                    em.createQuery(
-                                    "delete from Notification where kind in"
-                                            + " ('MENU_AVAILABILITY','INCIDENT')")
+                    em.createQuery("delete from Notification where kind = 'MENU_AVAILABILITY'")
                             .executeUpdate();
                     for (int i = created.size() - 1; i >= 0; i--) {
                         Object e = em.find(created.get(i).getClass(), idOf(created.get(i)));

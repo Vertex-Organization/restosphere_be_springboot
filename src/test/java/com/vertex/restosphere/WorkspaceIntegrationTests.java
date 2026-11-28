@@ -234,21 +234,21 @@ class WorkspaceIntegrationTests {
                 "Exception",
                 user(Role.RECEPTIONIST));
         assertTrue(list(workspace.load("cashier", id(cashier)), "requests").isEmpty());
-        String requestId = UUID.randomUUID().toString(), incidentId = UUID.randomUUID().toString();
+        String requestId = UUID.randomUUID().toString(), approvalId = UUID.randomUUID().toString();
         service.notify(Role.CASHIER, "REQUEST_DECIDED", "Decision", "Approved", requestId);
-        service.notify(Role.MANAGER, "INCIDENT", "Incident", "Equipment", incidentId);
-        service.notify(Role.KITCHEN, "INCIDENT_REPLY", "Reply", "Resolved", incidentId);
+        service.notify(Role.MANAGER, "APPROVAL", "Approval", "Pending", approvalId);
+        service.notify(Role.KITCHEN, "ITEM_CANCELLED", "Cancelled", "Dish", approvalId);
         var notification = list(workspace.load("cashier", id(cashier)), "notifications").getFirst();
         assertEquals(requestId, notification.get("requestId"));
         assertNull(notification.get("billId"));
         var managerNotification =
                 db.all(Notification.class).stream()
-                        .filter(x -> "INCIDENT".equals(x.getKind()))
+                        .filter(x -> approvalId.equals(x.getPath()))
                         .filter(x -> x.getAudienceRole() == Role.MANAGER)
                         .findFirst()
                         .orElseThrow();
         assertEquals(
-                "/staff/manager/incidents?id=" + incidentId,
+                "/staff/manager/approvals?id=" + approvalId,
                 notificationMapper.toMap(managerNotification, List.of()).get("path"));
         assertNull(
                 list(workspace.load("kitchen", id(cook)), "notifications")
