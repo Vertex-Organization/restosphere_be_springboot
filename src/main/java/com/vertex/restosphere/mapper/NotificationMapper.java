@@ -7,6 +7,7 @@ import static com.vertex.restosphere.common.util.Values.str;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.entity.Notification;
 import com.vertex.restosphere.entity.NotificationRead;
+import com.vertex.restosphere.entity.User;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,7 +45,7 @@ public class NotificationMapper {
                 "requestId",
                 decision ? target : null,
                 "sessionId",
-                audience == Role.WAITER ? target : null,
+                audience == Role.WAITER || isWaiter(n.getRecipient()) ? target : null,
                 "billId",
                 audience == Role.CASHIER && !decision ? target : null,
                 "orderId",
@@ -53,6 +54,10 @@ public class NotificationMapper {
                         : null,
                 "readBy",
                 reads.stream().map(r -> id(r.getUser())).toList());
+    }
+
+    private static boolean isWaiter(User user) {
+        return user != null && user.getRole() == Role.WAITER;
     }
 
     private static String path(Notification n, String target) {

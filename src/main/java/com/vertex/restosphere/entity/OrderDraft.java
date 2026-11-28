@@ -34,4 +34,8 @@ public class OrderDraft extends BaseEntity {
 
     @Column(length = 1000)
     private String note;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "preorder_item_id")
+    private ReservationItem preorder;
 }

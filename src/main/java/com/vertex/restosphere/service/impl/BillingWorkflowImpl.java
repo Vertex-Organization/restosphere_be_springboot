@@ -161,6 +161,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
             throw ApiException.conflict("Cannot approve your own request");
         if (approve
                 && user.getRole() == Role.MANAGER
+                && r.getType() != ApprovalRequest.Type.CANCEL_ITEM
                 && r.getAmount() != null
                 && r.getAmount().compareTo(BigDecimal.valueOf(db.lock().getManagerApprovalLimit()))
                         > 0) throw ApiException.conflict("Approval exceeds manager limit");
@@ -183,6 +184,9 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                     OrderItem.Status.VOIDED)
                             .contains(item.getStatus()))
                         throw ApiException.conflict("Line already removed");
+                    if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM
+                            && item.getStatus() == OrderItem.Status.SERVED)
+                        throw ApiException.conflict("Món đã được phục vụ, không thể hủy.");
                     item.setStatus(
                             r.getType() == ApprovalRequest.Type.CANCEL_ITEM
                                     ? OrderItem.Status.CANCELLED
@@ -226,5 +230,17 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         r.setDecidedBy(user);
         r.setDecidedAt(Instant.now());
         r.setDecisionNote(reason);
+        if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) notifyCancelDecision(r, approve);
+    }
+
+    private void notifyCancelDecision(ApprovalRequest r, boolean approved) {
+        var item = db.get(OrderItem.class, r.getTargetId().toString());
+        var n = new Notification();
+        n.setRecipient(r.getRequestedBy());
+        n.setKind("REQUEST_DECIDED");
+        n.setTitle((approved ? "Đã duyệt hủy " : "Từ chối hủy ") + item.getItemName());
+        n.setBody(r.getDecisionNote() == null ? "" : r.getDecisionNote());
+        n.setPath(id(item.getOrder().getSession()));
+        db.save(n);
     }
 }

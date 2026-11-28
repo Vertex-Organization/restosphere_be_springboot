@@ -76,12 +76,14 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
         ApprovalRequest r =
                 approvals.findById(id).orElseThrow(() -> ApiException.notFound("Approval request"));
         billingWorkflow.decide(id, req.approve(), reason, actor);
-        serviceWorkflow.notify(
-                r.getRequestedBy().getRole(),
-                "REQUEST_DECIDED",
-                "Request decided",
-                r.getStatus().name(),
-                id.toString());
+        if (r.getType() != ApprovalRequest.Type.CANCEL_ITEM) {
+            serviceWorkflow.notify(
+                    r.getRequestedBy().getRole(),
+                    "REQUEST_DECIDED",
+                    "Request decided",
+                    r.getStatus().name(),
+                    id.toString());
+        }
 
         AuditLog log = new AuditLog();
         log.setActor(actor);

@@ -15,7 +15,8 @@ public interface WaiterService {
 
     void editDraft(UUID sessionId, UUID draftId, BigDecimal quantity, String note, User waiter);
 
-    void removeDraft(UUID sessionId, UUID draftId, User waiter);
+    /** {@code reason} is required for preorder lines: CUSTOMER_DROPPED or SOLD_OUT. */
+    void removeDraft(UUID sessionId, UUID draftId, String reason, User waiter);
 
     void submit(UUID sessionId, User waiter);
 

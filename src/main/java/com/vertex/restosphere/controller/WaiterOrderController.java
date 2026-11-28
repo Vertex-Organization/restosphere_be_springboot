@@ -61,9 +61,12 @@ public class WaiterOrderController {
     public Map<String, Object> removeDraft(
             @PathVariable UUID sessionId,
             @PathVariable UUID draftId,
+            @RequestParam(required = false) String reason,
             @AuthenticationPrincipal Jwt jwt) {
         return workspace.waiter(
-                jwt.getSubject(), "remove-draft", u -> waiter.removeDraft(sessionId, draftId, u));
+                jwt.getSubject(),
+                "remove-draft",
+                u -> waiter.removeDraft(sessionId, draftId, reason, u));
     }
 
     @PostMapping("/orders")
