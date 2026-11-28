@@ -12,24 +12,38 @@ import org.hibernate.annotations.Check;
 @Table(
         name = "orders",
         uniqueConstraints = @UniqueConstraint(columnNames = {"session_id", "round_number"}))
-@Check(constraints = "round_number > 0")
+@Check(
+        constraints =
+                "(status = 'DRAFT' and round_number is null)"
+                        + " or (status = 'SUBMITTED' and round_number > 0)")
 public class Order extends BaseEntity {
+    public enum Status {
+        DRAFT,
+        SUBMITTED
+    }
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "session_id", nullable = false)
     private TableSession session;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "waiter_id", nullable = false)
-    private User waiter;
+    private Employee waiter;
 
-    @Column(nullable = false)
-    private int roundNumber;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Status status = Status.DRAFT;
+
+    private Integer roundNumber;
+
+    // Kitchen needs the real send time, not the cart creation time.
+    private Instant submittedAt;
 
     private Instant priorityAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "priority_by_id")
-    private User priorityBy;
+    private Employee priorityBy;
 
     @Column(length = 1000)
     private String priorityReason;

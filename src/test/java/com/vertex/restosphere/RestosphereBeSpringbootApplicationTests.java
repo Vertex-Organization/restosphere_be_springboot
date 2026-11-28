@@ -20,8 +20,6 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 @SpringBootTest(
         properties = {
             "spring.config.import=",
-            "spring.jpa.hibernate.ddl-auto=create-drop",
-            "spring.sql.init.mode=never",
             "spring.docker.compose.enabled=false",
             "app.mail.enabled=false",
             "app.security.bootstrap-admin.email=",
@@ -34,31 +32,36 @@ class RestosphereBeSpringbootApplicationTests {
     void contextLoads() {}
 
     @Test
-    void catalogDatasetCanBeAppliedTwice() throws Exception {
+    void devSeedCanBeAppliedTwice() throws Exception {
         try (var connection = dataSource.getConnection()) {
-            var dataset = new ClassPathResource("dataset.sql");
+            var dataset = new ClassPathResource("db/seed/V1_1__dev_seed.sql");
             assertTrue(connection.getMetaData().getURL().contains("jdbc:postgresql:"));
+            connection.setAutoCommit(false);
             ScriptUtils.executeSqlScript(connection, dataset);
+            connection.commit();
             var before = snapshot(connection);
             var outsider = UUID.randomUUID();
             try (var statement =
                     connection.prepareStatement(
                             """
-                    insert into users (id,email,password_hash,full_name,role,enabled,created_at,updated_at)
+                    insert into employees (id,email,password_hash,full_name,role,enabled,created_at,updated_at)
                     values (?, 'outside@restosphere.test', 'unchanged', 'Unrelated user', 'WAITER', true, now(), now())
                     """)) {
                 statement.setObject(1, outsider);
                 statement.executeUpdate();
             }
             try {
+                connection.setAutoCommit(false);
                 ScriptUtils.executeSqlScript(connection, dataset);
+                connection.commit();
                 assertEquals(
                         "unchanged",
                         scalar(
                                 connection,
-                                "select password_hash from users where email='outside@restosphere.test'"));
+                                "select password_hash from employees where email='outside@restosphere.test'"));
             } finally {
-                try (var statement = connection.prepareStatement("delete from users where id=?")) {
+                try (var statement =
+                        connection.prepareStatement("delete from employees where id=?")) {
                     statement.setObject(1, outsider);
                     statement.executeUpdate();
                 }
@@ -87,7 +90,7 @@ class RestosphereBeSpringbootApplicationTests {
         var result = new LinkedHashMap<String, String>();
         for (var table :
                 new String[] {
-                    "users",
+                    "employees",
                     "areas",
                     "restaurant_tables",
                     "menu_categories",
@@ -99,7 +102,6 @@ class RestosphereBeSpringbootApplicationTests {
                     "table_sessions",
                     "orders",
                     "order_items",
-                    "order_drafts",
                     "bills",
                     "payments",
                     "shifts",
@@ -138,9 +140,9 @@ class RestosphereBeSpringbootApplicationTests {
                                 "table_sessions",
                                 26,
                                 "orders",
-                                52,
+                                53,
                                 "order_items",
-                                104,
+                                105,
                                 "bills",
                                 26,
                                 "payments",
@@ -157,7 +159,9 @@ class RestosphereBeSpringbootApplicationTests {
                     scalar(connection, "select count(*) from " + entry.getKey()),
                     entry.getKey());
         }
-        assertEquals("7", scalar(connection, "select count(distinct status) from order_items"));
+        // order_drafts merged into orders: the seeded cart is now one DRAFT order with one DRAFT
+        // item.
+        assertEquals("8", scalar(connection, "select count(distinct status) from order_items"));
         assertEquals("8", scalar(connection, "select count(distinct status) from reservations"));
         assertEquals(
                 "7",
@@ -172,8 +176,9 @@ class RestosphereBeSpringbootApplicationTests {
                         """
                 select count(*) from bills b where b.subtotal <>
                 (select coalesce(sum(round(i.quantity*i.unit_price)),0) from order_items i
-                 join orders o on o.id=i.order_id where o.session_id=b.session_id
-                 and i.status not in ('CANCELLED','REJECTED','VOIDED'))
+                 join orders o on o.id=i.order_id join table_sessions s on s.id=o.session_id
+                 where s.bill_id=b.id
+                 and i.status not in ('DRAFT','CANCELLED','REJECTED','VOIDED'))
                 """));
         assertEquals(
                 "0",
@@ -191,7 +196,7 @@ class RestosphereBeSpringbootApplicationTests {
                 scalar(
                         connection,
                         """
-                select count(*) from bills b join table_sessions s on s.id=b.session_id
+                select count(*) from bills b join table_sessions s on s.bill_id=b.id
                 where (b.status='PAID' and (s.status<>'CLOSED' or b.total <>
                     (select coalesce(sum(amount),0) from payments p where p.bill_id=b.id and p.status='COMPLETED')))
                 or (b.status='OPEN' and b.total <=
@@ -207,6 +212,14 @@ class RestosphereBeSpringbootApplicationTests {
                 where p.created_at<cs.opened_at or p.created_at>cs.closed_at
                 or (p.status='COMPLETED' and p.paid_at is null)
                 or (p.method='CASH' and p.tendered<p.amount)
+                """));
+        assertEquals(
+                "0",
+                scalar(
+                        connection,
+                        """
+                select count(*) from payments p where p.method='MANUAL_TRANSFER' and
+                (p.status<>'COMPLETED' or p.verified_by_id is null or p.transaction_reference is null)
                 """));
         assertEquals(
                 "0",
@@ -251,7 +264,7 @@ class RestosphereBeSpringbootApplicationTests {
                 var rows =
                         statement.executeQuery(
                                 """
-                select password_hash from users where id in
+                select password_hash from employees where id in
                 (select md5('restosphere:demo:' || account)::uuid from
                  unnest(array['admin','manager','cashier','kitchen','receptionist','waiter','waiter2']) account)
                 """)) {

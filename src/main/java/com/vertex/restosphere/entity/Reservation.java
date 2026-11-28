@@ -3,6 +3,10 @@ package com.vertex.restosphere.entity;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.Objects;
+import java.util.Set;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Check;
@@ -53,9 +57,14 @@ public class Reservation extends BaseEntity {
     @Column(length = 254)
     private String email;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "area_id", nullable = false)
+    // null: khách không yêu cầu khu, lễ tân tự xếp bàn.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "area_id")
     private Area area;
+
+    public String areaName() {
+        return area == null ? "Không yêu cầu khu" : area.getName();
+    }
 
     @Column(nullable = false)
     private int guestCount;
@@ -86,10 +95,37 @@ public class Reservation extends BaseEntity {
 
     private Instant depositDueAt;
 
-    private Instant depositPaidAt;
+    // Set when reception hands the guest to the cashier to pay the deposit in cash.
+    private Instant depositCashRequestedAt;
+
+    // Inverse side: deposit state is read from payments, never stored on the reservation.
+    @OneToMany(mappedBy = "reservation")
+    private Set<Payment> payments = new LinkedHashSet<>();
+
+    public Instant depositPaidAt() {
+        return payments.stream()
+                .filter(p -> p.getStatus() == Payment.Status.COMPLETED)
+                .map(Payment::getPaidAt)
+                .filter(Objects::nonNull)
+                .min(Comparator.naturalOrder())
+                .orElse(null);
+    }
 
     public boolean awaitingDeposit() {
-        return depositAmount != null && depositPaidAt == null;
+        return depositAmount != null
+                && payments.stream().noneMatch(p -> p.getStatus() == Payment.Status.COMPLETED);
+    }
+
+    /** The payOS link a guest can still pay, or null once the deposit is paid or no link exists. */
+    public Payment livePayosPayment() {
+        if (!awaitingDeposit()) return null;
+        return payments.stream()
+                .filter(
+                        p ->
+                                p.getMethod() == Payment.Method.PAYOS
+                                        && p.getStatus() == Payment.Status.PENDING)
+                .findFirst()
+                .orElse(null);
     }
 
     /** Bank transfer note customers must use so staff can match the deposit. */

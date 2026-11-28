@@ -11,21 +11,22 @@ import com.jayway.jsonpath.JsonPath;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.entity.Area;
 import com.vertex.restosphere.entity.Bill;
+import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.RestaurantSettings;
 import com.vertex.restosphere.entity.RestaurantTable;
 import com.vertex.restosphere.entity.TableSession;
-import com.vertex.restosphere.entity.User;
 import com.vertex.restosphere.repository.AreaRepository;
 import com.vertex.restosphere.repository.AuditLogRepository;
 import com.vertex.restosphere.repository.BillRepository;
+import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.repository.RefreshTokenRepository;
 import com.vertex.restosphere.repository.RestaurantSettingsRepository;
 import com.vertex.restosphere.repository.RestaurantTableRepository;
 import com.vertex.restosphere.repository.TableSessionRepository;
-import com.vertex.restosphere.repository.UserRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -53,7 +54,7 @@ class AdminSettingsApiIntegrationTests {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Autowired MockMvc mockMvc;
-    @Autowired UserRepository users;
+    @Autowired EmployeeRepository users;
     @Autowired RefreshTokenRepository refreshTokens;
     @Autowired AuditLogRepository auditLogs;
     @Autowired RestaurantSettingsRepository settingsRepo;
@@ -63,7 +64,7 @@ class AdminSettingsApiIntegrationTests {
     @Autowired AreaRepository areas;
     @Autowired PasswordEncoder passwordEncoder;
 
-    User admin;
+    Employee admin;
     RestaurantSettings original;
     Bill createdBill;
     TableSession createdSession;
@@ -97,6 +98,7 @@ class AdminSettingsApiIntegrationTests {
         s.setVatRate(original.getVatRate());
         s.setBankAccountNumber(original.getBankAccountNumber());
         s.setBankName(original.getBankName());
+        s.setBankBin(original.getBankBin());
         s.setBankAccountName(original.getBankAccountName());
         s.setTimezone(original.getTimezone());
         s.setCurrency(original.getCurrency());
@@ -104,8 +106,8 @@ class AdminSettingsApiIntegrationTests {
         settingsRepo.save(s);
         // Hoa don -> phien -> ban/khu tu tao, theo thu tu khoa ngoai.
         if (createdBill != null) {
-            bills.delete(createdBill);
             tableSessions.delete(createdSession);
+            bills.delete(createdBill);
             createdBill = null;
         }
         if (createdTable != null) {
@@ -152,6 +154,7 @@ class AdminSettingsApiIntegrationTests {
                         "vatPercent",
                         "bankAccount",
                         "bankName",
+                        "bankBin",
                         "bankAccountName");
     }
 
@@ -188,6 +191,24 @@ class AdminSettingsApiIntegrationTests {
         // Gui lai cung du lieu (5 trong khi DB luu 5.00): khong ghi them log.
         putSettings(token, body).andExpect(status().isOk());
         assertThat(auditLogs.count()).isEqualTo(1);
+    }
+
+    @Test
+    void bankBinMustBeSixDigitsAndIsSavedTrimmed() throws Exception {
+        String token = bearer(ADMIN_EMAIL);
+        Map<String, Object> body = settings();
+        billing(body).put("bankBin", " 970436 ");
+        putSettings(token, body)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.billing.bankBin").value("970436"));
+        for (String bad : List.of("97043", "9704366", "abcdef", "97 436")) {
+            billing(body).put("bankBin", bad);
+            putSettings(token, body).andExpect(status().isBadRequest());
+        }
+        billing(body).put("bankBin", "");
+        putSettings(token, body)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.billing.bankBin").value(""));
     }
 
     @Test
@@ -329,15 +350,15 @@ class AdminSettingsApiIntegrationTests {
     }
 
     private void openBill() {
+        createdBill = new Bill();
+        createdBill.setCode("A4-" + UUID.randomUUID().toString().substring(0, 8));
+        bills.save(createdBill);
         createdSession = new TableSession();
+        createdSession.setBill(createdBill);
         createdSession.setTable(anyTable());
         createdSession.setGuestCount(2);
         createdSession.setStartedAt(Instant.now());
         tableSessions.save(createdSession);
-        createdBill = new Bill();
-        createdBill.setCode("A4-" + UUID.randomUUID().toString().substring(0, 8));
-        createdBill.setSession(createdSession);
-        bills.save(createdBill);
     }
 
     // Dung ban seed neu con; test catalog co the da xoa het ban nen tu tao khi can.
@@ -364,8 +385,8 @@ class AdminSettingsApiIntegrationTests {
                         .content(JSON.writeValueAsString(body)));
     }
 
-    private User saveUser(String email, Role role) {
-        User u = new User();
+    private Employee saveUser(String email, Role role) {
+        Employee u = new Employee();
         u.setEmail(email);
         u.setPasswordHash(passwordEncoder.encode(PASSWORD));
         u.setFullName(role.name());

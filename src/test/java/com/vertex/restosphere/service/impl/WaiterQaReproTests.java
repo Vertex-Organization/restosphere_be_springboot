@@ -15,17 +15,17 @@ import com.vertex.restosphere.service.ServiceWorkflow;
 import com.vertex.restosphere.service.WorkspaceStore;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/** Reproduces failing cases from the QA sheet "Phục vụ"; each test asserts the QA Expected. */
+/** Waiter rules from the QA sheet; each test asserts the expected result of one case. */
 class WaiterQaReproTests {
 
     WorkspaceStore db = mock(WorkspaceStore.class);
-    OrderDraftRepository drafts = mock(OrderDraftRepository.class);
     OrderRepository orders = mock(OrderRepository.class);
     OrderItemRepository orderItems = mock(OrderItemRepository.class);
     ReservationItemRepository reservationItems = mock(ReservationItemRepository.class);
@@ -34,16 +34,9 @@ class WaiterQaReproTests {
     ServiceWorkflow events = mock(ServiceWorkflow.class);
     WaiterServiceImpl waiterService =
             new WaiterServiceImpl(
-                    db,
-                    drafts,
-                    orders,
-                    orderItems,
-                    reservationItems,
-                    approvals,
-                    billingMock,
-                    events);
+                    db, orders, orderItems, reservationItems, approvals, billingMock, events);
 
-    User waiter = withId(new User());
+    Employee waiter = withId(new Employee());
     Reservation reservation = withId(new Reservation());
     MenuItem menu = withId(new MenuItem());
 
@@ -51,44 +44,37 @@ class WaiterQaReproTests {
     void setUp() {
         waiter.setRole(Role.WAITER);
         var category = withId(new MenuCategory());
+        category.setVisible(true);
         menu.setName("Bò lúc lắc");
         menu.setCategory(category);
         menu.setPrice(new BigDecimal("120000"));
+        menu.setStatus(MenuItemStatus.AVAILABLE);
         when(db.get(eq(MenuItem.class), anyString())).thenReturn(menu);
         when(db.lock()).thenReturn(new RestaurantSettings());
+        when(orders.save(any(Order.class))).thenAnswer(a -> withId(a.<Order>getArgument(0)));
+        when(orderItems.save(any(OrderItem.class)))
+                .thenAnswer(a -> withId(a.<OrderItem>getArgument(0)));
     }
 
     @Test
     @DisplayName("WTR-012: món đặt trước giữ giá lúc đặt")
     void wtr012PreorderKeepsBookedPrice() {
         var session = openSession(waiter);
-        session.setReservation(reservation);
-        var preorder = withId(new ReservationItem());
-        preorder.setMenuItem(menu);
-        preorder.setQuantity(BigDecimal.ONE);
-        preorder.setUnitPrice(new BigDecimal("100000"));
-        when(reservationItems.findByReservation(reservation)).thenReturn(List.of(preorder));
-        var draft = withId(new OrderDraft());
-        draft.setMenuItem(menu);
-        draft.setQuantity(BigDecimal.ONE);
-        draft.setPreorder(preorder);
-        when(drafts.findBySessionAndWaiterOrderByCreatedAt(session, waiter))
-                .thenReturn(List.of(draft));
-        when(orders.save(any(Order.class))).thenAnswer(a -> withId(a.<Order>getArgument(0)));
+        var preorder = preorder(new BigDecimal("100000"));
+        var line = cartLine(session, preorder);
+        when(orderItems.findByOrderIdIn(List.of(line.getOrder().getId())))
+                .thenReturn(List.of(line));
 
         waiterService.submit(session.getId(), waiter);
 
-        var saved = ArgumentCaptor.forClass(OrderItem.class);
-        verify(orderItems).save(saved.capture());
-        assertEquals(0, new BigDecimal("100000").compareTo(saved.getValue().getUnitPrice()));
+        assertEquals(OrderItem.Status.SUBMITTED, line.getStatus());
+        assertEquals(0, new BigDecimal("100000").compareTo(line.getUnitPrice()));
     }
 
     @Test
-    @DisplayName("WTR-013: đoàn ghép bàn chỉ chép món đặt trước một lần")
+    @DisplayName("WTR-013: đoàn nhiều bàn chỉ chép món đặt trước một lần")
     void wtr013GroupCopiesPreorderOnce() {
-        var preorder = withId(new ReservationItem());
-        preorder.setMenuItem(menu);
-        preorder.setQuantity(BigDecimal.ONE);
+        var preorder = preorder(new BigDecimal("100000"));
         when(reservationItems.findByReservation(reservation)).thenReturn(List.of(preorder));
         when(db.query(eq(TableSession.class), anyString(), any()))
                 .thenReturn(List.of())
@@ -98,40 +84,52 @@ class WaiterQaReproTests {
             session.setReservation(reservation);
             waiterService.accept(session.getId(), waiter);
         }
-        verify(drafts, times(1)).save(any(OrderDraft.class));
+        var saved = ArgumentCaptor.forClass(OrderItem.class);
+        verify(orderItems, times(1)).save(saved.capture());
+        assertSame(preorder, saved.getValue().getPreorder());
     }
 
     @Test
-    @DisplayName("WTR-014: bỏ món đặt trước phải có lý do")
+    @DisplayName("Q&A 39 / WTR-014: bỏ món đặt trước phải chọn lý do khách bỏ hoặc hết món")
     void wtr014RemovingPreorderNeedsReason() {
         var session = openSession(waiter);
-        session.setReservation(reservation);
-        var draft = withId(new OrderDraft());
-        draft.setSession(session);
-        draft.setWaiter(waiter);
-        draft.setMenuItem(menu);
-        draft.setPreorder(withId(new ReservationItem()));
-        when(db.get(eq(OrderDraft.class), anyString())).thenReturn(draft);
+        var line = cartLine(session, preorder(new BigDecimal("100000")));
+        when(db.get(eq(OrderItem.class), anyString())).thenReturn(line);
+
         assertThrows(
                 ApiException.class,
-                () -> waiterService.removeDraft(session.getId(), draft.getId(), null, waiter));
-        verify(drafts, never()).delete(any());
+                () -> waiterService.removeDraft(session.getId(), line.getId(), null, waiter));
+        assertThrows(
+                ApiException.class,
+                () -> waiterService.removeDraft(session.getId(), line.getId(), "OTHER", waiter));
+        verify(orderItems, never()).delete(any());
 
-        waiterService.removeDraft(session.getId(), draft.getId(), "CUSTOMER_DROPPED", waiter);
-        verify(drafts).delete(draft);
-        verify(events).audit(eq(waiter), eq("remove-preorder"), any(), any(), contains("Khách bỏ"));
+        waiterService.removeDraft(session.getId(), line.getId(), "SOLD_OUT", waiter);
+        verify(orderItems).delete(line);
+        verify(events).audit(eq(waiter), eq("remove-preorder"), any(), any(), contains("Hết món"));
+    }
+
+    @Test
+    @DisplayName("Món thường trong giỏ bỏ được mà không cần lý do")
+    void removingRegularDraftNeedsNoReason() {
+        var session = openSession(waiter);
+        var line = cartLine(session, null);
+        when(db.get(eq(OrderItem.class), anyString())).thenReturn(line);
+
+        waiterService.removeDraft(session.getId(), line.getId(), null, waiter);
+
+        verify(orderItems).delete(line);
     }
 
     @Test
     @DisplayName("WTR-034: món hết khi gửi bếp phải nêu rõ tên món")
     void wtr034UnavailableErrorNamesDish() {
         var session = openSession(waiter);
+        var line = cartLine(session, null);
         menu.setStatus(MenuItemStatus.SOLD_OUT);
-        var draft = withId(new OrderDraft());
-        draft.setMenuItem(menu);
-        draft.setQuantity(BigDecimal.ONE);
-        when(drafts.findBySessionAndWaiterOrderByCreatedAt(session, waiter))
-                .thenReturn(List.of(draft));
+        when(orderItems.findByOrderIdIn(List.of(line.getOrder().getId())))
+                .thenReturn(List.of(line));
+
         var error =
                 assertThrows(
                         ApiException.class, () -> waiterService.submit(session.getId(), waiter));
@@ -139,7 +137,7 @@ class WaiterQaReproTests {
     }
 
     @Test
-    @DisplayName("WTR-041: hủy món chưa chế biến thì hủy ngay, không cần duyệt")
+    @DisplayName("Q&A 37 / WTR-041: món chưa chế biến hủy ngay, có lý do, không cần duyệt")
     void wtr041CancelSubmittedItemImmediately() {
         var session = openSession(waiter);
         var item = orderItem(session, OrderItem.Status.SUBMITTED);
@@ -148,16 +146,37 @@ class WaiterQaReproTests {
         waiterService.requestCancel(session.getId(), item.getId(), "Khách đổi ý", waiter);
 
         assertEquals(OrderItem.Status.CANCELLED, item.getStatus());
+        assertEquals("Khách đổi ý", item.getRejectionReason());
         verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());
+        verify(events).notify(eq(Role.KITCHEN), eq("ITEM_CANCELLED"), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Q&A 37: món đang làm phải gửi Quản lý duyệt, chưa hủy ngay")
+    void cancelPreparingItemNeedsApproval() {
+        var session = openSession(waiter);
+        var item = orderItem(session, OrderItem.Status.PREPARING);
+        when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
+
+        waiterService.requestCancel(session.getId(), item.getId(), "Khách đổi ý", waiter);
+
+        assertEquals(OrderItem.Status.PREPARING, item.getStatus());
+        verify(billingMock)
+                .request(
+                        eq(ApprovalRequest.Type.CANCEL_ITEM),
+                        any(),
+                        eq(item.getId()),
+                        any(),
+                        eq("Khách đổi ý"),
+                        eq(waiter));
     }
 
     @Test
     @DisplayName("WTR-047: duyệt hủy món gửi kết quả cho người yêu cầu, không giới hạn hạn mức")
     void wtr047ApprovedCancelNotifiesRequester() {
-        var billing = new BillingWorkflowImpl(db);
+        var billing = billingWorkflow();
         var item = orderItem(openSession(waiter), OrderItem.Status.PREPARING);
         var request = cancelRequest(item, new BigDecimal("20000000"));
-        stubBill(item);
 
         billing.decide(request.getId(), true, "Đồng ý", manager());
 
@@ -168,7 +187,7 @@ class WaiterQaReproTests {
     @Test
     @DisplayName("WTR-048: từ chối hủy món gửi lý do cho người yêu cầu")
     void wtr048RejectedCancelNotifiesRequester() {
-        var billing = new BillingWorkflowImpl(db);
+        var billing = billingWorkflow();
         var item = orderItem(openSession(waiter), OrderItem.Status.PREPARING);
         var request = cancelRequest(item, BigDecimal.ONE);
 
@@ -180,17 +199,20 @@ class WaiterQaReproTests {
     @Test
     @DisplayName("WTR-050: không duyệt hủy món đã phục vụ")
     void wtr050CannotCancelServedItem() {
-        var billing = new BillingWorkflowImpl(db);
+        var billing = billingWorkflow();
         var item = orderItem(openSession(waiter), OrderItem.Status.SERVED);
         var request = cancelRequest(item, BigDecimal.ONE);
-        stubBill(item);
 
         assertThrows(
                 ApiException.class,
                 () -> billing.decide(request.getId(), true, "Đồng ý", manager()));
     }
 
-    private TableSession openSession(User owner) {
+    private BillingWorkflowImpl billingWorkflow() {
+        return new BillingWorkflowImpl(db, mock(PayosLinks.class), events);
+    }
+
+    private TableSession openSession(Employee owner) {
         var session = unacceptedSession();
         session.setWaiter(owner);
         return session;
@@ -200,10 +222,39 @@ class WaiterQaReproTests {
         var table = withId(new RestaurantTable());
         table.setCode("A01");
         table.setStatus(TableStatus.OCCUPIED);
+        var bill = withId(new Bill());
+        bill.setStatus(Bill.Status.OPEN);
+        bill.setTotal(new BigDecimal("100000"));
         var session = withId(new TableSession());
         session.setTable(table);
+        session.setBill(bill);
         when(db.get(TableSession.class, session.getId().toString())).thenReturn(session);
+        when(billingMock.bill(session)).thenReturn(bill);
         return session;
+    }
+
+    private ReservationItem preorder(BigDecimal bookedPrice) {
+        var preorder = withId(new ReservationItem());
+        preorder.setMenuItem(menu);
+        preorder.setQuantity(BigDecimal.ONE);
+        preorder.setUnitPrice(bookedPrice);
+        return preorder;
+    }
+
+    private OrderItem cartLine(TableSession session, ReservationItem preorder) {
+        var cart = withId(new Order());
+        cart.setSession(session);
+        cart.setWaiter(waiter);
+        when(orders.findBySessionAndWaiterAndStatus(session, waiter, Order.Status.DRAFT))
+                .thenReturn(Optional.of(cart));
+        var line = withId(new OrderItem());
+        line.setOrder(cart);
+        line.setMenuItem(menu);
+        line.setQuantity(BigDecimal.ONE);
+        line.setStatus(OrderItem.Status.DRAFT);
+        line.setPreorder(preorder);
+        line.setUnitPrice(preorder == null ? menu.getPrice() : preorder.getUnitPrice());
+        return line;
     }
 
     private OrderItem orderItem(TableSession session, OrderItem.Status status) {
@@ -230,14 +281,8 @@ class WaiterQaReproTests {
         return request;
     }
 
-    private void stubBill(OrderItem item) {
-        var bill = withId(new Bill());
-        bill.setSession(item.getOrder().getSession());
-        when(db.query(eq(Bill.class), anyString(), any())).thenReturn(List.of(bill));
-    }
-
-    private User manager() {
-        var manager = withId(new User());
+    private Employee manager() {
+        var manager = withId(new Employee());
         manager.setRole(Role.MANAGER);
         return manager;
     }

@@ -9,10 +9,10 @@ import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
 import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
+import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.TableSession;
-import com.vertex.restosphere.entity.User;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.ApprovalRequestRepository;
 import com.vertex.restosphere.repository.BillRepository;
@@ -43,8 +43,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
                     ApprovalRequest.Type.DISCOUNT,
                     ApprovalRequest.Type.BILL_ADJUSTMENT,
                     ApprovalRequest.Type.PAYMENT_VOID);
-    private static final Set<OrderItem.Status> REMOVED =
-            Set.of(OrderItem.Status.CANCELLED, OrderItem.Status.REJECTED, OrderItem.Status.VOIDED);
+    private static final Set<OrderItem.Status> REMOVED = OrderItem.NOT_BILLABLE;
 
     private record Ref(UUID billId, UUID paymentId, UUID itemId) {}
 
@@ -70,7 +69,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     @Override
     public CashierRequestResponse requestAdjustment(
             UUID actorId, UUID billId, CashierAdjustmentRequestRequest req) {
-        User user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
         billing.editable(bill);
@@ -79,7 +78,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
             throw Values.invalid("itemId is required (max 100)");
         }
         OrderItem item = store.get(OrderItem.class, itemId);
-        if (!item.getOrder().getSession().getId().equals(bill.getSession().getId())
+        if (!item.getOrder().getSession().getBill().getId().equals(bill.getId())
                 || REMOVED.contains(item.getStatus())) {
             throw Values.invalid("Invalid bill line");
         }
@@ -100,11 +99,13 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     @Override
     public CashierRequestResponse requestVoid(
             UUID actorId, UUID paymentId, CashierReasonRequest req) {
-        User user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Payment payment = store.get(Payment.class, paymentId.toString());
-        if (payment.getStatus() != Payment.Status.COMPLETED) {
-            throw ApiException.conflict("Only successful payments may be voided");
+        if (payment.getStatus() != Payment.Status.COMPLETED
+                || payment.getBill() == null
+                || payment.getReservation() != null) {
+            throw ApiException.conflict("Only successful bill payments may be voided");
         }
         ApprovalRequest r =
                 billing.request(
@@ -122,7 +123,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     @Transactional
     @Override
     public CashierRequestResponse withdraw(UUID actorId, UUID requestId) {
-        User user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         ApprovalRequest r = store.get(ApprovalRequest.class, requestId.toString());
         if (!r.getRequestedBy().getId().equals(user.getId())
@@ -139,17 +140,17 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     @Override
     public CashierBillResponse returnPaymentRequest(
             UUID actorId, UUID billId, CashierReturnPaymentRequest req) {
-        User user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
         billing.requireVersion(bill, req.billVersion());
         billing.recalculate(bill);
         billing.editable(bill);
         reason(req.reason());
-        if (bill.getSession().getStatus() != TableSession.Status.PAYMENT_REQUESTED) {
+        if (!bill.awaitingPayment()) {
             throw ApiException.conflict("Payment was not requested");
         }
-        bill.getSession().setStatus(TableSession.Status.OPEN);
+        bill.getSessions().forEach(s -> s.setStatus(TableSession.Status.OPEN));
         bill.setRequestedAt(null);
         writes.commit(user, "return-payment-request");
         store.flush();
@@ -182,16 +183,15 @@ public class CashierRequestServiceImpl implements CashierRequestService {
             payments.findAllById(paymentIds)
                     .forEach(p -> billByPayment.put(p.getId(), p.getBill().getId()));
         }
-        Map<UUID, UUID> sessionByItem = new HashMap<>();
+        Map<UUID, UUID> billByItem = new HashMap<>();
         if (!itemIds.isEmpty()) {
             orderItems
                     .findWithOrderByIdIn(itemIds)
-                    .forEach(i -> sessionByItem.put(i.getId(), i.getOrder().getSession().getId()));
-        }
-        Map<UUID, UUID> billBySession = new HashMap<>();
-        if (!sessionByItem.isEmpty()) {
-            bills.findBySessionIdIn(sessionByItem.values().stream().distinct().toList())
-                    .forEach(b -> billBySession.put(b.getSession().getId(), b.getId()));
+                    .forEach(
+                            i ->
+                                    billByItem.put(
+                                            i.getId(),
+                                            i.getOrder().getSession().getBill().getId()));
         }
         return found.stream()
                 .map(
@@ -206,8 +206,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
                                                         null);
                                         default ->
                                                 new Ref(
-                                                        billBySession.get(
-                                                                sessionByItem.get(r.getTargetId())),
+                                                        billByItem.get(r.getTargetId()),
                                                         null,
                                                         r.getTargetId());
                                     };

@@ -23,8 +23,6 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest(
         properties = {
             "spring.config.import=",
-            "spring.jpa.hibernate.ddl-auto=create-drop",
-            "spring.sql.init.mode=never",
             "spring.docker.compose.enabled=false",
             "app.mail.enabled=false",
             "app.security.bootstrap-admin.email=",
@@ -69,7 +67,7 @@ class DatabaseConstraintsTests {
     void cashierCannotHaveTwoOpenShifts() {
         UUID cashier = UUID.randomUUID();
         jdbc.update(
-                "insert into users (id,email,password_hash,full_name,role,enabled,created_at,"
+                "insert into employees (id,email,password_hash,full_name,role,enabled,created_at,"
                         + "updated_at) values (?, 'dbc-cashier@restosphere.test', 'x', 'C',"
                         + " 'CASHIER', true, now(), now())",
                 cashier);

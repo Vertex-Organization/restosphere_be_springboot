@@ -1,10 +1,13 @@
 package com.vertex.restosphere.controller;
 
 import com.vertex.restosphere.config.OpenApiConfig;
-import com.vertex.restosphere.dto.request.CashierConfirmTransferRequest;
-import com.vertex.restosphere.dto.request.CashierCreateTransferRequest;
+import com.vertex.restosphere.dto.request.CashierDepositCashRequest;
+import com.vertex.restosphere.dto.request.CashierDepositTransferRequest;
+import com.vertex.restosphere.dto.request.CashierManualTransferRequest;
 import com.vertex.restosphere.dto.request.CashierPayCashRequest;
+import com.vertex.restosphere.dto.request.CashierPayosLinkRequest;
 import com.vertex.restosphere.dto.response.CashierPaymentResponse;
+import com.vertex.restosphere.dto.response.CashierPendingDepositResponse;
 import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.CashierPaymentService;
@@ -58,25 +61,41 @@ public class CashierPaymentController {
         return respond(service.payCash(CurrentUserService.idOf(jwt), id, req));
     }
 
-    @PostMapping("/bills/{id}/payments/transfer")
-    public ResponseEntity<CashierPaymentResponse> transfer(
+    @PostMapping("/bills/{id}/payments/manual-transfer")
+    public ResponseEntity<CashierPaymentResponse> manualTransfer(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @Valid @RequestBody CashierCreateTransferRequest req) {
-        return respond(service.createTransfer(CurrentUserService.idOf(jwt), id, req));
+            @Valid @RequestBody CashierManualTransferRequest req) {
+        return respond(service.payManualTransfer(CurrentUserService.idOf(jwt), id, req));
     }
 
-    @PostMapping("/payments/{id}/confirm")
-    public CashierPaymentResponse confirm(
+    @PostMapping("/bills/{id}/payos-link")
+    public ResponseEntity<CashierPaymentResponse> payosLink(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
-            @RequestBody CashierConfirmTransferRequest req) {
-        return service.confirmTransfer(CurrentUserService.idOf(jwt), id, req);
+            @Valid @RequestBody CashierPayosLinkRequest req) {
+        return respond(service.createPayosLink(CurrentUserService.idOf(jwt), id, req));
     }
 
-    @PostMapping("/payments/{id}/cancel")
-    public CashierPaymentResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return service.cancelTransfer(CurrentUserService.idOf(jwt), id);
+    @GetMapping("/deposits/pending")
+    public List<CashierPendingDepositResponse> pendingDeposits(@AuthenticationPrincipal Jwt jwt) {
+        return service.pendingDeposits(CurrentUserService.idOf(jwt));
+    }
+
+    @PostMapping("/reservations/{id}/deposit/cash")
+    public ResponseEntity<CashierPaymentResponse> depositCash(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @Valid @RequestBody CashierDepositCashRequest req) {
+        return respond(service.depositCash(CurrentUserService.idOf(jwt), id, req));
+    }
+
+    @PostMapping("/reservations/{id}/deposit/manual-transfer")
+    public ResponseEntity<CashierPaymentResponse> depositManualTransfer(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @Valid @RequestBody CashierDepositTransferRequest req) {
+        return respond(service.depositManualTransfer(CurrentUserService.idOf(jwt), id, req));
     }
 
     private static ResponseEntity<CashierPaymentResponse> respond(

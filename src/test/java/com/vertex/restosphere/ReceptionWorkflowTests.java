@@ -36,8 +36,8 @@ class ReceptionWorkflowTests {
     @Autowired MockMvc mvc;
     @MockitoSpyBean ReservationMailer mailer;
 
-    User user(Role role) {
-        var u = new User();
+    Employee user(Role role) {
+        var u = new Employee();
         u.setEmail(UUID.randomUUID() + "@test.example");
         u.setFullName(role.name());
         u.setPasswordHash("unused");
@@ -60,6 +60,17 @@ class ReceptionWorkflowTests {
         return db.save(t);
     }
 
+    void payDeposit(Reservation r) {
+        var p = new Payment();
+        p.setReservation(r);
+        p.setAmount(r.getDepositAmount());
+        p.setMethod(Payment.Method.PAYOS);
+        p.setStatus(Payment.Status.COMPLETED);
+        p.setPaidAt(Instant.now());
+        db.save(p);
+        r.getPayments().add(p);
+    }
+
     Reservation byCode(String code) {
         return db.query(Reservation.class, "from Reservation r where r.code = ?1", code).getFirst();
     }
@@ -69,11 +80,11 @@ class ReceptionWorkflowTests {
         return (List<Map<String, Object>>) state.get(key);
     }
 
-    Map<String, Object> run(User user, Object... args) {
+    Map<String, Object> run(Employee user, Object... args) {
         return workspace.command(id(user), map(args));
     }
 
-    boolean hasKind(User user, String workspaceName, String key, String kind) {
+    boolean hasKind(Employee user, String workspaceName, String key, String kind) {
         return list(workspace.load(workspaceName, id(user)), key).stream()
                 .anyMatch(n -> kind.equals(n.get("kind")));
     }
@@ -106,6 +117,36 @@ class ReceptionWorkflowTests {
         assertEquals("0901234567", r.getPhone());
         assertEquals(
                 code, reservations.lookup(map("code", code, "phone", "+84901234567")).get("code"));
+    }
+
+    @Test
+    void reservationWithoutAreaIsAutoAssignedAndInactiveAreasAreRejected() {
+        var open = area("Open area");
+        var closed = area("Closed area");
+        closed.setActive(false);
+        table(open, 4);
+        table(closed, 4);
+        var input =
+                map(
+                        "name",
+                        "Guest",
+                        "phone",
+                        "0706710269",
+                        "startsAt",
+                        Instant.now().plusSeconds(7200).toString(),
+                        "guests",
+                        2);
+        var booking = reservations.createPublic(input);
+        var r = byCode(booking.get("code").toString());
+        assertNull(r.getArea());
+        run(user(Role.RECEPTIONIST), "type", "confirm", "id", id(r));
+        assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
+        assertEquals(id(open), id(reservations.assignment(r).getTable().getArea()));
+
+        input.put("areaId", id(closed));
+        assertThrows(ApiException.class, () -> reservations.createPublic(input));
+        var areas = (List<?>) reservations.settings().get("areas");
+        assertTrue(areas.stream().noneMatch(a -> id(closed).equals(((Map<?, ?>) a).get("id"))));
     }
 
     @Test
@@ -388,8 +429,9 @@ class ReceptionWorkflowTests {
                 ApiException.class,
                 () -> run(reception, "type", "create", "walkIn", true, "input", walkIn));
         run(reception, "type", "handover", "id", walkId);
-        run(reception, "type", "check-in", "id", id(web), "actualGuests", 5);
-        assertThrows(ApiException.class, () -> run(reception, "type", "handover", "id", id(web)));
+        assertThrows(
+                ApiException.class,
+                () -> run(reception, "type", "check-in", "id", id(web), "actualGuests", 5));
         run(reception, "type", "assign", "id", id(web), "tableId", id(table(other, 6)));
         run(reception, "type", "handover", "id", id(web));
         assertTrue(hasKind(waiter, "staff", "waiterNotifications", "HANDOVER"));
@@ -555,10 +597,9 @@ class ReceptionWorkflowTests {
         run(reception, "type", "confirm", "id", id(blocker));
         var early = staffBooking(reception, area, t2, 3000, 60, "0902000003");
         run(reception, "type", "confirm", "id", id(early));
-        run(reception, "type", "check-in", "id", id(early), "actualGuests", 2);
         assertThrows(
                 ApiException.class,
-                () -> run(reception, "type", "handover", "id", id(early)),
+                () -> run(reception, "type", "check-in", "id", id(early), "actualGuests", 2),
                 "seating now would overlap the next booking on this table");
     }
 
@@ -579,7 +620,12 @@ class ReceptionWorkflowTests {
     }
 
     Reservation staffBooking(
-            User actor, Area area, RestaurantTable t, int inSeconds, int duration, String phone) {
+            Employee actor,
+            Area area,
+            RestaurantTable t,
+            int inSeconds,
+            int duration,
+            String phone) {
         return reservations.create(
                 map(
                         "customer",
@@ -650,7 +696,7 @@ class ReceptionWorkflowTests {
         assertEquals(Reservation.Status.CONFIRMED, booking.getStatus());
     }
 
-    void assertFieldError(User staff, Map<String, Object> body, String field) throws Exception {
+    void assertFieldError(Employee staff, Map<String, Object> body, String field) throws Exception {
         var request =
                 MockMvcRequestBuilders.post(
                                 staff == null
@@ -724,19 +770,21 @@ class ReceptionWorkflowTests {
         assertEquals(new java.math.BigDecimal("300001"), deposit.get("amount"), "50% of 600002");
         assertEquals(
                 "COC " + view.get("code").toString().replace("-", ""), deposit.get("reference"));
-        assertNotNull(deposit.get("bank"), "customer gets transfer details for the QR");
+        assertNull(deposit.get("bank"), "online deposits no longer expose a static account");
+        @SuppressWarnings("unchecked")
+        var link = (Map<String, Object>) deposit.get("payos");
+        assertNotNull(link.get("checkoutUrl"), "customer pays through the payOS link");
+        assertNotNull(link.get("qrCode"));
         var r = byCode(view.get("code").toString());
         assertTrue(r.awaitingDeposit());
         assertThrows(ApiException.class, () -> run(reception, "type", "confirm", "id", id(r)));
-        run(reception, "type", "confirm-deposit", "id", id(r));
-        assertNotNull(r.getDepositPaidAt());
+        payDeposit(r);
+        assertNotNull(r.depositPaidAt());
         org.mockito.Mockito.verify(mailer, org.mockito.Mockito.never())
                 .send(
                         org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.any());
-        assertThrows(
-                ApiException.class, () -> run(reception, "type", "confirm-deposit", "id", id(r)));
         run(reception, "type", "confirm", "id", id(r));
         assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
         org.mockito.Mockito.verify(mailer)
@@ -746,21 +794,18 @@ class ReceptionWorkflowTests {
                         org.mockito.ArgumentMatchers.any());
         @SuppressWarnings("unchecked")
         var paid = (Map<String, Object>) reservations.publicView(r).get("deposit");
-        assertNull(paid.get("bank"), "transfer details hidden once paid");
+        assertNull(paid.get("payos"), "payOS link hidden once paid");
 
         var plain = reservations.createPublic(webBooking(area, "0905000002", List.of()));
         assertNull(plain.get("deposit"), "no preorder, no deposit");
     }
 
     @Test
-    void paidDepositIsRefundedOnlyWhenTheRestaurantCancels() throws Exception {
+    void paidDepositIsNeverRefundedWhoeverCancels() throws Exception {
         var reception = user(Role.RECEPTIONIST);
-        var area = area("Deposit refund");
+        var area = area("Deposit policy");
         table(area, 4);
-        table(area, 4);
-        table(area, 4);
-        var crab = dish("200000");
-        var items = List.of(map("dishId", id(crab), "quantity", 1));
+        var items = List.of(map("dishId", id(dish("200000")), "quantity", 1));
         var byGuest =
                 byCode(
                         reservations
@@ -773,59 +818,20 @@ class ReceptionWorkflowTests {
                                 .createPublic(webBooking(area, "0905000005", items))
                                 .get("code")
                                 .toString());
-        var byPhone =
-                byCode(
-                        reservations
-                                .createPublic(webBooking(area, "0905000006", items))
-                                .get("code")
-                                .toString());
-        run(reception, "type", "confirm-deposit", "id", id(byGuest));
-        run(reception, "type", "confirm-deposit", "id", id(byStaff));
-        run(reception, "type", "confirm-deposit", "id", id(byPhone));
-        run(
-                reception,
-                "type",
-                "cancel",
-                "id",
-                id(byPhone),
-                "reason",
-                "Khách gọi hủy",
-                "refundDeposit",
-                false);
-        org.mockito.Mockito.verify(mailer)
-                .send(
-                        org.mockito.ArgumentMatchers.eq(byPhone),
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.contains("100.000đ sẽ không được hoàn lại"));
+        payDeposit(byGuest);
+        payDeposit(byStaff);
 
         reservations.cancelPublic(
                 map("code", byGuest.getCode(), "phone", "0905000004", "reason", "Bận"));
-        assertFieldError(
-                reception,
-                map("type", "cancel", "id", id(byStaff), "reason", "Bếp sự cố"),
-                "refundDeposit");
-        run(
-                reception,
-                "type",
-                "cancel",
-                "id",
-                id(byStaff),
-                "reason",
-                "Bếp sự cố",
-                "refundDeposit",
-                true);
+        run(reception, "type", "cancel", "id", id(byStaff), "reason", "Bếp sự cố");
 
-        org.mockito.Mockito.verify(mailer)
-                .send(
-                        org.mockito.ArgumentMatchers.eq(byGuest),
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.contains("100.000đ sẽ không được hoàn lại"));
-        org.mockito.Mockito.verify(mailer)
-                .send(
-                        org.mockito.ArgumentMatchers.eq(byStaff),
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.contains(
-                                "100.000đ sẽ được hoàn về tài khoản của quý khách"));
+        for (var r : List.of(byGuest, byStaff)) {
+            org.mockito.Mockito.verify(mailer)
+                    .send(
+                            org.mockito.ArgumentMatchers.eq(r),
+                            org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.contains("không được hoàn lại"));
+        }
     }
 
     @Test

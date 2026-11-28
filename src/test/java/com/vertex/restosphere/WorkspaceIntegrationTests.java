@@ -37,8 +37,8 @@ class WorkspaceIntegrationTests {
     @Autowired CashierPaymentService payments;
     @Autowired org.springframework.test.web.servlet.MockMvc mvc;
 
-    User user(Role role) {
-        var u = new User();
+    Employee user(Role role) {
+        var u = new Employee();
         u.setEmail(UUID.randomUUID() + "@test.example");
         u.setFullName(role.name());
         u.setPasswordHash("unused");
@@ -56,7 +56,7 @@ class WorkspaceIntegrationTests {
         return (List<Map<String, Object>>) state.get(key);
     }
 
-    Map<String, Object> run(String role, User user, Object... args) {
+    Map<String, Object> run(String role, Employee user, Object... args) {
         return workspace.command(id(user), map(args));
     }
 
@@ -163,7 +163,6 @@ class WorkspaceIntegrationTests {
         assertTrue(paid.created());
         assertFalse(replay.created());
         assertEquals(paid.payment().id(), replay.payment().id());
-        assertEquals(TableStatus.OCCUPIED, table.getStatus());
         assertEquals(1, db.all(Payment.class).size());
         var different =
                 new CashierPayCashRequest(
@@ -173,10 +172,39 @@ class WorkspaceIntegrationTests {
                         payment.idempotencyKey());
         assertThrows(
                 ApiException.class, () -> payments.payCash(cashier.getId(), billId, different));
+        assertEquals(TableStatus.CLEANING, table.getStatus(), "payment leaves the table to clean");
+        assertEquals(TableSession.Status.CLOSED, db.get(TableSession.class, session).getStatus());
+        assertEquals(
+                Reservation.Status.COMPLETED, db.get(Reservation.class, reservation).getStatus());
+        assertThrows(
+                ApiException.class,
+                () ->
+                        run(
+                                "staff",
+                                waiter,
+                                "type",
+                                "clean",
+                                "sessionId",
+                                session,
+                                "confirmed",
+                                false));
         run("staff", waiter, "type", "guest-left", "sessionId", session, "confirmed", true);
-        assertEquals(TableStatus.CLEANING, table.getStatus());
+        assertNotNull(db.get(TableSession.class, session).getGuestLeftAt());
+        assertEquals(TableStatus.CLEANING, table.getStatus(), "guest-left alone frees nothing");
         run("staff", waiter, "type", "clean", "sessionId", session, "confirmed", true);
         assertEquals(TableStatus.AVAILABLE, table.getStatus());
+        assertThrows(
+                ApiException.class,
+                () ->
+                        run(
+                                "staff",
+                                waiter,
+                                "type",
+                                "clean",
+                                "sessionId",
+                                session,
+                                "confirmed",
+                                true));
     }
 
     @Test

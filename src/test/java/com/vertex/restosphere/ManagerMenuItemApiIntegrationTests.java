@@ -11,22 +11,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.entity.Area;
+import com.vertex.restosphere.entity.Bill;
+import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.MenuCategory;
 import com.vertex.restosphere.entity.MenuItem;
 import com.vertex.restosphere.entity.Order;
-import com.vertex.restosphere.entity.OrderDraft;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.RestaurantTable;
 import com.vertex.restosphere.entity.TableSession;
-import com.vertex.restosphere.entity.User;
 import com.vertex.restosphere.repository.AreaRepository;
 import com.vertex.restosphere.repository.AuditLogRepository;
+import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.repository.MenuCategoryRepository;
 import com.vertex.restosphere.repository.MenuItemRepository;
 import com.vertex.restosphere.repository.RefreshTokenRepository;
 import com.vertex.restosphere.repository.RestaurantTableRepository;
 import com.vertex.restosphere.repository.TableSessionRepository;
-import com.vertex.restosphere.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -58,7 +58,7 @@ class ManagerMenuItemApiIntegrationTests {
     private static final String URL = "/api/v1/menu/items";
 
     @Autowired MockMvc mockMvc;
-    @Autowired UserRepository users;
+    @Autowired EmployeeRepository users;
     @Autowired RefreshTokenRepository refreshTokens;
     @Autowired AuditLogRepository auditLogs;
     @Autowired MenuCategoryRepository categories;
@@ -70,7 +70,7 @@ class ManagerMenuItemApiIntegrationTests {
     @Autowired TransactionTemplate tx;
     @Autowired PasswordEncoder passwordEncoder;
 
-    User manager;
+    Employee manager;
     String token;
     MenuCategory visible;
     MenuCategory hidden;
@@ -344,10 +344,14 @@ class ManagerMenuItemApiIntegrationTests {
 
     /** Dua mon vao order_items (ordered) va order_draft (drafted) cua mot phien ban tu tao. */
     private void useInOrder(UUID ordered, UUID drafted) {
-        User waiter = saveUser("m2-waiter2@restosphere.test", Role.WAITER);
+        Employee waiter = saveUser("m2-waiter2@restosphere.test", Role.WAITER);
         tx.executeWithoutResult(
                 s -> {
+                    Bill bill = new Bill();
+                    bill.setCode("M2-" + UUID.randomUUID().toString().substring(0, 8));
+                    em.persist(bill);
                     TableSession session = new TableSession();
+                    session.setBill(bill);
                     session.setTable(em.merge(anyTable()));
                     session.setGuestCount(2);
                     session.setStartedAt(Instant.now());
@@ -356,6 +360,8 @@ class ManagerMenuItemApiIntegrationTests {
                     order.setSession(session);
                     order.setWaiter(em.merge(waiter));
                     order.setRoundNumber(1);
+                    order.setStatus(Order.Status.SUBMITTED);
+                    order.setSubmittedAt(java.time.Instant.now());
                     em.persist(order);
                     OrderItem oi = new OrderItem();
                     oi.setOrder(order);
@@ -365,12 +371,20 @@ class ManagerMenuItemApiIntegrationTests {
                     oi.setQuantity(BigDecimal.ONE);
                     oi.setUnitPrice(new BigDecimal("1000"));
                     em.persist(oi);
-                    OrderDraft d = new OrderDraft();
-                    d.setSession(session);
-                    d.setWaiter(order.getWaiter());
+                    Order cart = new Order();
+                    cart.setSession(session);
+                    cart.setWaiter(order.getWaiter());
+                    em.persist(cart);
+                    OrderItem d = new OrderItem();
+                    d.setOrder(cart);
                     d.setMenuItem(em.find(MenuItem.class, drafted));
+                    d.setItemName("M2 Nhap");
+                    d.setUnit("portion");
+                    d.setQuantity(BigDecimal.ONE);
+                    d.setUnitPrice(new BigDecimal("1000"));
+                    d.setStatus(OrderItem.Status.DRAFT);
                     em.persist(d);
-                    usage.addAll(List.of(session, order, oi, d));
+                    usage.addAll(List.of(bill, session, order, oi, cart, d));
                 });
     }
 
@@ -438,8 +452,8 @@ class ManagerMenuItemApiIntegrationTests {
                         .content(body));
     }
 
-    private User saveUser(String email, Role role) {
-        User u = new User();
+    private Employee saveUser(String email, Role role) {
+        Employee u = new Employee();
         u.setEmail(email);
         u.setPasswordHash(passwordEncoder.encode(PASSWORD));
         u.setFullName(role.name());

@@ -1,5 +1,7 @@
 package com.vertex.restosphere.service.impl;
 
+import static com.vertex.restosphere.common.util.Values.id;
+
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.dto.response.CashierBillResponse;
@@ -9,10 +11,10 @@ import com.vertex.restosphere.dto.response.CashierPaymentResponse;
 import com.vertex.restosphere.dto.response.CashierReceiptResponse;
 import com.vertex.restosphere.entity.AuditLog;
 import com.vertex.restosphere.entity.Bill;
+import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.RestaurantSettings;
-import com.vertex.restosphere.entity.User;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.AuditLogRepository;
 import com.vertex.restosphere.repository.BillRepository;
@@ -21,6 +23,7 @@ import com.vertex.restosphere.repository.PaymentRepository;
 import com.vertex.restosphere.repository.RestaurantSettingsRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.CashierBillService;
+import com.vertex.restosphere.service.PayosGateway;
 import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
@@ -43,6 +46,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     private final OrderItemRepository orderItems;
     private final AuditLogRepository auditLogs;
     private final RestaurantSettingsRepository settings;
+    private final PayosGateway payos;
 
     @Transactional(readOnly = true)
     @Override
@@ -54,6 +58,7 @@ public class CashierBillServiceImpl implements CashierBillService {
         }
         List<Bill> found =
                 bills.findAllByOrderByCreatedAtAsc().stream()
+                        .filter(b -> !b.getSessions().isEmpty())
                         .filter(
                                 b ->
                                         wanted == null
@@ -89,11 +94,10 @@ public class CashierBillServiceImpl implements CashierBillService {
     @Override
     public CashierBillResponse view(UUID billId) {
         Bill bill = bills.findDetailedById(billId).orElseThrow(() -> ApiException.notFound("Bill"));
+        if (bill.getSessions().isEmpty()) throw ApiException.notFound("Bill");
         List<Payment> billPayments = payments.findByBillIdInOrderByCreatedAtAsc(List.of(billId));
         List<CashierItemResponse> items =
-                orderItems
-                        .findByOrderSessionIdOrderByCreatedAtAsc(bill.getSession().getId())
-                        .stream()
+                orderItems.findSentByBillId(billId).stream()
                         .map(CashierItemResponse::from)
                         .toList();
         return CashierBillResponse.from(
@@ -107,7 +111,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     @Transactional(readOnly = true)
     @Override
     public CashierReceiptResponse receipt(UUID actorId, UUID billId) {
-        User user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         Bill bill = bills.findDetailedById(billId).orElseThrow(() -> ApiException.notFound("Bill"));
         RestaurantSettings cfg = settings.findBySingletonKey(1).orElseGet(RestaurantSettings::new);
         List<Payment> done =
@@ -116,16 +120,8 @@ public class CashierBillServiceImpl implements CashierBillService {
                         .toList();
         BigDecimal paid = paid(done);
         var lines =
-                orderItems
-                        .findByOrderSessionIdOrderByCreatedAtAsc(bill.getSession().getId())
-                        .stream()
-                        .filter(
-                                i ->
-                                        !Set.of(
-                                                        OrderItem.Status.CANCELLED,
-                                                        OrderItem.Status.REJECTED,
-                                                        OrderItem.Status.VOIDED)
-                                                .contains(i.getStatus()))
+                orderItems.findSentByBillId(billId).stream()
+                        .filter(i -> !OrderItem.NOT_BILLABLE.contains(i.getStatus()))
                         .map(
                                 i ->
                                         new CashierReceiptResponse.Line(
@@ -136,7 +132,7 @@ public class CashierBillServiceImpl implements CashierBillService {
                                                         i.getUnitPrice()
                                                                 .multiply(i.getQuantity()))))
                         .toList();
-        var table = bill.getSession().getTable();
+        var table = bill.primarySession().getTable();
         CashierBillResponse.Discount discount =
                 bill.getDiscountValue() == null
                         ? null
@@ -144,14 +140,14 @@ public class CashierBillServiceImpl implements CashierBillService {
                                 bill.getDiscountMode(),
                                 bill.getDiscountValue(),
                                 bill.getDiscountReason(),
-                                bill.getDiscountAppliedBy(),
+                                id(bill.getDiscountAppliedBy()),
                                 bill.getDiscountAppliedAt());
         var receiptPayments =
                 done.stream()
                         .map(
                                 p ->
                                         new CashierReceiptResponse.Payment(
-                                                "P-" + p.getId(),
+                                                Values.code("P", p),
                                                 p.getMethod().name(),
                                                 p.getAmount(),
                                                 p.getTendered(),
@@ -167,10 +163,10 @@ public class CashierBillServiceImpl implements CashierBillService {
                 cfg.getPhone(),
                 bill.getCode(),
                 CashierBillResponse.statusOf(bill),
-                table.getCode(),
+                bill.tableCodes(),
                 table.getArea().getName(),
-                bill.getSession().getGuestCount(),
-                bill.getSession().getWaiter().getFullName(),
+                bill.guestCount(),
+                bill.primarySession().getWaiter().getFullName(),
                 user.getFullName(),
                 bill.getCreatedAt(),
                 bill.getPaidAt(),
@@ -197,6 +193,7 @@ public class CashierBillServiceImpl implements CashierBillService {
                 transfer
                         ? new CashierConfigResponse.Bank(
                                 s.getBankName() == null ? "" : s.getBankName(),
+                                s.getBankBin() == null ? "" : s.getBankBin(),
                                 s.getBankAccountNumber(),
                                 s.getBankAccountName() == null ? "" : s.getBankAccountName())
                         : null;
@@ -205,7 +202,15 @@ public class CashierBillServiceImpl implements CashierBillService {
                 s.getAddress(),
                 s.getServiceChargeRate().movePointRight(2),
                 s.getVatRate().movePointRight(2),
-                Map.of("CASH", true, "TRANSFER", transfer, "CARD", false),
+                Map.of(
+                        "CASH",
+                        true,
+                        "PAYOS",
+                        payos.available(),
+                        "MANUAL_TRANSFER",
+                        transfer,
+                        "CARD",
+                        false),
                 bank);
     }
 

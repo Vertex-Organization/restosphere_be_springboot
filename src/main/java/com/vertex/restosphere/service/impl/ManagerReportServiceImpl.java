@@ -42,8 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ManagerReportServiceImpl implements ManagerReportService {
 
-    private static final Set<OrderItem.Status> EXCLUDED_ITEMS =
-            Set.of(OrderItem.Status.CANCELLED, OrderItem.Status.VOIDED, OrderItem.Status.REJECTED);
+    private static final Set<OrderItem.Status> EXCLUDED_ITEMS = OrderItem.NOT_BILLABLE;
     private static final Set<Reservation.Status> ARRIVED =
             Set.of(
                     Reservation.Status.ARRIVED,
@@ -89,7 +88,9 @@ public class ManagerReportServiceImpl implements ManagerReportService {
                         .filter(
                                 p ->
                                         shift == null
-                                                || (p.getBill().getStatus() == Bill.Status.PAID
+                                                || (p.getBill() != null
+                                                        && p.getBill().getStatus()
+                                                                == Bill.Status.PAID
                                                         && shift.equals(
                                                                 shiftOf(p.getBill(), zone))))
                         .toList();
@@ -122,7 +123,7 @@ public class ManagerReportServiceImpl implements ManagerReportService {
     private static Collection<Bill> paidBills(List<Payment> payments) {
         return payments.stream()
                 .map(Payment::getBill)
-                .filter(b -> b.getStatus() == Bill.Status.PAID)
+                .filter(b -> b != null && b.getStatus() == Bill.Status.PAID)
                 .collect(
                         Collectors.toMap(
                                 Bill::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new))
@@ -130,7 +131,7 @@ public class ManagerReportServiceImpl implements ManagerReportService {
     }
 
     private static long guests(Collection<Bill> bills) {
-        return bills.stream().mapToLong(b -> b.getSession().getGuestCount()).sum();
+        return bills.stream().mapToLong(b -> b.guestCount()).sum();
     }
 
     private static BigDecimal revenue(Collection<Payment> payments) {
@@ -161,10 +162,9 @@ public class ManagerReportServiceImpl implements ManagerReportService {
         if (bills.isEmpty()) {
             return List.of();
         }
-        Set<UUID> sessionIds =
-                bills.stream().map(b -> b.getSession().getId()).collect(Collectors.toSet());
+        Set<UUID> billIds = bills.stream().map(Bill::getId).collect(Collectors.toSet());
         Map<String, List<OrderItem>> byName =
-                reports.findItemsBySessionIdIn(sessionIds, EXCLUDED_ITEMS).stream()
+                reports.findItemsByBillIdIn(billIds, EXCLUDED_ITEMS).stream()
                         .collect(Collectors.groupingBy(OrderItem::getItemName));
         return byName.entrySet().stream()
                 .map(

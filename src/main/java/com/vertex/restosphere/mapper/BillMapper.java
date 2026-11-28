@@ -1,12 +1,12 @@
 package com.vertex.restosphere.mapper;
 
+import static com.vertex.restosphere.common.util.Values.code;
 import static com.vertex.restosphere.common.util.Values.id;
 import static com.vertex.restosphere.common.util.Values.map;
 
 import com.vertex.restosphere.entity.AuditLog;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Payment;
-import com.vertex.restosphere.entity.TableSession;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -22,7 +22,7 @@ public class BillMapper {
                 "code",
                 b.getCode(),
                 "sessionId",
-                id(b.getSession()),
+                id(b.primarySession()),
                 "status",
                 status(b),
                 "version",
@@ -72,11 +72,13 @@ public class BillMapper {
                 "id",
                 id(p),
                 "code",
-                "P-" + id(p),
+                code("P", p),
                 "billId",
-                id(p.getBill()),
+                p.getBill() == null ? null : id(p.getBill()),
+                "reservationId",
+                p.getReservation() == null ? null : id(p.getReservation()),
                 "shiftId",
-                id(p.getCashierShift()),
+                p.getCashierShift() == null ? null : id(p.getCashierShift()),
                 "method",
                 p.getMethod(),
                 "status",
@@ -88,13 +90,19 @@ public class BillMapper {
                 "change",
                 p.getTendered() == null ? null : p.getTendered().subtract(p.getAmount()),
                 "transferContent",
-                p.getMethod() == Payment.Method.TRANSFER ? "RS" + id(p).replace("-", "") : null,
+                p.getMethod() == Payment.Method.MANUAL_TRANSFER
+                        ? "RS" + id(p).replace("-", "")
+                        : null,
                 "bankReference",
                 p.getTransactionReference(),
+                "proofImageUrl",
+                p.getProofImageUrl(),
+                "checkoutUrl",
+                p.getCheckoutUrl(),
                 "verifiedBy",
-                p.getVerifiedBy(),
+                id(p.getVerifiedBy()),
                 "createdBy",
-                p.getCreatedBy(),
+                id(p.getCreatedBy()),
                 "createdAt",
                 p.getCreatedAt(),
                 "completedAt",
@@ -105,9 +113,7 @@ public class BillMapper {
         if (b.getStatus() == Bill.Status.PAID) {
             return "PAID";
         }
-        return b.getSession().getStatus() == TableSession.Status.PAYMENT_REQUESTED
-                ? "PAYMENT_REQUESTED"
-                : "UNPAID";
+        return b.awaitingPayment() ? "PAYMENT_REQUESTED" : "UNPAID";
     }
 
     private static Map<String, Object> discount(Bill b) {
@@ -122,7 +128,7 @@ public class BillMapper {
                 "reason",
                 b.getDiscountReason(),
                 "appliedBy",
-                b.getDiscountAppliedBy(),
+                id(b.getDiscountAppliedBy()),
                 "appliedAt",
                 b.getDiscountAppliedAt());
     }

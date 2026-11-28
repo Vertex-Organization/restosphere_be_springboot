@@ -1,14 +1,15 @@
 package com.vertex.restosphere.service.impl;
 
 import com.vertex.restosphere.common.enums.Role;
+import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.dto.request.KitchenItemRef;
 import com.vertex.restosphere.dto.response.KitchenOrderItemResponse;
 import com.vertex.restosphere.dto.response.KitchenOrderResponse;
 import com.vertex.restosphere.entity.AuditLog;
+import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Order;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.RestaurantSettings;
-import com.vertex.restosphere.entity.User;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.AuditLogRepository;
 import com.vertex.restosphere.repository.OrderItemRepository;
@@ -53,7 +54,7 @@ public class KitchenServiceImpl implements KitchenService {
     @Override
     public List<KitchenOrderResponse> listOrders(UUID actorId, OrderItem.Status status) {
         currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
-        List<Order> found = orders.findAllWithTable();
+        List<Order> found = orders.findAllWithTable(Order.Status.SUBMITTED);
         if (found.isEmpty()) {
             return List.of();
         }
@@ -101,7 +102,7 @@ public class KitchenServiceImpl implements KitchenService {
 
     private List<KitchenOrderItemResponse> transition(
             UUID actorId, String type, List<KitchenItemRef> refs, String reason) {
-        User user = currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
         if (refs == null || refs.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Select at least one item");
         }
@@ -182,14 +183,14 @@ public class KitchenServiceImpl implements KitchenService {
                                 o.getPriorityReason());
         return new KitchenOrderResponse(
                 o.getId(),
-                "O-" + o.getId(),
+                Values.code("O", o),
                 o.getSession().getId(),
                 table.getCode(),
                 table.getArea().getName(),
                 o.getSession().getGuestCount(),
                 o.getWaiter().getId(),
                 o.getRoundNumber(),
-                o.getCreatedAt(),
+                o.getSubmittedAt(),
                 priority,
                 items.stream()
                         .map(i -> toResponse(i, logs.getOrDefault(i.getId(), List.of())))
@@ -213,7 +214,7 @@ public class KitchenServiceImpl implements KitchenService {
                 i.getNote() == null ? "" : i.getNote(),
                 i.getStatus(),
                 i.getVersion(),
-                i.getCreatedAt(),
+                i.getOrder().getSubmittedAt(),
                 i.getStartedAt(),
                 chef,
                 i.getReadyAt(),

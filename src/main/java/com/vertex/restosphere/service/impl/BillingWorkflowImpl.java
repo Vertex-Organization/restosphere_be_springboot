@@ -5,9 +5,11 @@ import static com.vertex.restosphere.common.util.Values.whole;
 
 import com.vertex.restosphere.common.enums.DiscountMode;
 import com.vertex.restosphere.common.enums.Role;
+import com.vertex.restosphere.common.enums.TableStatus;
 import com.vertex.restosphere.entity.*;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.service.BillingWorkflow;
+import com.vertex.restosphere.service.ServiceWorkflow;
 import com.vertex.restosphere.service.WorkspaceStore;
 import java.math.*;
 import java.time.Instant;
@@ -19,18 +21,24 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class BillingWorkflowImpl implements BillingWorkflow {
     private final WorkspaceStore db;
+    private final PayosLinks links;
+    private final ServiceWorkflow events;
+
+    @Override
+    public Bill open() {
+        var bill = new Bill();
+        bill.setCode("B-" + UUID.randomUUID().toString().substring(28).toUpperCase());
+        return db.save(bill);
+    }
 
     @Override
     public Bill bill(TableSession session) {
-        return db.query(Bill.class, "from Bill b where b.session=?1", session).stream()
-                .findFirst()
-                .orElseThrow(() -> ApiException.notFound("Bill"));
+        return session.getBill();
     }
 
     @Override
     public List<OrderItem> items(Bill bill) {
-        return db.query(
-                OrderItem.class, "from OrderItem i where i.order.session=?1", bill.getSession());
+        return db.query(OrderItem.class, "from OrderItem i where i.order.session.bill=?1", bill);
     }
 
     @Override
@@ -38,13 +46,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         if (b.getStatus() != Bill.Status.OPEN) return;
         var subtotal =
                 items(b).stream()
-                        .filter(
-                                i ->
-                                        !Set.of(
-                                                        OrderItem.Status.CANCELLED,
-                                                        OrderItem.Status.REJECTED,
-                                                        OrderItem.Status.VOIDED)
-                                                .contains(i.getStatus()))
+                        .filter(i -> !OrderItem.NOT_BILLABLE.contains(i.getStatus()))
                         .map(i -> whole(i.getUnitPrice().multiply(i.getQuantity())))
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal discount =
@@ -63,6 +65,32 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         b.setServiceCharge(service);
         b.setTaxAmount(tax);
         b.setTotal(net.add(service).add(tax));
+        cancelStaleLinks(b);
+    }
+
+    // A QR printed for an old amount must not stay payable: drop it so the cashier prints a new
+    // one.
+    private void cancelStaleLinks(Bill b) {
+        var pending = pendingLinks(b);
+        if (pending.isEmpty()) return;
+        BigDecimal outstanding = b.getTotal().subtract(received(b));
+        links.cancelAll(
+                pending.stream().filter(p -> p.getAmount().compareTo(outstanding) != 0).toList(),
+                "Hóa đơn thay đổi");
+    }
+
+    private List<Payment> pendingLinks(Bill b) {
+        return db.query(
+                Payment.class,
+                "from Payment p where p.bill=?1 and p.method=?2 and p.status=?3",
+                b,
+                Payment.Method.PAYOS,
+                Payment.Status.PENDING);
+    }
+
+    @Override
+    public void cancelPayosLinks(Bill b, String reason) {
+        links.cancelAll(pendingLinks(b), reason);
     }
 
     @Override
@@ -83,9 +111,9 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         if (b.getStatus() != Bill.Status.OPEN
                 || !db.query(
                                 Payment.class,
-                                "from Payment p where p.bill=?1 and p.status in ?2",
+                                "from Payment p where p.bill=?1 and p.reservation is null and p.status=?2",
                                 b,
-                                List.of(Payment.Status.PENDING, Payment.Status.COMPLETED))
+                                Payment.Status.COMPLETED)
                         .isEmpty()) throw ApiException.conflict("Bill has payments or is closed");
     }
 
@@ -96,12 +124,23 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     }
 
     @Override
+    public void notifyPaid(Bill b) {
+        if (b.getStatus() != Bill.Status.PAID) return;
+        events.notify(
+                Role.WAITER,
+                "PAYMENT",
+                "Payment received",
+                b.getCode(),
+                b.primarySession().getId().toString());
+    }
+
+    @Override
     public void applyDiscount(
-            Bill b, DiscountMode mode, BigDecimal value, String reason, User user) {
+            Bill b, DiscountMode mode, BigDecimal value, String reason, Employee user) {
         b.setDiscountMode(mode);
         b.setDiscountValue(value);
         b.setDiscountReason(reason);
-        b.setDiscountAppliedBy(id(user));
+        b.setDiscountAppliedBy(user);
         b.setDiscountAppliedAt(Instant.now());
         recalculate(b);
     }
@@ -111,9 +150,63 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         if (received(b).compareTo(b.getTotal()) >= 0) {
             b.setStatus(Bill.Status.PAID);
             b.setPaidAt(Instant.now());
+            closeSessions(b);
         } else {
             b.setStatus(Bill.Status.OPEN);
             b.setPaidAt(null);
+        }
+    }
+
+    // Payment closes every session of the bill at once; each table then waits to be cleaned.
+    private void closeSessions(Bill b) {
+        var now = Instant.now();
+        for (var s : b.getSessions()) {
+            if (s.getStatus() == TableSession.Status.CLOSED) continue;
+            s.setStatus(TableSession.Status.CLOSED);
+            s.setEndedAt(now.isBefore(s.getStartedAt()) ? s.getStartedAt() : now);
+            s.getTable().setStatus(TableStatus.CLEANING);
+            completeReservationIfDone(s.getReservation());
+        }
+    }
+
+    private void completeReservationIfDone(Reservation r) {
+        if (r == null || r.getStatus() != Reservation.Status.SEATED) return;
+        db.flush();
+        boolean stillOpen =
+                !db.query(
+                                TableSession.class,
+                                "from TableSession s where s.reservation=?1 and s.status<>?2",
+                                r,
+                                TableSession.Status.CLOSED)
+                        .isEmpty();
+        if (!stillOpen) r.setStatus(Reservation.Status.COMPLETED);
+    }
+
+    // Undo closeSessions after a voided payment; only possible while no one else took the tables.
+    private void reopenSessions(Bill b) {
+        for (var s : b.getSessions()) {
+            if (s.getStatus() != TableSession.Status.CLOSED) continue;
+            var table = s.getTable();
+            boolean taken =
+                    table.getStatus() != TableStatus.CLEANING
+                            || !db.query(
+                                            TableSession.class,
+                                            "from TableSession o where o.table=?1 and o.status<>?2",
+                                            table,
+                                            TableSession.Status.CLOSED)
+                                    .isEmpty();
+            if (taken) throw ApiException.conflict("Payment can no longer be voided");
+        }
+        for (var s : b.getSessions()) {
+            if (s.getStatus() != TableSession.Status.CLOSED) continue;
+            s.setStatus(TableSession.Status.PAYMENT_REQUESTED);
+            s.setEndedAt(null);
+            s.setGuestLeftAt(null);
+            s.getTable().setStatus(TableStatus.OCCUPIED);
+            if (s.getReservation() != null
+                    && s.getReservation().getStatus() == Reservation.Status.COMPLETED) {
+                s.getReservation().setStatus(Reservation.Status.SEATED);
+            }
         }
     }
 
@@ -124,7 +217,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
             UUID targetId,
             BigDecimal amount,
             String reason,
-            User user) {
+            Employee user) {
         if (!db.query(
                         ApprovalRequest.class,
                         "from ApprovalRequest r where r.type=?1 and r.targetId=?2 and r.status=?3",
@@ -153,7 +246,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     }
 
     @Override
-    public void decide(UUID requestId, boolean approve, String reason, User user) {
+    public void decide(UUID requestId, boolean approve, String reason, Employee user) {
         var r = db.get(ApprovalRequest.class, requestId.toString());
         if (r.getStatus() != ApprovalRequest.Status.PENDING)
             throw ApiException.conflict("Request already decided");
@@ -173,6 +266,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                     recalculate(b);
                     applyDiscount(
                             b, r.getDiscountMode(), r.getDiscountValue(), r.getReason(), user);
+                    b.setApprovalRequest(r);
                 }
                 case CANCEL_ITEM, BILL_ADJUSTMENT -> {
                     var item = db.get(OrderItem.class, r.getTargetId().toString());
@@ -206,9 +300,12 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                 case PAYMENT_VOID -> {
                     var p = db.get(Payment.class, r.getTargetId().toString());
                     if (p.getStatus() != Payment.Status.COMPLETED
-                            || p.getCashierShift().getClosedAt() != null
-                            || p.getBill().getSession().getGuestLeftAt() != null)
+                            || p.getBill() == null
+                            || p.getReservation() != null
+                            || p.getCashierShift() == null
+                            || p.getCashierShift().getClosedAt() != null)
                         throw ApiException.conflict("Payment can no longer be voided");
+                    reopenSessions(p.getBill());
                     p.setStatus(Payment.Status.VOIDED);
                     p.getBill().setStatus(Bill.Status.OPEN);
                     p.getBill().setPaidAt(null);

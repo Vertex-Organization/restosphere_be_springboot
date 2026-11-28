@@ -15,7 +15,15 @@ import org.springframework.stereotype.Component;
 public class TableMapper {
 
     public Map<String, Object> toMap(Area a) {
-        return map("id", id(a), "name", a.getName());
+        return map(
+                "id",
+                id(a),
+                "name",
+                a.getName(),
+                "active",
+                a.isActive(),
+                "sortOrder",
+                a.getSortOrder());
     }
 
     public Map<String, Object> toMap(RestaurantTable t, TableSession openSession) {
@@ -46,6 +54,8 @@ public class TableMapper {
                 id(t.getTable()),
                 "reservationId",
                 id(t.getReservation()),
+                "billId",
+                id(t.getBill()),
                 "waiterId",
                 id(t.getWaiter()),
                 "guests",

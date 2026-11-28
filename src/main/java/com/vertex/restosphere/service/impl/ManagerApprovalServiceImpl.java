@@ -1,16 +1,18 @@
 package com.vertex.restosphere.service.impl;
 
 import com.vertex.restosphere.common.enums.Role;
+import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.dto.request.ApprovalDecisionRequest;
 import com.vertex.restosphere.dto.response.ApprovalResponse;
 import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.AuditLog;
 import com.vertex.restosphere.entity.Bill;
+import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.MenuItem;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.Reservation;
-import com.vertex.restosphere.entity.User;
+import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.ApprovalQueryRepository;
 import com.vertex.restosphere.repository.AuditLogRepository;
@@ -68,7 +70,7 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
     @Override
     public ApprovalResponse decide(UUID actorId, UUID id, ApprovalDecisionRequest req) {
         restaurantLock.acquire();
-        User actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
         String reason = req.reason().strip();
         if (reason.length() < 5) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Reason must be at least 5 characters");
@@ -110,13 +112,13 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
                         targets(list, "ORDER_ITEM"),
                         approvals::findOrderItemsWithTableByIdIn,
                         OrderItem::getId);
-        Map<UUID, Bill> billBySession =
+        Map<UUID, TableSession> sessions =
                 load(
                         items.values().stream()
                                 .map(i -> i.getOrder().getSession().getId())
                                 .collect(Collectors.toSet()),
-                        approvals::findBillsBySessionIdIn,
-                        b -> b.getSession().getId());
+                        approvals::findSessionsWithBillByIdIn,
+                        TableSession::getId);
         Map<UUID, Payment> payments =
                 load(
                         targets(list, "PAYMENT"),
@@ -148,16 +150,15 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
                                                     : "Hóa đơn "
                                                             + b.getCode()
                                                             + " · Bàn "
-                                                            + b.getSession().getTable().getCode();
+                                                            + b.tableCodes();
                                 }
                                 case "ORDER_ITEM" -> {
                                     itemId = target;
                                     OrderItem i = items.get(target);
                                     if (i != null) {
-                                        Bill b =
-                                                billBySession.get(
-                                                        i.getOrder().getSession().getId());
-                                        billId = b == null ? null : b.getId();
+                                        TableSession s =
+                                                sessions.get(i.getOrder().getSession().getId());
+                                        billId = s == null ? null : s.getBill().getId();
                                         label =
                                                 i.getItemName()
                                                         + " · Bàn "
@@ -228,7 +229,7 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
     }
 
     private static String code(ApprovalRequest r) {
-        return "R-" + r.getId().toString().substring(0, 8).toUpperCase();
+        return Values.code("R", r);
     }
 
     private static String typeName(ApprovalRequest.Type type) {

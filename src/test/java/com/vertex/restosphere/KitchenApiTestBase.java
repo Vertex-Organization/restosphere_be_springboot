@@ -7,6 +7,8 @@ import com.jayway.jsonpath.JsonPath;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
 import com.vertex.restosphere.entity.Area;
+import com.vertex.restosphere.entity.Bill;
+import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.MenuCategory;
 import com.vertex.restosphere.entity.MenuItem;
 import com.vertex.restosphere.entity.Order;
@@ -14,11 +16,10 @@ import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.RestaurantSettings;
 import com.vertex.restosphere.entity.RestaurantTable;
 import com.vertex.restosphere.entity.TableSession;
-import com.vertex.restosphere.entity.User;
 import com.vertex.restosphere.repository.AuditLogRepository;
+import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.repository.RefreshTokenRepository;
 import com.vertex.restosphere.repository.RestaurantSettingsRepository;
-import com.vertex.restosphere.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -47,7 +48,7 @@ abstract class KitchenApiTestBase {
     static final String BASE = "/api/v1/kitchen";
 
     @Autowired MockMvc mockMvc;
-    @Autowired UserRepository users;
+    @Autowired EmployeeRepository users;
     @Autowired RefreshTokenRepository refreshTokens;
     @Autowired AuditLogRepository auditLogs;
     @Autowired RestaurantSettingsRepository settings;
@@ -55,11 +56,11 @@ abstract class KitchenApiTestBase {
     @Autowired TransactionTemplate tx;
     @Autowired PasswordEncoder passwordEncoder;
 
-    User kitchen;
-    User waiter;
+    Employee kitchen;
+    Employee waiter;
     String kitchenToken;
     String waiterToken;
-    final List<User> testUsers = new ArrayList<>();
+    final List<Employee> testUsers = new ArrayList<>();
 
     final List<Object> created = new ArrayList<>();
 
@@ -79,7 +80,7 @@ abstract class KitchenApiTestBase {
         tx.executeWithoutResult(
                 s -> {
                     if (!testUsers.isEmpty()) {
-                        em.createQuery("delete from NotificationRead r where r.user in :u")
+                        em.createQuery("delete from NotificationRead r where r.employee in :u")
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
                         em.createQuery("delete from Incident i where i.reporter in :u")
@@ -169,12 +170,17 @@ abstract class KitchenApiTestBase {
         table.setCapacity(4);
         table.setStatus(TableStatus.OCCUPIED);
         table = persist(table);
+        Bill bill = new Bill();
+        bill.setCode(prefix() + "-B-" + UUID.randomUUID().toString().substring(0, 8));
+        bill = persist(bill);
         TableSession session = new TableSession();
+        session.setBill(bill);
         session.setTable(table);
         session.setWaiter(waiter);
         session.setGuestCount(2);
         session.setStartedAt(Instant.now());
         session = persist(session);
+        bill.getSessions().add(session);
         return new Fixture(area, table, session, menu("Dish"));
     }
 
@@ -194,6 +200,8 @@ abstract class KitchenApiTestBase {
         o.setSession(session);
         o.setWaiter(waiter);
         o.setRoundNumber(round);
+        o.setStatus(Order.Status.SUBMITTED);
+        o.setSubmittedAt(java.time.Instant.now());
         return persist(o);
     }
 
@@ -230,8 +238,8 @@ abstract class KitchenApiTestBase {
         }
     }
 
-    User saveUser(String email, Role role) {
-        User u = new User();
+    Employee saveUser(String email, Role role) {
+        Employee u = new Employee();
         u.setEmail(email);
         u.setPasswordHash(passwordEncoder.encode(PASSWORD));
         u.setFullName(role.name() + " " + email);

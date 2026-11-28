@@ -21,6 +21,7 @@ import com.vertex.restosphere.service.WorkspaceStore;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -34,7 +35,10 @@ public class WaiterServiceImpl implements WaiterService {
 
     private static final Set<OrderItem.Status> NOT_SERVED_YET =
             EnumSet.of(
-                    OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING, OrderItem.Status.READY);
+                    OrderItem.Status.DRAFT,
+                    OrderItem.Status.SUBMITTED,
+                    OrderItem.Status.PREPARING,
+                    OrderItem.Status.READY);
     private static final Set<OrderItem.Status> CANCELLABLE =
             EnumSet.of(
                     OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING, OrderItem.Status.READY);
@@ -43,7 +47,6 @@ public class WaiterServiceImpl implements WaiterService {
             Map.of("CUSTOMER_DROPPED", "Khách bỏ", "SOLD_OUT", "Hết món");
 
     private final WorkspaceStore db;
-    private final OrderDraftRepository drafts;
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final ReservationItemRepository reservationItems;
@@ -52,7 +55,7 @@ public class WaiterServiceImpl implements WaiterService {
     private final ServiceWorkflow events;
 
     @Override
-    public void handle(String type, Map<String, Object> command, User waiter) {
+    public void handle(String type, Map<String, Object> command, Employee waiter) {
         UUID session = uuid(command, "sessionId");
         switch (type) {
             case "accept" -> accept(session, waiter);
@@ -89,7 +92,7 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void accept(UUID sessionId, User waiter) {
+    public void accept(UUID sessionId, Employee waiter) {
         TableSession session = db.get(TableSession.class, sessionId.toString());
         if (session.getStatus() != TableSession.Status.OPEN || session.getWaiter() != null) {
             throw ApiException.conflict("Session cannot be accepted");
@@ -104,15 +107,15 @@ public class WaiterServiceImpl implements WaiterService {
         if (!firstOfReservation) return;
         for (ReservationItem preorder :
                 reservationItems.findByReservation(session.getReservation())) {
-            OrderDraft draft =
-                    newDraft(
+            OrderItem line =
+                    addToCart(
                             session,
                             waiter,
                             preorder.getMenuItem(),
                             preorder.getQuantity(),
                             preorder.getNote());
-            draft.setPreorder(preorder);
-            drafts.save(draft);
+            line.setPreorder(preorder);
+            line.setUnitPrice(preorder.getUnitPrice());
         }
     }
 
@@ -128,18 +131,18 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void addDraft(UUID sessionId, UUID menuItemId, User waiter) {
+    public void addDraft(UUID sessionId, UUID menuItemId, Employee waiter) {
         TableSession session = orderingSession(sessionId, waiter);
         MenuItem menu = db.get(MenuItem.class, menuItemId.toString());
         requireAvailable(menu);
-        drafts.save(newDraft(session, waiter, menu, BigDecimal.ONE, ""));
+        addToCart(session, waiter, menu, BigDecimal.ONE, "");
     }
 
     @Override
     public void editDraft(
-            UUID sessionId, UUID draftId, BigDecimal quantity, String note, User waiter) {
+            UUID sessionId, UUID draftId, BigDecimal quantity, String note, Employee waiter) {
         TableSession session = orderingSession(sessionId, waiter);
-        OrderDraft draft = ownDraft(session, waiter, draftId);
+        OrderItem draft = ownDraft(session, waiter, draftId);
         String cleanNote = note == null ? "" : note.trim();
         validateQuantity(draft.getMenuItem(), quantity);
         if (cleanNote.length() > MAX_NOTE) throw invalid("Note too long");
@@ -148,9 +151,9 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void removeDraft(UUID sessionId, UUID draftId, String reason, User waiter) {
+    public void removeDraft(UUID sessionId, UUID draftId, String reason, Employee waiter) {
         TableSession session = orderingSession(sessionId, waiter);
-        OrderDraft draft = ownDraft(session, waiter, draftId);
+        OrderItem draft = ownDraft(session, waiter, draftId);
         if (draft.getPreorder() != null) {
             String label = PREORDER_REMOVAL_REASONS.get(reason == null ? "" : reason);
             if (label == null) {
@@ -164,46 +167,39 @@ public class WaiterServiceImpl implements WaiterService {
                     "RESERVATION_ITEM",
                     label + ": " + draft.getMenuItem().getName());
         }
-        drafts.delete(draft);
+        orderItems.delete(draft);
     }
 
     @Override
-    public void submit(UUID sessionId, User waiter) {
+    public void submit(UUID sessionId, Employee waiter) {
         TableSession session = orderingSession(sessionId, waiter);
-        var cart = drafts.findBySessionAndWaiterOrderByCreatedAt(session, waiter);
+        Order order =
+                orders.findBySessionAndWaiterAndStatus(session, waiter, Order.Status.DRAFT)
+                        .orElseThrow(() -> invalid("No draft items"));
+        var cart = orderItems.findByOrderIdIn(List.of(order.getId()));
         if (cart.isEmpty()) throw invalid("No draft items");
 
-        Order order = new Order();
-        order.setSession(session);
-        order.setWaiter(waiter);
-        order.setRoundNumber(orders.findLastRoundNumber(session) + 1);
-        orders.save(order);
-
-        for (OrderDraft draft : cart) {
-            MenuItem menu = draft.getMenuItem();
+        for (OrderItem item : cart) {
+            MenuItem menu = item.getMenuItem();
             requireAvailable(menu);
-            OrderItem item = new OrderItem();
-            item.setOrder(order);
-            item.setMenuItem(menu);
             item.setItemName(menu.getName());
             item.setUnit(menu.getPriceUnit().getValue());
             item.setUnitPrice(
-                    draft.getPreorder() == null
+                    item.getPreorder() == null
                             ? menu.getPrice()
-                            : draft.getPreorder().getUnitPrice());
-            item.setQuantity(draft.getQuantity());
-            item.setNote(draft.getNote());
-            orderItems.save(item);
+                            : item.getPreorder().getUnitPrice());
+            item.setStatus(OrderItem.Status.SUBMITTED);
         }
-        drafts.deleteAll(cart);
-
+        order.setRoundNumber(orders.findLastRoundNumber(session) + 1);
+        order.setSubmittedAt(Instant.now());
+        order.setStatus(Order.Status.SUBMITTED);
         billing.recalculate(billing.bill(session));
         events.notify(
                 Role.KITCHEN, "NEW_ORDER", "New order", session.getTable().getCode(), id(order));
     }
 
     @Override
-    public void serve(UUID sessionId, UUID itemId, User waiter) {
+    public void serve(UUID sessionId, UUID itemId, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
         OrderItem item = sessionItem(session, itemId);
         if (item.getStatus() != OrderItem.Status.READY)
@@ -213,7 +209,7 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void requestCancel(UUID sessionId, UUID itemId, String reason, User waiter) {
+    public void requestCancel(UUID sessionId, UUID itemId, String reason, Employee waiter) {
         TableSession session = orderingSession(sessionId, waiter);
         OrderItem item = sessionItem(session, itemId);
         if (!CANCELLABLE.contains(item.getStatus()))
@@ -249,7 +245,7 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void requestPriority(UUID sessionId, UUID orderId, String reason, User waiter) {
+    public void requestPriority(UUID sessionId, UUID orderId, String reason, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
         Order order = db.get(Order.class, orderId.toString());
         if (!same(order.getSession(), session)) throw invalid("Order belongs to another session");
@@ -260,12 +256,11 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void requestPayment(UUID sessionId, User waiter) {
+    public void requestPayment(UUID sessionId, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
         if (session.getStatus() != TableSession.Status.OPEN)
             throw ApiException.conflict("Payment already requested");
-        if (drafts.existsBySession(session)
-                || orderItems.existsByOrderSessionAndStatusIn(session, NOT_SERVED_YET)) {
+        if (orderItems.existsByOrderSessionAndStatusIn(session, NOT_SERVED_YET)) {
             throw ApiException.conflict("Submit drafts and serve or resolve all items first");
         }
         Bill bill = billing.bill(session);
@@ -283,7 +278,7 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void withdrawPaymentRequest(UUID sessionId, User waiter) {
+    public void withdrawPaymentRequest(UUID sessionId, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
         if (session.getStatus() != TableSession.Status.PAYMENT_REQUESTED)
             throw ApiException.conflict("Payment not requested");
@@ -300,31 +295,36 @@ public class WaiterServiceImpl implements WaiterService {
                 id(bill));
     }
 
+    // Optional bookkeeping: payment already closed the session and put the table in CLEANING.
     @Override
-    public void guestLeft(UUID sessionId, boolean confirmed, User waiter) {
-        TableSession session = ownSession(sessionId, waiter);
+    public void guestLeft(UUID sessionId, boolean confirmed, Employee waiter) {
+        TableSession session = ownedSession(sessionId, waiter);
         if (!confirmed
                 || session.getGuestLeftAt() != null
                 || billing.bill(session).getStatus() != Bill.Status.PAID) {
             throw ApiException.conflict("Confirm departure after payment");
         }
         session.setGuestLeftAt(Instant.now());
-        session.getTable().setStatus(TableStatus.CLEANING);
     }
 
     @Override
-    public void clean(UUID sessionId, boolean confirmed, User waiter) {
-        TableSession session = ownSession(sessionId, waiter);
+    public void clean(UUID sessionId, boolean confirmed, Employee waiter) {
+        TableSession session = ownedSession(sessionId, waiter);
         if (!confirmed
-                || session.getGuestLeftAt() == null
-                || session.getTable().getStatus() != TableStatus.CLEANING) {
-            throw ApiException.conflict("Guests must leave before cleaning");
+                || session.getStatus() != TableSession.Status.CLOSED
+                || session.getTable().getStatus() != TableStatus.CLEANING
+                || !db.query(
+                                TableSession.class,
+                                "from TableSession s where s.table=?1 and s.id<>?2"
+                                        + " and (s.status<>?3 or s.startedAt>=?4)",
+                                session.getTable(),
+                                session.getId(),
+                                TableSession.Status.CLOSED,
+                                session.getStartedAt())
+                        .isEmpty()) {
+            throw ApiException.conflict("Table is not waiting to be cleaned");
         }
-        session.setEndedAt(Instant.now());
-        session.setStatus(TableSession.Status.CLOSED);
         session.getTable().setStatus(TableStatus.AVAILABLE);
-        if (session.getReservation() != null)
-            session.getReservation().setStatus(Reservation.Status.COMPLETED);
         events.notify(
                 Role.RECEPTIONIST,
                 "TABLE_READY",
@@ -333,17 +333,22 @@ public class WaiterServiceImpl implements WaiterService {
                 id(session.getTable()));
     }
 
-    private TableSession ownSession(UUID sessionId, User waiter) {
+    private TableSession ownedSession(UUID sessionId, Employee waiter) {
         TableSession session = db.get(TableSession.class, sessionId.toString());
         if (!same(session.getWaiter(), waiter)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Session belongs to another waiter");
         }
+        return session;
+    }
+
+    private TableSession ownSession(UUID sessionId, Employee waiter) {
+        TableSession session = ownedSession(sessionId, waiter);
         if (session.getStatus() == TableSession.Status.CLOSED)
             throw ApiException.conflict("Session is closed");
         return session;
     }
 
-    private TableSession orderingSession(UUID sessionId, User waiter) {
+    private TableSession orderingSession(UUID sessionId, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
         if (session.getStatus() != TableSession.Status.OPEN || session.getGuestLeftAt() != null) {
             throw ApiException.conflict("Ordering is closed");
@@ -359,9 +364,12 @@ public class WaiterServiceImpl implements WaiterService {
         }
     }
 
-    private OrderDraft ownDraft(TableSession session, User waiter, UUID draftId) {
-        OrderDraft draft = db.get(OrderDraft.class, draftId.toString());
-        if (!same(draft.getSession(), session) || !same(draft.getWaiter(), waiter)) {
+    private OrderItem ownDraft(TableSession session, Employee waiter, UUID draftId) {
+        OrderItem draft = db.get(OrderItem.class, draftId.toString());
+        Order cart = draft.getOrder();
+        if (draft.getStatus() != OrderItem.Status.DRAFT
+                || !same(cart.getSession(), session)
+                || !same(cart.getWaiter(), waiter)) {
             throw invalid("Draft does not belong to this session");
         }
         return draft;
@@ -374,15 +382,32 @@ public class WaiterServiceImpl implements WaiterService {
         return item;
     }
 
-    private static OrderDraft newDraft(
-            TableSession session, User waiter, MenuItem menu, BigDecimal quantity, String note) {
-        OrderDraft draft = new OrderDraft();
-        draft.setSession(session);
-        draft.setWaiter(waiter);
-        draft.setMenuItem(menu);
-        draft.setQuantity(quantity);
-        draft.setNote(note);
-        return draft;
+    private OrderItem addToCart(
+            TableSession session,
+            Employee waiter,
+            MenuItem menu,
+            BigDecimal quantity,
+            String note) {
+        Order cart =
+                orders.findBySessionAndWaiterAndStatus(session, waiter, Order.Status.DRAFT)
+                        .orElseGet(() -> newCart(session, waiter));
+        OrderItem item = new OrderItem();
+        item.setOrder(cart);
+        item.setMenuItem(menu);
+        item.setItemName(menu.getName());
+        item.setUnit(menu.getPriceUnit().getValue());
+        item.setUnitPrice(menu.getPrice());
+        item.setQuantity(quantity);
+        item.setNote(note);
+        item.setStatus(OrderItem.Status.DRAFT);
+        return orderItems.save(item);
+    }
+
+    private Order newCart(TableSession session, Employee waiter) {
+        Order cart = new Order();
+        cart.setSession(session);
+        cart.setWaiter(waiter);
+        return orders.save(cart);
     }
 
     private static UUID uuid(Map<String, Object> command, String key) {

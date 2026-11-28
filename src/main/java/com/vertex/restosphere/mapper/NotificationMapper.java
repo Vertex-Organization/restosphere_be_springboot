@@ -5,9 +5,9 @@ import static com.vertex.restosphere.common.util.Values.map;
 import static com.vertex.restosphere.common.util.Values.str;
 
 import com.vertex.restosphere.common.enums.Role;
+import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Notification;
 import com.vertex.restosphere.entity.NotificationRead;
-import com.vertex.restosphere.entity.User;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,10 +53,10 @@ public class NotificationMapper {
                         ? target
                         : null,
                 "readBy",
-                reads.stream().map(r -> id(r.getUser())).toList());
+                reads.stream().map(r -> id(r.getEmployee())).toList());
     }
 
-    private static boolean isWaiter(User user) {
+    private static boolean isWaiter(Employee user) {
         return user != null && user.getRole() == Role.WAITER;
     }
 

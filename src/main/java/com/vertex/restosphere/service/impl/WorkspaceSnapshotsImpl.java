@@ -19,6 +19,7 @@ import com.vertex.restosphere.service.ReservationWorkflow;
 import com.vertex.restosphere.service.WorkspaceSnapshots;
 import com.vertex.restosphere.service.WorkspaceStore;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,7 +122,7 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
     private final IncidentMapper incidents;
 
     @Override
-    public Map<String, Object> snapshot(String workspace, User user) {
+    public Map<String, Object> snapshot(String workspace, Employee user) {
         var settings = db.lock();
         db.flush();
         var ctx = new SnapshotContext(db, settings, user);
@@ -141,12 +142,30 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
         put.accept("revision", settings::getRevision);
         put.accept("seedDay", () -> LocalDate.now(ctx.zone));
         put.accept("nextId", () -> settings.getRevision() + 1);
-        put.accept("nextTicket", () -> ctx.all(Order.class).size() + 1);
+        put.accept(
+                "nextTicket",
+                () ->
+                        (int)
+                                        ctx.all(Order.class).stream()
+                                                .filter(
+                                                        o ->
+                                                                o.getStatus()
+                                                                        == Order.Status.SUBMITTED)
+                                                .count()
+                                + 1);
         put.accept("settings", reservations::settings);
 
         put.accept("staff", () -> staff(ctx, workspace));
         put.accept("employees", () -> staff(ctx, workspace));
-        put.accept("areas", () -> ctx.all(Area.class).stream().map(tables::toMap).toList());
+        put.accept(
+                "areas",
+                () ->
+                        ctx.all(Area.class).stream()
+                                .sorted(
+                                        Comparator.comparingInt(Area::getSortOrder)
+                                                .thenComparing(Area::getName))
+                                .map(tables::toMap)
+                                .toList());
         put.accept("tables", () -> tableList(ctx));
         put.accept("sessions", () -> sessions(ctx));
         put.accept("tableSessions", () -> sessions(ctx));
@@ -180,8 +199,7 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
     }
 
     private List<Map<String, Object>> staff(SnapshotContext ctx, String workspace) {
-        return ctx.all(User.class).stream()
-                .filter(u -> u.getRole() != Role.CUSTOMER)
+        return ctx.all(Employee.class).stream()
                 .map(
                         u ->
                                 staffMapper.toMap(
@@ -242,6 +260,7 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
 
     private List<Map<String, Object>> orderList(SnapshotContext ctx) {
         return ctx.all(Order.class).stream()
+                .filter(o -> o.getStatus() == Order.Status.SUBMITTED)
                 .map(
                         o ->
                                 orders.toMap(
@@ -254,19 +273,55 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
 
     private List<Map<String, Object>> items(SnapshotContext ctx) {
         return ctx.all(OrderItem.class).stream()
+                .filter(i -> i.getStatus() != OrderItem.Status.DRAFT)
                 .map(i -> orders.toMap(i, ctx.audit(i.getId())))
                 .toList();
     }
 
     private List<Map<String, Object>> drafts(SnapshotContext ctx) {
-        return ctx.all(OrderDraft.class).stream()
-                .filter(d -> ctx.mine(d.getWaiter()))
-                .map(orders::toMap)
+        return ctx.all(OrderItem.class).stream()
+                .filter(d -> d.getStatus() == OrderItem.Status.DRAFT)
+                .filter(d -> ctx.mine(d.getOrder().getWaiter()))
+                .map(orders::toDraftMap)
                 .toList();
     }
 
     private List<Map<String, Object>> billList(SnapshotContext ctx) {
-        return ctx.all(Bill.class).stream().map(b -> bills.toMap(b, ctx.audit(b.getId()))).toList();
+        return ctx.all(Bill.class).stream()
+                .filter(b -> !b.getSessions().isEmpty())
+                .map(
+                        b -> {
+                            var result = bills.toMap(b, ctx.audit(b.getId()));
+                            result.put(
+                                    "payos",
+                                    ctx.all(Payment.class).stream()
+                                            .filter(
+                                                    p ->
+                                                            p.getBill() != null
+                                                                    && p.getBill()
+                                                                            .getId()
+                                                                            .equals(b.getId())
+                                                                    && p.getMethod()
+                                                                            == Payment.Method.PAYOS
+                                                                    && p.getStatus()
+                                                                            == Payment.Status
+                                                                                    .PENDING)
+                                            .findFirst()
+                                            .map(
+                                                    p ->
+                                                            map(
+                                                                    "paymentId",
+                                                                    id(p),
+                                                                    "qrCode",
+                                                                    p.getQrCode(),
+                                                                    "checkoutUrl",
+                                                                    p.getCheckoutUrl(),
+                                                                    "orderCode",
+                                                                    p.getPayosOrderCode()))
+                                            .orElse(null));
+                            return result;
+                        })
+                .toList();
     }
 
     private List<Map<String, Object>> paymentList(SnapshotContext ctx) {
@@ -306,7 +361,7 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
 
     private List<Map<String, Object>> incidentList(SnapshotContext ctx) {
         var managerIds =
-                ctx.all(User.class).stream()
+                ctx.all(Employee.class).stream()
                         .filter(u -> u.getRole() == Role.MANAGER)
                         .map(u -> id(u))
                         .toList();
@@ -329,7 +384,7 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
 
     private List<Map<String, Object>> scheduledShifts(SnapshotContext ctx) {
         return ctx.all(ShiftAssignment.class).stream()
-                .filter(a -> a.getUser().getRole() == Role.CASHIER)
+                .filter(a -> a.getEmployee().getRole() == Role.CASHIER)
                 .map(cashierMapper::toScheduledMap)
                 .toList();
     }
@@ -352,7 +407,10 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
     private Map<String, Object> processedKeys(SnapshotContext ctx) {
         Map<String, Object> keys = new LinkedHashMap<>();
         ctx.all(Payment.class).stream()
-                .filter(p -> id(ctx.user).equals(p.getCreatedBy()) && p.getIdempotencyKey() != null)
+                .filter(
+                        p ->
+                                id(ctx.user).equals(id(p.getCreatedBy()))
+                                        && p.getIdempotencyKey() != null)
                 .forEach(p -> keys.put(p.getIdempotencyKey(), id(p)));
         return keys;
     }
