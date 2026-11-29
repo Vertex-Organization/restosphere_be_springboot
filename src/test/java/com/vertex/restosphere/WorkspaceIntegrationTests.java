@@ -259,11 +259,19 @@ class WorkspaceIntegrationTests {
     @Test
     void moneyAndQuantityRejectFractionalDongAndPortions() {
         assertThrows(ApiException.class, () -> Values.money(map("amount", 1.5), "amount"));
-        var item = new MenuItem();
-        assertThrows(
-                ApiException.class, () -> Values.validateQuantity(item, new BigDecimal("1.5")));
-        item.setPriceUnit(PriceUnit.KG);
-        assertDoesNotThrow(() -> Values.validateQuantity(item, new BigDecimal("1.125")));
+        for (var fractional : List.of("1.5", "0.375", "0", "-1", "1000")) {
+            assertThrows(
+                    ApiException.class,
+                    () -> Values.validateQuantity(new BigDecimal(fractional)),
+                    fractional);
+        }
+        var error =
+                assertThrows(
+                        ApiException.class,
+                        () -> Values.validateQuantity(new BigDecimal("1.5")));
+        assertEquals("Số lượng phải là số nguyên từ 1 trở lên.", error.getMessage());
+        assertDoesNotThrow(() -> Values.validateQuantity(new BigDecimal("2.000")));
+        assertDoesNotThrow(() -> Values.validateQuantity(new BigDecimal("999")));
         assertEquals(
                 new BigDecimal("125001"),
                 Values.whole(new BigDecimal("100001").multiply(new BigDecimal("1.25"))));

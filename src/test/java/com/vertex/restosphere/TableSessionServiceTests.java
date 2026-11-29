@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
-import com.vertex.restosphere.common.enums.PriceUnit;
 import com.vertex.restosphere.dto.request.SplitItemRequest;
 import com.vertex.restosphere.dto.request.SplitSessionRequest;
 import com.vertex.restosphere.entity.*;
@@ -248,20 +247,7 @@ class TableSessionServiceTests {
                             quantity);
             assertEquals(HttpStatus.BAD_REQUEST, error.getStatus(), quantity);
         }
-        assertEquals(0, new BigDecimal("4").compareTo(line.getQuantity()));
-        assertEquals(TableStatus.AVAILABLE, free.getStatus());
-    }
-
-    @Test
-    void splitCanOnlyMoveAWholeLineOfAWeighedDish() {
-        var staff = ownWaiter();
-        var a = session(table(TableStatus.AVAILABLE));
-        var line = dish(a, "100000", 1);
-        line.getMenuItem().setPriceUnit(PriceUnit.KG);
-        line.setQuantity(new BigDecimal("2.500"));
-        var free = table(TableStatus.AVAILABLE);
-
-        var error =
+        var fractional =
                 assertThrows(
                         ApiException.class,
                         () ->
@@ -269,14 +255,11 @@ class TableSessionServiceTests {
                                         staff.getId(),
                                         a.getId(),
                                         free.getId(),
-                                        List.of(part(line, "1")),
+                                        List.of(part(line, "1.5")),
                                         1));
-        assertEquals(HttpStatus.BAD_REQUEST, error.getStatus());
-
-        var result =
-                service.split(
-                        staff.getId(), a.getId(), free.getId(), List.of(part(line, "2.5")), 1);
-        assertEquals(result.sessionId(), line.getOrder().getSession().getId());
+        assertTrue(fractional.getMessage().contains("Số lượng phải là số nguyên từ 1 trở lên."));
+        assertEquals(0, new BigDecimal("4").compareTo(line.getQuantity()));
+        assertEquals(TableStatus.AVAILABLE, free.getStatus());
     }
 
     @Test

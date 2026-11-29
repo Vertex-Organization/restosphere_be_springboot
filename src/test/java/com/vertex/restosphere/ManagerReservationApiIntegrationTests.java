@@ -135,7 +135,7 @@ class ManagerReservationApiIntegrationTests {
                     ReservationItem i = new ReservationItem();
                     i.setReservation(em.find(Reservation.class, r.getId()));
                     i.setMenuItem(em.find(MenuItem.class, dish.getId()));
-                    i.setQuantity(new BigDecimal("1.5"));
+                    i.setQuantity(new BigDecimal("2"));
                     i.setUnitPrice(new BigDecimal("890000"));
                     em.persist(i);
                 });
@@ -190,7 +190,7 @@ class ManagerReservationApiIntegrationTests {
                         JsonPath.<List<Double>>read(
                                 body,
                                 "$[?(@.id == '%s')].preorder[*].quantity".formatted(r.getId())))
-                .containsExactly(1.5);
+                .containsExactly(2.0);
 
         Map<String, Object> other = byId(body, bare.getId());
         assertThat(other.get("employeeId")).isEqualTo("");

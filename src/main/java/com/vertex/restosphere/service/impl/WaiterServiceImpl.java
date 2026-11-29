@@ -127,7 +127,7 @@ public class WaiterServiceImpl implements WaiterService {
         TableSession session = orderingSession(sessionId, waiter);
         OrderItem draft = ownDraft(session, waiter, draftId);
         String cleanNote = note == null ? "" : note.trim();
-        validateQuantity(draft.getMenuItem(), quantity);
+        validateQuantity(quantity);
         if (cleanNote.length() > MAX_NOTE) throw invalid("Note too long");
         draft.setQuantity(quantity);
         draft.setNote(cleanNote);

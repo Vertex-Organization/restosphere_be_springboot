@@ -3,6 +3,7 @@ package com.vertex.restosphere;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -31,57 +33,88 @@ class RestosphereBeSpringbootApplicationTests {
     @Test
     void contextLoads() {}
 
+    private static void replaySeed(Connection connection, ClassPathResource dataset)
+            throws Exception {
+        ScriptUtils.executeSqlScript(
+                connection,
+                new ByteArrayResource(
+                        """
+                        alter table menu_items drop constraint if exists ck_menu_items_price_unit;
+                        alter table menu_items add constraint ck_menu_items_price_unit
+                            check (price_unit in ('glass', 'portion', 'bottle', 'kg'));
+                        alter table order_items drop constraint if exists ck_order_items_whole_quantity;
+                        alter table reservation_items
+                            drop constraint if exists ck_reservation_items_whole_quantity;
+                        update order_items set quantity = 0.375
+                            where id in (select md5('restosphere:seed:item:' || n || ':3')::uuid
+                                from generate_series(1, 26) n);
+                        """
+                                .getBytes(StandardCharsets.UTF_8)));
+        ScriptUtils.executeSqlScript(connection, dataset);
+    }
+
+    private static void applyDropKgMigration(Connection connection) throws Exception {
+        ScriptUtils.executeSqlScript(
+                connection, new ClassPathResource("db/migration/V2__drop_kg_unit.sql"));
+        connection.commit();
+    }
+
     @Test
     void devSeedCanBeAppliedTwice() throws Exception {
         try (var connection = dataSource.getConnection()) {
             var dataset = new ClassPathResource("db/seed/V1_1__dev_seed.sql");
             assertTrue(connection.getMetaData().getURL().contains("jdbc:postgresql:"));
             connection.setAutoCommit(false);
-            ScriptUtils.executeSqlScript(connection, dataset);
+            replaySeed(connection, dataset);
             connection.commit();
-            var before = snapshot(connection);
-            var outsider = UUID.randomUUID();
-            try (var statement =
-                    connection.prepareStatement(
-                            """
-                    insert into employees (id,email,password_hash,full_name,role,enabled,created_at,updated_at)
-                    values (?, 'outside@restosphere.test', 'unchanged', 'Unrelated user', 'WAITER', true, now(), now())
-                    """)) {
-                statement.setObject(1, outsider);
-                statement.executeUpdate();
-            }
             try {
-                connection.setAutoCommit(false);
-                ScriptUtils.executeSqlScript(connection, dataset);
-                connection.commit();
-                assertEquals(
-                        "unchanged",
-                        scalar(
-                                connection,
-                                "select password_hash from employees where email='outside@restosphere.test'"));
-            } finally {
+                var before = snapshot(connection);
+                var outsider = UUID.randomUUID();
                 try (var statement =
-                        connection.prepareStatement("delete from employees where id=?")) {
+                        connection.prepareStatement(
+                                """
+                        insert into employees (id,email,password_hash,full_name,role,enabled,created_at,updated_at)
+                        values (?, 'outside@restosphere.test', 'unchanged', 'Unrelated user', 'WAITER', true, now(), now())
+                        """)) {
                     statement.setObject(1, outsider);
                     statement.executeUpdate();
                 }
-            }
-            assertEquals(before, snapshot(connection));
-            verifyDemo(connection);
-            try (var statement = connection.createStatement();
-                    var result =
-                            statement.executeQuery(
-                                    "select (select count(*) from areas), (select count(*) from"
-                                            + " restaurant_tables), (select count(*) from menu_categories),"
-                                            + " (select count(*) from menu_items), (select count(*)"
-                                            + " from menu_items where image_url like"
-                                            + " 'https://res.cloudinary.com/dkm4rdx48/image/upload/%/restosphere/menu/%.jpg')")) {
-                result.next();
-                assertEquals(2, result.getInt(1));
-                assertEquals(24, result.getInt(2));
-                assertEquals(10, result.getInt(3));
-                assertEquals(23, result.getInt(4));
-                assertEquals(23, result.getInt(5));
+                try {
+                    connection.setAutoCommit(false);
+                    replaySeed(connection, dataset);
+                    connection.commit();
+                    assertEquals(
+                            "unchanged",
+                            scalar(
+                                    connection,
+                                    "select password_hash from employees where email='outside@restosphere.test'"));
+                } finally {
+                    try (var statement =
+                            connection.prepareStatement("delete from employees where id=?")) {
+                        statement.setObject(1, outsider);
+                        statement.executeUpdate();
+                    }
+                }
+                assertEquals(before, snapshot(connection));
+                verifyDemo(connection);
+                try (var statement = connection.createStatement();
+                        var result =
+                                statement.executeQuery(
+                                        "select (select count(*) from areas), (select count(*) from"
+                                                + " restaurant_tables), (select count(*) from menu_categories),"
+                                                + " (select count(*) from menu_items), (select count(*)"
+                                                + " from menu_items where image_url like"
+                                                + " 'https://res.cloudinary.com/dkm4rdx48/image/upload/%/restosphere/menu/%.jpg')")) {
+                    result.next();
+                    assertEquals(2, result.getInt(1));
+                    assertEquals(24, result.getInt(2));
+                    assertEquals(10, result.getInt(3));
+                    assertEquals(23, result.getInt(4));
+                    assertEquals(23, result.getInt(5));
+                }
+            } finally {
+                connection.rollback();
+                applyDropKgMigration(connection);
             }
         }
     }

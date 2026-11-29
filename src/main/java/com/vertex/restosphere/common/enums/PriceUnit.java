@@ -5,7 +5,6 @@ import jakarta.persistence.EnumeratedValue;
 
 public enum PriceUnit {
     PORTION("portion"),
-    KG("kg"),
     GLASS("glass"),
     BOTTLE("bottle");
 

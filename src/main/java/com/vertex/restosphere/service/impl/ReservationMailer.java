@@ -1,6 +1,5 @@
 package com.vertex.restosphere.service.impl;
 
-import com.vertex.restosphere.common.enums.PriceUnit;
 import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.entity.Customer;
 import com.vertex.restosphere.entity.Reservation;
@@ -189,8 +188,7 @@ public class ReservationMailer {
     private static final String MENU_SLOT = "<!--preorder-->";
 
     static String quantity(ReservationItem i) {
-        String q = i.getQuantity().stripTrailingZeros().toPlainString();
-        return i.getMenuItem().getPriceUnit() == PriceUnit.KG ? q + " kg" : "× " + q;
+        return "× " + i.getQuantity().stripTrailingZeros().toPlainString();
     }
 
     static String money(BigDecimal value) {
@@ -258,8 +256,8 @@ public class ReservationMailer {
                 Tạm tính</td><td align="right" style="padding:12px 0;font-family:%s;font-size:18px;\
                 font-weight:700;color:#870000;white-space:nowrap">%s</td></tr>
                 </table>
-                <div style="font-family:%s;font-size:12px;color:#9a7b4f;margin-top:4px">Hải sản tính \
-                theo kg được cân thực tế tại bàn; giá chưa gồm phí dịch vụ.</div>
+                <div style="font-family:%s;font-size:12px;color:#9a7b4f;margin-top:4px">Giá chưa gồm \
+                phí dịch vụ.</div>
                 </td></tr>
                 """
                 .formatted(SANS, lines, SANS, SERIF, money(total), SANS);

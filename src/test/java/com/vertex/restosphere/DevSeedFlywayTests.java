@@ -1,12 +1,14 @@
 package com.vertex.restosphere;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -28,7 +30,7 @@ class DevSeedFlywayTests {
     void seedRunsAfterTheSchemaAndOnlyOnce() {
         var jdbc = new JdbcTemplate(dataSource);
         assertEquals(
-                "1,1.1",
+                "1,1.1,2",
                 String.join(
                         ",",
                         jdbc.queryForList(
@@ -41,5 +43,32 @@ class DevSeedFlywayTests {
                         "select count(*) from employees where email like '%@restosphere.test'",
                         Integer.class));
         assertEquals(26, jdbc.queryForObject("select count(*) from bills", Integer.class));
+    }
+
+    @Test
+    void kgUnitAndFractionalQuantitiesAreGoneAfterTheMigration() {
+        var jdbc = new JdbcTemplate(dataSource);
+        assertEquals(
+                0,
+                jdbc.queryForObject(
+                        "select count(*) from menu_items where price_unit = 'kg'", Integer.class));
+        assertEquals(
+                0,
+                jdbc.queryForObject(
+                        "select count(*) from order_items where unit = 'kg'", Integer.class));
+        assertEquals(
+                0,
+                jdbc.queryForObject(
+                        "select count(*) from order_items where quantity <> trunc(quantity)",
+                        Integer.class));
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () -> jdbc.update("update order_items set quantity = 1.5"));
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () -> jdbc.update("update reservation_items set quantity = 1.5"));
+        assertThrows(
+                DataIntegrityViolationException.class,
+                () -> jdbc.update("update menu_items set price_unit = 'kg'"));
     }
 }

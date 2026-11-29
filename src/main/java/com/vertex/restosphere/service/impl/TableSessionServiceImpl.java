@@ -1,8 +1,8 @@
 package com.vertex.restosphere.service.impl;
 
-import com.vertex.restosphere.common.enums.PriceUnit;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
+import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.dto.request.SplitItemRequest;
 import com.vertex.restosphere.dto.response.SessionChangeResponse;
 import com.vertex.restosphere.entity.ApprovalRequest;
@@ -187,19 +187,12 @@ public class TableSessionServiceImpl implements TableSessionService {
             return new SplitLine(item, item.getQuantity());
         }
         BigDecimal quantity = req.quantity();
-        if (quantity.signum() <= 0 || quantity.compareTo(item.getQuantity()) > 0) {
-            throw ApiException.badRequest(
-                    "items", "Số lượng tách phải lớn hơn 0 và không vượt quá số lượng của món.");
+        if (!Values.isWholeQuantity(quantity)) {
+            throw ApiException.badRequest("items", Values.INVALID_QUANTITY);
         }
-        boolean whole = quantity.compareTo(item.getQuantity()) == 0;
-        boolean fractional = quantity.stripTrailingZeros().scale() > 0;
-        if (!whole && fractional) {
+        if (quantity.compareTo(item.getQuantity()) > 0) {
             throw ApiException.badRequest(
-                    "items", "Chỉ được tách số lượng nguyên với món không tính theo kg.");
-        }
-        if (!whole && item.getMenuItem().getPriceUnit() == PriceUnit.KG) {
-            throw ApiException.badRequest(
-                    "items", "Món tính theo kg chỉ được chuyển cả dòng.");
+                    "items", "Số lượng tách không được vượt quá số lượng của món.");
         }
         return new SplitLine(item, quantity);
     }

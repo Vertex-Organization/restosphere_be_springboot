@@ -127,11 +127,11 @@ class ManagerMenuItemApiIntegrationTests {
                                         "  M2 Cua cân  ",
                                         visible.getId(),
                                         250000,
-                                        ",\"unit\":\"kg\",\"description\":\"  \""))
+                                        ",\"unit\":\"bottle\",\"description\":\"  \""))
                         .andExpect(status().isCreated())
                         .andExpect(jsonPath("$.name").value("M2 Cua cân"))
                         .andExpect(jsonPath("$.status").value("AVAILABLE"))
-                        .andExpect(jsonPath("$.unit").value("kg"))
+                        .andExpect(jsonPath("$.unit").value("bottle"))
                         .andExpect(jsonPath("$.categoryName").value("M2 Hien"))
                         .andExpect(jsonPath("$.description").doesNotExist())
                         .andExpect(jsonPath("$.updatedAt").isString())
@@ -157,6 +157,12 @@ class ManagerMenuItemApiIntegrationTests {
     }
 
     @Test
+    void kgIsNoLongerAValidUnit() throws Exception {
+        create(token, body("M2 Cua kg", visible.getId(), 250000, ",\"unit\":\"kg\""))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void updateAuditsPriceChangeAndKeepsMissingStatusUnit() throws Exception {
         UUID id =
                 createId(
@@ -164,11 +170,11 @@ class ManagerMenuItemApiIntegrationTests {
                                 "M2 Muc",
                                 visible.getId(),
                                 250000,
-                                ",\"unit\":\"kg\",\"status\":\"SOLD_OUT\""));
+                                ",\"unit\":\"bottle\",\"status\":\"SOLD_OUT\""));
         auditLogs.deleteAll();
 
         String changed =
-                body("M2 Muc", visible.getId(), 270000, ",\"unit\":\"kg\",\"status\":\"SOLD_OUT\"");
+                body("M2 Muc", visible.getId(), 270000, ",\"unit\":\"bottle\",\"status\":\"SOLD_OUT\"");
         update(id, changed).andExpect(status().isOk()).andExpect(jsonPath("$.price").value(270000));
         assertThat(auditLogs.findAll())
                 .singleElement()
@@ -184,11 +190,11 @@ class ManagerMenuItemApiIntegrationTests {
         update(id, changed).andExpect(status().isOk());
         assertThat(auditLogs.count()).isEqualTo(1);
 
-        // Khong gui status/unit: giu SOLD_OUT/kg, va van la khong doi.
+        // Khong gui status/unit: giu SOLD_OUT/bottle, va van la khong doi.
         update(id, body("M2 Muc", visible.getId(), 270000, ""))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SOLD_OUT"))
-                .andExpect(jsonPath("$.unit").value("kg"));
+                .andExpect(jsonPath("$.unit").value("bottle"));
         assertThat(auditLogs.count()).isEqualTo(1);
 
         // Doi ten khong doi gia: khong co phan "(gia ...)".
