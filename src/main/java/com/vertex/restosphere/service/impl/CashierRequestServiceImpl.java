@@ -3,7 +3,6 @@ package com.vertex.restosphere.service.impl;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.dto.request.CashierAdjustmentRequestRequest;
-import com.vertex.restosphere.dto.request.CashierReasonRequest;
 import com.vertex.restosphere.dto.request.CashierReturnPaymentRequest;
 import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
@@ -11,7 +10,6 @@ import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
-import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.ApprovalRequestRepository;
@@ -93,31 +91,6 @@ public class CashierRequestServiceImpl implements CashierRequestService {
         writes.commit(user, "request-adjustment");
         store.flush();
         return CashierRequestResponse.from(r, bill.getId(), null, item.getId());
-    }
-
-    @Transactional
-    @Override
-    public CashierRequestResponse requestVoid(
-            UUID actorId, UUID paymentId, CashierReasonRequest req) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
-        restaurantLock.acquire();
-        Payment payment = store.get(Payment.class, paymentId.toString());
-        if (payment.getStatus() != Payment.Status.COMPLETED
-                || payment.getBill() == null
-                || payment.getReservation() != null) {
-            throw ApiException.conflict("Only successful bill payments may be voided");
-        }
-        ApprovalRequest r =
-                billing.request(
-                        ApprovalRequest.Type.PAYMENT_VOID,
-                        "PAYMENT",
-                        payment.getId(),
-                        payment.getAmount(),
-                        reason(req.reason()),
-                        user);
-        writes.commit(user, "request-void");
-        store.flush();
-        return CashierRequestResponse.from(r, payment.getBill().getId(), payment.getId(), null);
     }
 
     @Transactional

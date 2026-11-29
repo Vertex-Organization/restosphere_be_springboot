@@ -5,7 +5,6 @@ import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
 import com.vertex.restosphere.dto.request.SplitItemRequest;
 import com.vertex.restosphere.dto.response.SessionChangeResponse;
-import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Order;
@@ -13,7 +12,6 @@ import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
-import com.vertex.restosphere.repository.ApprovalRequestRepository;
 import com.vertex.restosphere.repository.OrderItemRepository;
 import com.vertex.restosphere.repository.OrderRepository;
 import com.vertex.restosphere.repository.PaymentRepository;
@@ -53,7 +51,6 @@ public class TableSessionServiceImpl implements TableSessionService {
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final PaymentRepository payments;
-    private final ApprovalRequestRepository approvals;
 
     @Override
     public SessionChangeResponse merge(UUID actorId, UUID targetSessionId, UUID sourceSessionId) {
@@ -241,11 +238,6 @@ public class TableSessionServiceImpl implements TableSessionService {
         if (bill.getDiscountValue() != null) {
             throw ApiException.conflict(
                     "Hóa đơn " + bill.getCode() + " đã áp dụng giảm giá nên không ghép/tách được.");
-        }
-        if (approvals.existsByTypeAndTargetIdAndStatus(
-                ApprovalRequest.Type.DISCOUNT, bill.getId(), ApprovalRequest.Status.PENDING)) {
-            throw ApiException.conflict(
-                    "Hóa đơn " + bill.getCode() + " đang có yêu cầu giảm giá chờ duyệt.");
         }
         if (payments.existsByBillIdAndStatus(bill.getId(), Payment.Status.COMPLETED)) {
             throw ApiException.conflict(

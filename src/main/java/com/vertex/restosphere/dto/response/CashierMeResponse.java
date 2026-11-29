@@ -11,5 +11,4 @@ public record CashierMeResponse(
         Role role,
         String position,
         String shift,
-        List<String> permissions,
-        int discountLimitPercent) {}
+        List<String> permissions) {}

@@ -6,10 +6,8 @@ import com.vertex.restosphere.dto.response.CashierNotificationResponse;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Notification;
 import com.vertex.restosphere.entity.NotificationRead;
-import com.vertex.restosphere.entity.RestaurantSettings;
 import com.vertex.restosphere.repository.NotificationReadRepository;
 import com.vertex.restosphere.repository.NotificationRepository;
-import com.vertex.restosphere.repository.RestaurantSettingsRepository;
 import com.vertex.restosphere.repository.ShiftAssignmentRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.CashierNotificationService;
@@ -39,8 +37,6 @@ public class CashierNotificationServiceImpl implements CashierNotificationServic
                     "payments.confirm_transfer",
                     "receipts.print",
                     "transactions.view",
-                    "discounts.apply",
-                    "discounts.request",
                     "requests.create",
                     "shifts.view",
                     "shifts.manage");
@@ -48,7 +44,6 @@ public class CashierNotificationServiceImpl implements CashierNotificationServic
     private final CurrentUserService currentUser;
     private final RestaurantLock restaurantLock;
     private final WorkspaceCommit writes;
-    private final RestaurantSettingsRepository settings;
     private final NotificationRepository notifications;
     private final NotificationReadRepository reads;
     private final ShiftAssignmentRepository shifts;
@@ -103,8 +98,7 @@ public class CashierNotificationServiceImpl implements CashierNotificationServic
                 u.getRole(),
                 u.getRole().name(),
                 current.isEmpty() ? "" : current.getFirst(),
-                PERMISSIONS,
-                discountLimit());
+                PERMISSIONS);
     }
 
     private Employee authorize(UUID actorId) {
@@ -136,11 +130,5 @@ public class CashierNotificationServiceImpl implements CashierNotificationServic
                                     readers.getOrDefault(n.getId(), List.of()));
                         })
                 .toList();
-    }
-
-    private int discountLimit() {
-        return settings.findBySingletonKey(1)
-                .orElseGet(RestaurantSettings::new)
-                .getCashierDiscountPercent();
     }
 }

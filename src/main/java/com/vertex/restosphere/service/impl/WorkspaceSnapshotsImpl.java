@@ -196,10 +196,7 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
 
     private List<Map<String, Object>> staff(SnapshotContext ctx, String workspace) {
         return ctx.all(Employee.class).stream()
-                .map(
-                        u ->
-                                staffMapper.toMap(
-                                        u, workspace, ctx.settings, ctx.assignmentsOf(u), ctx.now))
+                .map(u -> staffMapper.toMap(u, workspace, ctx.assignmentsOf(u), ctx.now))
                 .toList();
     }
 

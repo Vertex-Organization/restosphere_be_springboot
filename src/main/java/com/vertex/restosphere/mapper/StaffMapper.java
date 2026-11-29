@@ -4,7 +4,6 @@ import static com.vertex.restosphere.common.util.Values.id;
 import static com.vertex.restosphere.common.util.Values.map;
 
 import com.vertex.restosphere.entity.Employee;
-import com.vertex.restosphere.entity.RestaurantSettings;
 import com.vertex.restosphere.entity.ShiftAssignment;
 import java.time.Instant;
 import java.util.List;
@@ -24,8 +23,6 @@ public class StaffMapper {
                     "payments.confirm_transfer",
                     "receipts.print",
                     "transactions.view",
-                    "discounts.apply",
-                    "discounts.request",
                     "requests.create",
                     "shifts.view",
                     "shifts.manage");
@@ -42,11 +39,7 @@ public class StaffMapper {
                     "reports.export");
 
     public Map<String, Object> toMap(
-            Employee u,
-            String workspace,
-            RestaurantSettings settings,
-            List<ShiftAssignment> assignments,
-            Instant now) {
+            Employee u, String workspace, List<ShiftAssignment> assignments, Instant now) {
         return map(
                 "id",
                 id(u),
@@ -64,10 +57,6 @@ public class StaffMapper {
                 currentShift(assignments, now),
                 "permissions",
                 permissions(workspace),
-                "discountLimitPercent",
-                settings.getCashierDiscountPercent(),
-                "approvalLimit",
-                settings.getManagerApprovalLimit(),
                 "department",
                 department(u),
                 "status",

@@ -54,12 +54,6 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
                         waiterToken,
                         adjustment(f, f.item().getId().toString(), "r"))
                 .andExpect(status().isForbidden());
-        call(
-                        HttpMethod.POST,
-                        "/payments/" + UUID.randomUUID() + "/void-requests",
-                        waiterToken,
-                        "{\"reason\":\"r\"}")
-                .andExpect(status().isForbidden());
         call(HttpMethod.POST, "/requests/" + UUID.randomUUID() + "/withdraw", waiterToken, null)
                 .andExpect(status().isForbidden());
         call(
@@ -144,65 +138,30 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void voidRequestTargetsASuccessfulPayment() throws Exception {
+    void removedDiscountEndpointsReturnNotFound() throws Exception {
         Fixture f = billFixture();
-        openShift(cashierToken, 0);
-        String paymentId = pay(f, 100000, "c6-void");
-        long before = revision();
-        String res =
-                created(
-                        call(
-                                HttpMethod.POST,
-                                "/payments/" + paymentId + "/void-requests",
-                                cashierToken,
-                                "{\"reason\":\"guest paid twice\"}"));
-        assertThat(this.<String>json(res, "$.type")).isEqualTo("PAYMENT_VOID");
-        assertThat(this.<String>json(res, "$.paymentId")).isEqualTo(paymentId);
-        assertThat(this.<String>json(res, "$.billId")).isEqualTo(f.bill().getId().toString());
-        assertThat(this.<Number>json(res, "$.amount").longValue()).isEqualTo(100000L);
-        assertThat(revision()).isEqualTo(before + 1);
-        assertThat(auditCount("request-void")).isEqualTo(1);
-
-        call(
-                        HttpMethod.POST,
-                        "/payments/" + paymentId + "/void-requests",
-                        cashierToken,
-                        "{\"reason\":\"again\"}")
-                .andExpect(status().isConflict());
-        call(
-                        HttpMethod.POST,
-                        "/payments/" + UUID.randomUUID() + "/void-requests",
-                        cashierToken,
-                        "{\"reason\":\"r\"}")
+        String path = "/bills/" + f.bill().getId() + "/discount";
+        String body =
+                "{\"billVersion\":%d,\"discount\":{\"mode\":\"PERCENT\",\"value\":10,\"reason\":\"regular\"}}"
+                        .formatted(version(f));
+        call(HttpMethod.PUT, path, cashierToken, body).andExpect(status().isNotFound());
+        call(HttpMethod.DELETE, path + "?billVersion=" + version(f), cashierToken, null)
+                .andExpect(status().isNotFound());
+        call(HttpMethod.POST, path + "-requests", cashierToken, body)
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void voidRequestRejectsNonSuccessfulPaymentAndBlankReason() throws Exception {
+    void removedPaymentVoidEndpointReturnsNotFound() throws Exception {
         Fixture f = billFixture();
         openShift(cashierToken, 0);
-        String paymentId = pay(f, 1000, "c6-void2");
+        String paymentId = pay(f, 1000, "c6-removed-void");
         call(
                         HttpMethod.POST,
                         "/payments/" + paymentId + "/void-requests",
                         cashierToken,
-                        "{\"reason\":\" \"}")
-                .andExpect(status().isBadRequest());
-        call(HttpMethod.POST, "/payments/" + paymentId + "/void-requests", cashierToken, "{}")
-                .andExpect(status().isBadRequest());
-        tx.executeWithoutResult(
-                t ->
-                        em.createQuery("update Payment p set p.status = :s where p.id = :id")
-                                .setParameter(
-                                        "s", com.vertex.restosphere.entity.Payment.Status.VOIDED)
-                                .setParameter("id", UUID.fromString(paymentId))
-                                .executeUpdate());
-        call(
-                        HttpMethod.POST,
-                        "/payments/" + paymentId + "/void-requests",
-                        cashierToken,
-                        "{\"reason\":\"r\"}")
-                .andExpect(status().isConflict());
+                        "{\"reason\":\"guest paid twice\"}")
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -241,46 +200,24 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void listResolvesBillPaymentAndItemOfEachRequestKind() throws Exception {
+    void listResolvesBillAndItemOfAdjustmentRequest() throws Exception {
         Fixture f = billFixture();
-        openShift(cashierToken, 0);
-        String paymentId = pay(f, 1000, "c6-list");
-        Fixture g = billFixture();
         created(
                 call(
                         HttpMethod.POST,
-                        "/bills/" + g.bill().getId() + "/discount-requests",
+                        adjustmentPath(f),
                         cashierToken,
-                        "{\"billVersion\":%d,\"discount\":{\"mode\":\"PERCENT\",\"value\":20,\"reason\":\"vip\"}}"
-                                .formatted(version(g))));
-        created(
-                call(
-                        HttpMethod.POST,
-                        adjustmentPath(g),
-                        cashierToken,
-                        adjustment(g, g.item().getId().toString(), "wrong")));
-        created(
-                call(
-                        HttpMethod.POST,
-                        "/payments/" + paymentId + "/void-requests",
-                        cashierToken,
-                        "{\"reason\":\"twice\"}"));
+                        adjustment(f, f.item().getId().toString(), "wrong")));
 
         String body = ok(call(HttpMethod.GET, "/requests", cashierToken, null));
-        List<String> types = json(body, "$[?(@.billId=='%s')].type".formatted(g.bill().getId()));
-        assertThat(types).containsExactlyInAnyOrder("DISCOUNT", "BILL_ADJUSTMENT");
-        List<String> voidPayments =
-                json(
-                        body,
-                        "$[?(@.type=='PAYMENT_VOID' && @.billId=='%s')].paymentId"
-                                .formatted(f.bill().getId()));
-        assertThat(voidPayments).containsExactly(paymentId);
+        List<String> types = json(body, "$[?(@.billId=='%s')].type".formatted(f.bill().getId()));
+        assertThat(types).containsExactly("BILL_ADJUSTMENT");
         List<String> items =
                 json(
                         body,
                         "$[?(@.type=='BILL_ADJUSTMENT' && @.billId=='%s')].itemId"
-                                .formatted(g.bill().getId()));
-        assertThat(items).containsExactly(g.item().getId().toString());
+                                .formatted(f.bill().getId()));
+        assertThat(items).containsExactly(f.item().getId().toString());
     }
 
     @Test

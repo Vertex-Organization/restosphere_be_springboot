@@ -121,14 +121,16 @@ class CashierNotificationApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void meReturnsProfilePermissionsAndDiscountLimit() throws Exception {
+    void meReturnsProfilePermissionsWithoutDiscountAccess() throws Exception {
         String body = ok(call(HttpMethod.GET, "/me", cashierToken, null));
         assertThat(this.<String>json(body, "$.id")).isEqualTo(cashier.getId().toString());
         assertThat(this.<String>json(body, "$.username")).isEqualTo(cashier.getEmail());
         assertThat(this.<String>json(body, "$.role")).isEqualTo("CASHIER");
-        assertThat(this.<Integer>json(body, "$.discountLimitPercent")).isEqualTo(10);
+        assertThat(this.<Map<String, Object>>json(body, "$"))
+                .doesNotContainKey("discountLimitPercent");
         assertThat(this.<List<String>>json(body, "$.permissions"))
-                .contains("bills.view", "payments.create", "shifts.manage");
+                .contains("bills.view", "payments.create", "shifts.manage")
+                .doesNotContain("discounts.apply", "discounts.request");
         assertThat(this.<String>json(body, "$.shift")).isEmpty();
     }
 }

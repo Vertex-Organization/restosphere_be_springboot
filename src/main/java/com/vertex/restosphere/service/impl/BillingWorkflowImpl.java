@@ -134,17 +134,6 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     }
 
     @Override
-    public void applyDiscount(
-            Bill b, DiscountMode mode, BigDecimal value, String reason, Employee user) {
-        b.setDiscountMode(mode);
-        b.setDiscountValue(value);
-        b.setDiscountReason(reason);
-        b.setDiscountAppliedBy(user);
-        b.setDiscountAppliedAt(Instant.now());
-        recalculate(b);
-    }
-
-    @Override
     public void settle(Bill b) {
         if (received(b).compareTo(b.getTotal()) >= 0) {
             b.setStatus(Bill.Status.PAID);
@@ -179,34 +168,6 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                 TableSession.Status.CLOSED)
                         .isEmpty();
         if (!stillOpen) r.setStatus(Reservation.Status.COMPLETED);
-    }
-
-    // Undo closeSessions after a voided payment; only possible while no one else took the tables.
-    private void reopenSessions(Bill b) {
-        for (var s : b.getSessions()) {
-            if (s.getStatus() != TableSession.Status.CLOSED) continue;
-            var table = s.getTable();
-            boolean taken =
-                    table.getStatus() != TableStatus.CLEANING
-                            || !db.query(
-                                            TableSession.class,
-                                            "from TableSession o where o.table=?1 and o.status<>?2",
-                                            table,
-                                            TableSession.Status.CLOSED)
-                                    .isEmpty();
-            if (taken) throw ApiException.conflict("Payment can no longer be voided");
-        }
-        for (var s : b.getSessions()) {
-            if (s.getStatus() != TableSession.Status.CLOSED) continue;
-            s.setStatus(TableSession.Status.PAYMENT_REQUESTED);
-            s.setEndedAt(null);
-            s.setGuestLeftAt(null);
-            s.getTable().setStatus(TableStatus.OCCUPIED);
-            if (s.getReservation() != null
-                    && s.getReservation().getStatus() == Reservation.Status.COMPLETED) {
-                s.getReservation().setStatus(Reservation.Status.SEATED);
-            }
-        }
     }
 
     @Override
@@ -251,21 +212,9 @@ public class BillingWorkflowImpl implements BillingWorkflow {
             throw ApiException.conflict("Request already decided");
         if (r.getRequestedBy().equals(user))
             throw ApiException.conflict("Cannot approve your own request");
-        if (approve
-                && user.getRole() == Role.MANAGER
-                && r.getAmount() != null
-                && r.getAmount().compareTo(BigDecimal.valueOf(db.lock().getManagerApprovalLimit()))
-                        > 0) throw ApiException.conflict("Approval exceeds manager limit");
         if (approve)
             switch (r.getType()) {
-                case DISCOUNT -> {
-                    var b = db.get(Bill.class, r.getTargetId().toString());
-                    editable(b);
-                    recalculate(b);
-                    applyDiscount(
-                            b, r.getDiscountMode(), r.getDiscountValue(), r.getReason(), user);
-                    b.setApprovalRequest(r);
-                }
+                case DISCOUNT, PAYMENT_VOID -> throw ApiException.conflict("Tính năng đã gỡ.");
                 case CANCEL_ITEM, BILL_ADJUSTMENT -> {
                     var item = db.get(OrderItem.class, r.getTargetId().toString());
                     var b = bill(item.getOrder().getSession());
@@ -291,19 +240,6 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                         k.setPath(item.getOrder().getId().toString());
                         db.save(k);
                     }
-                }
-                case PAYMENT_VOID -> {
-                    var p = db.get(Payment.class, r.getTargetId().toString());
-                    if (p.getStatus() != Payment.Status.COMPLETED
-                            || p.getBill() == null
-                            || p.getReservation() != null
-                            || p.getCashierShift() == null
-                            || p.getCashierShift().getClosedAt() != null)
-                        throw ApiException.conflict("Payment can no longer be voided");
-                    reopenSessions(p.getBill());
-                    p.setStatus(Payment.Status.VOIDED);
-                    p.getBill().setStatus(Bill.Status.OPEN);
-                    p.getBill().setPaidAt(null);
                 }
                 case MENU_STATUS ->
                         db.get(MenuItem.class, r.getTargetId().toString())

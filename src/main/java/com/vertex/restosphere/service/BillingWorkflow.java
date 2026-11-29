@@ -1,6 +1,5 @@
 package com.vertex.restosphere.service;
 
-import com.vertex.restosphere.common.enums.DiscountMode;
 import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
@@ -40,8 +39,6 @@ public interface BillingWorkflow {
 
     /** Báo phục vụ khi hóa đơn vừa được thanh toán đủ (không làm gì nếu chưa PAID). */
     void notifyPaid(Bill b);
-
-    void applyDiscount(Bill b, DiscountMode mode, BigDecimal value, String reason, Employee user);
 
     ApprovalRequest request(
             ApprovalRequest.Type type,
