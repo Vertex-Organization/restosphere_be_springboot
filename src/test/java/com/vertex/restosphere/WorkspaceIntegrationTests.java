@@ -29,7 +29,6 @@ class WorkspaceIntegrationTests {
     @Autowired WorkspaceStore db;
     @Autowired WorkspaceService workspace;
     @Autowired ReservationWorkflow reservations;
-    @Autowired BillingWorkflow billing;
     @Autowired ServiceWorkflow service;
     @Autowired NotificationMapper notificationMapper;
     @Autowired KitchenService kitchen;
@@ -219,13 +218,6 @@ class WorkspaceIntegrationTests {
     void snapshotsKeepRoleSpecificRequestsAndNotificationTargets() {
         var cook = user(Role.KITCHEN);
         var cashier = user(Role.CASHIER);
-        billing.request(
-                ApprovalRequest.Type.RESERVATION,
-                "RESERVATION",
-                UUID.randomUUID(),
-                BigDecimal.ZERO,
-                "Exception",
-                user(Role.RECEPTIONIST));
         assertTrue(list(workspace.load("cashier", id(cashier)), "requests").isEmpty());
         String requestId = UUID.randomUUID().toString(), approvalId = UUID.randomUUID().toString();
         service.notify(Role.CASHIER, "REQUEST_DECIDED", "Decision", "Approved", requestId);

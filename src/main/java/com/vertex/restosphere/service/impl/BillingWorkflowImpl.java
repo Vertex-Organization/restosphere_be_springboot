@@ -193,15 +193,13 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         r.setReason(reason);
         r.setRequestedBy(user);
         db.save(r);
-        if (type != ApprovalRequest.Type.RESERVATION) {
-            var n = new Notification();
-            n.setAudienceRole(Role.MANAGER);
-            n.setKind("APPROVAL");
-            n.setTitle("Có yêu cầu phê duyệt mới");
-            n.setBody(reason.length() > 1900 ? reason.substring(0, 1900) : reason);
-            n.setPath(r.getId().toString());
-            db.save(n);
-        }
+        var n = new Notification();
+        n.setAudienceRole(Role.MANAGER);
+        n.setKind("APPROVAL");
+        n.setTitle("Có yêu cầu phê duyệt mới");
+        n.setBody(reason.length() > 1900 ? reason.substring(0, 1900) : reason);
+        n.setPath(r.getId().toString());
+        db.save(n);
         return r;
     }
 
@@ -214,7 +212,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
             throw ApiException.conflict("Cannot approve your own request");
         if (approve)
             switch (r.getType()) {
-                case DISCOUNT, PAYMENT_VOID, MENU_STATUS, CANCEL_ITEM ->
+                case DISCOUNT, PAYMENT_VOID, MENU_STATUS, CANCEL_ITEM, RESERVATION ->
                         throw ApiException.conflict("Tính năng đã gỡ.");
                 case BILL_ADJUSTMENT -> {
                     var item = db.get(OrderItem.class, r.getTargetId().toString());
@@ -229,15 +227,6 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                     item.setStatus(OrderItem.Status.VOIDED);
                     item.setRejectionReason(r.getReason());
                     recalculate(b);
-                }
-                case RESERVATION -> {
-                    var reservation = db.get(Reservation.class, r.getTargetId().toString());
-                    if (reservation.getStatus() == Reservation.Status.PENDING
-                            && !db.query(
-                                            ReservationTable.class,
-                                            "from ReservationTable a where a.reservation=?1",
-                                            reservation)
-                                    .isEmpty()) reservation.setStatus(Reservation.Status.CONFIRMED);
                 }
             }
         r.setStatus(approve ? ApprovalRequest.Status.APPROVED : ApprovalRequest.Status.REJECTED);
