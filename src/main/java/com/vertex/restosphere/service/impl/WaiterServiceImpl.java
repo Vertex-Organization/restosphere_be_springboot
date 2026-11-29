@@ -10,7 +10,6 @@ import static com.vertex.restosphere.common.util.Values.validateQuantity;
 import com.vertex.restosphere.common.enums.MenuItemStatus;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
-import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.entity.*;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.*;
@@ -39,16 +38,13 @@ public class WaiterServiceImpl implements WaiterService {
                     OrderItem.Status.SUBMITTED,
                     OrderItem.Status.PREPARING,
                     OrderItem.Status.READY);
-    private static final Set<OrderItem.Status> CANCELLABLE =
-            EnumSet.of(
-                    OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING, OrderItem.Status.READY);
     private static final int MAX_NOTE = 1000;
+    private static final int MAX_REASON = 500;
 
     private final WorkspaceStore db;
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final ReservationItemRepository reservationItems;
-    private final ApprovalRequestRepository approvals;
     private final BillingWorkflow billing;
     private final ServiceWorkflow events;
 
@@ -68,11 +64,11 @@ public class WaiterServiceImpl implements WaiterService {
             case "remove-draft" -> removeDraft(session, uuid(command, "draftId"), waiter);
             case "submit" -> submit(session, waiter);
             case "serve" -> serve(session, uuid(command, "itemId"), waiter);
-            case "request-cancel" ->
-                    requestCancel(
+            case "cancel-item" ->
+                    cancelItem(
                             session,
                             uuid(command, "itemId"),
-                            required(command, "reason", MAX_NOTE),
+                            required(command, "reason", MAX_REASON),
                             waiter);
             case "request-priority" ->
                     requestPriority(
@@ -175,23 +171,23 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void requestCancel(UUID sessionId, UUID itemId, String reason, Employee waiter) {
+    public void cancelItem(UUID sessionId, UUID itemId, String reason, Employee waiter) {
         TableSession session = orderingSession(sessionId, waiter);
         OrderItem item = sessionItem(session, itemId);
-        if (!CANCELLABLE.contains(item.getStatus()))
-            throw ApiException.conflict("Item cannot be cancelled");
-        if (approvals.existsByTypeAndTargetIdAndStatus(
-                ApprovalRequest.Type.CANCEL_ITEM, item.getId(), ApprovalRequest.Status.PENDING)) {
-            throw ApiException.conflict("A cancel request is already pending");
+        if (item.getStatus() != OrderItem.Status.SUBMITTED) {
+            throw ApiException.conflict("Bếp đã bắt đầu làm món này, không thể hủy.");
         }
-        BigDecimal amount = Values.whole(item.getUnitPrice().multiply(item.getQuantity()));
-        billing.request(
-                ApprovalRequest.Type.CANCEL_ITEM,
-                "ORDER_ITEM",
-                item.getId(),
-                amount,
-                reason,
-                waiter);
+        Bill bill = billing.bill(session);
+        item.setStatus(OrderItem.Status.CANCELLED);
+        item.setRejectionReason(reason.trim());
+        billing.recalculate(bill);
+        billing.cancelPayosLinks(bill, "Hóa đơn thay đổi");
+        events.notify(
+                Role.KITCHEN,
+                "ITEM_CANCELLED",
+                "Món đã bị hủy",
+                item.getItemName(),
+                id(item.getOrder()));
     }
 
     @Override

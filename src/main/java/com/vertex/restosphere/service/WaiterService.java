@@ -21,7 +21,7 @@ public interface WaiterService {
 
     void serve(UUID sessionId, UUID itemId, Employee waiter);
 
-    void requestCancel(UUID sessionId, UUID itemId, String reason, Employee waiter);
+    void cancelItem(UUID sessionId, UUID itemId, String reason, Employee waiter);
 
     void requestPriority(UUID sessionId, UUID orderId, String reason, Employee waiter);
 

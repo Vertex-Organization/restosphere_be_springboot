@@ -67,7 +67,8 @@ public class WorkspaceServiceImpl implements WorkspaceService {
                     Map.entry("handover", "Đã bàn giao cho phục vụ."),
                     Map.entry("deposit-link", "Đã tạo link thu cọc."),
                     Map.entry("deposit-cash", "Đã chuyển thu ngân thu cọc tiền mặt."),
-                    Map.entry("request-exception", "Đã gửi yêu cầu tới quản lý."));
+                    Map.entry("request-exception", "Đã gửi yêu cầu tới quản lý."),
+                    Map.entry("cancel-item", "Đã hủy món."));
 
     private final WorkspaceStore db;
     private final WorkspaceSnapshots snapshots;
