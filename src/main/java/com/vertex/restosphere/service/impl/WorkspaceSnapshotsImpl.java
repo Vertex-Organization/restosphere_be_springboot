@@ -56,7 +56,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
                             "items",
                             "menuCategories",
                             "menuItems",
-                            "menuRequests",
                             "notifications",
                             "outbox"),
                     "cashier",
@@ -172,7 +171,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
         put.accept("menuCategories", () -> categories(ctx));
         put.accept("menu", () -> menu(ctx));
         put.accept("menuItems", () -> menu(ctx));
-        put.accept("menuRequests", () -> menuRequests(ctx));
 
         put.accept("orders", () -> orderList(ctx));
         put.accept("items", () -> items(ctx));
@@ -242,13 +240,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
 
     private List<Map<String, Object>> menu(SnapshotContext ctx) {
         return ctx.all(MenuItem.class).stream().map(menus::toMap).toList();
-    }
-
-    private List<Map<String, Object>> menuRequests(SnapshotContext ctx) {
-        return ctx.all(ApprovalRequest.class).stream()
-                .filter(r -> r.getType() == ApprovalRequest.Type.MENU_STATUS)
-                .map(menus::toRequestMap)
-                .toList();
     }
 
     private List<Map<String, Object>> orderList(SnapshotContext ctx) {

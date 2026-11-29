@@ -214,8 +214,9 @@ public class BillingWorkflowImpl implements BillingWorkflow {
             throw ApiException.conflict("Cannot approve your own request");
         if (approve)
             switch (r.getType()) {
-                case DISCOUNT, PAYMENT_VOID -> throw ApiException.conflict("Tính năng đã gỡ.");
-                case CANCEL_ITEM, BILL_ADJUSTMENT -> {
+                case DISCOUNT, PAYMENT_VOID, MENU_STATUS, CANCEL_ITEM ->
+                        throw ApiException.conflict("Tính năng đã gỡ.");
+                case BILL_ADJUSTMENT -> {
                     var item = db.get(OrderItem.class, r.getTargetId().toString());
                     var b = bill(item.getOrder().getSession());
                     editable(b);
@@ -225,25 +226,10 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                     OrderItem.Status.VOIDED)
                             .contains(item.getStatus()))
                         throw ApiException.conflict("Line already removed");
-                    item.setStatus(
-                            r.getType() == ApprovalRequest.Type.CANCEL_ITEM
-                                    ? OrderItem.Status.CANCELLED
-                                    : OrderItem.Status.VOIDED);
+                    item.setStatus(OrderItem.Status.VOIDED);
                     item.setRejectionReason(r.getReason());
                     recalculate(b);
-                    if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) {
-                        var k = new Notification();
-                        k.setAudienceRole(Role.KITCHEN);
-                        k.setKind("ITEM_CANCELLED");
-                        k.setTitle("Món đã bị hủy");
-                        k.setBody(item.getItemName());
-                        k.setPath(item.getOrder().getId().toString());
-                        db.save(k);
-                    }
                 }
-                case MENU_STATUS ->
-                        db.get(MenuItem.class, r.getTargetId().toString())
-                                .setStatus(r.getMenuStatus());
                 case RESERVATION -> {
                     var reservation = db.get(Reservation.class, r.getTargetId().toString());
                     if (reservation.getStatus() == Reservation.Status.PENDING

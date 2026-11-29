@@ -220,13 +220,6 @@ class WorkspaceIntegrationTests {
         var cook = user(Role.KITCHEN);
         var cashier = user(Role.CASHIER);
         billing.request(
-                ApprovalRequest.Type.MENU_STATUS,
-                "MENU_ITEM",
-                UUID.randomUUID(),
-                BigDecimal.ZERO,
-                "Unavailable",
-                cook);
-        billing.request(
                 ApprovalRequest.Type.RESERVATION,
                 "RESERVATION",
                 UUID.randomUUID(),
