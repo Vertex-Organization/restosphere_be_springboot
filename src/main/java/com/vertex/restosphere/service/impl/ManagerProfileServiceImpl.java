@@ -29,7 +29,7 @@ public class ManagerProfileServiceImpl implements ManagerProfileService {
     @Transactional(readOnly = true)
     @Override
     public ManagerProfileResponse me(UUID actorId) {
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         return ManagerProfileResponse.from(actor, PERMISSIONS);
     }
 }

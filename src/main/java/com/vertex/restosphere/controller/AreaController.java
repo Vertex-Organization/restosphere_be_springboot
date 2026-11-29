@@ -30,20 +30,20 @@ public class AreaController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER')")
     public AreaResponse create(@Valid @RequestBody AreaRequest req) {
         return service.create(req);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER')")
     public AreaResponse update(@PathVariable UUID id, @Valid @RequestBody AreaRequest req) {
         return service.update(id, req);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER')")
     public void delete(@PathVariable UUID id) {
         service.delete(id);
     }

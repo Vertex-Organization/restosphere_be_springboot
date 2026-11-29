@@ -51,7 +51,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     @Transactional(readOnly = true)
     @Override
     public List<CashierBillResponse> list(UUID actorId, String status) {
-        currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        currentUser.require(actorId, Role.CASHIER);
         String wanted = status == null || status.isBlank() ? null : status.trim().toUpperCase();
         if (wanted != null && !STATUSES.contains(wanted)) {
             throw Values.invalid("Invalid status");
@@ -87,7 +87,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     @Transactional(readOnly = true)
     @Override
     public CashierBillResponse detail(UUID actorId, UUID billId) {
-        currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        currentUser.require(actorId, Role.CASHIER);
         return view(billId);
     }
 
@@ -111,7 +111,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     @Transactional(readOnly = true)
     @Override
     public CashierReceiptResponse receipt(UUID actorId, UUID billId) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.CASHIER);
         Bill bill = bills.findDetailedById(billId).orElseThrow(() -> ApiException.notFound("Bill"));
         RestaurantSettings cfg = settings.findBySingletonKey(1).orElseGet(RestaurantSettings::new);
         List<Payment> done =
@@ -186,7 +186,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     @Transactional(readOnly = true)
     @Override
     public CashierConfigResponse config(UUID actorId) {
-        currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        currentUser.require(actorId, Role.CASHIER);
         RestaurantSettings s = settings.findBySingletonKey(1).orElseGet(RestaurantSettings::new);
         boolean transfer = s.getBankAccountNumber() != null && !s.getBankAccountNumber().isBlank();
         CashierConfigResponse.Bank bank =

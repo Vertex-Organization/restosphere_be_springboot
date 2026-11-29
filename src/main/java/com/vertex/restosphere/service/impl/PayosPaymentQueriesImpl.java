@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class PayosPaymentQueriesImpl implements PayosPaymentQueries {
     private static final Role[] STAFF = {
-        Role.ADMIN, Role.MANAGER, Role.CASHIER, Role.RECEPTIONIST, Role.WAITER
+        Role.MANAGER, Role.CASHIER, Role.RECEPTIONIST, Role.WAITER
     };
 
     private final CurrentUserService currentUser;

@@ -65,7 +65,7 @@ public class TableServiceImpl implements TableService {
     @Transactional(readOnly = true)
     @Override
     public List<ManagerTableResponse> listForManager(UUID actorId) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         Map<UUID, UUID> sessionByTable = new HashMap<>();
         sessions.findOpenSessionIdsByTable()
                 .forEach(r -> sessionByTable.putIfAbsent((UUID) r[0], (UUID) r[1]));
@@ -118,7 +118,7 @@ public class TableServiceImpl implements TableService {
     @Override
     public TableResponse update(UUID actorId, UUID id, TableRequest req) {
         requireIdle(id);
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         RestaurantTable table = find(id);
         // Chi chan o day (khong dua vao requireIdle) de PATCH /status va DELETE giu hanh vi cu.
         if (table.getStatus() == TableStatus.OCCUPIED

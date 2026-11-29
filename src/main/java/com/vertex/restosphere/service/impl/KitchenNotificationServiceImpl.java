@@ -92,7 +92,7 @@ public class KitchenNotificationServiceImpl implements KitchenNotificationServic
     }
 
     private Employee authorize(UUID actorId) {
-        return currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
+        return currentUser.require(actorId, Role.KITCHEN);
     }
 
     private List<KitchenNotificationResponse> toResponses(List<Notification> found) {

@@ -44,7 +44,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     @Override
     public CashierBillResponse removeItem(
             UUID actorId, UUID billId, UUID itemId, CashierRemoveItemRequest req) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
         billing.requireVersion(bill, req.billVersion());
@@ -90,7 +90,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     @Override
     public CashierBillResponse returnPaymentRequest(
             UUID actorId, UUID billId, CashierReturnPaymentRequest req) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
         billing.requireVersion(bill, req.billVersion());

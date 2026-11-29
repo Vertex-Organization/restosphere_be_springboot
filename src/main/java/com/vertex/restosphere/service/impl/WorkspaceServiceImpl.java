@@ -79,7 +79,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
     public Map<String, Object> waiter(String subject, String action, Consumer<Employee> operation) {
         var settings = db.lock();
         var user = authorize("staff", subject);
-        if (user.getRole() != Role.ADMIN && user.getRole() != Role.WAITER) {
+        if (user.getRole() != Role.WAITER) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Command not permitted for your role");
         }
         operation.accept(user);
@@ -132,9 +132,6 @@ public class WorkspaceServiceImpl implements WorkspaceService {
     }
 
     private static void requireStaffRole(Employee user, boolean reception) {
-        if (user.getRole() == Role.ADMIN) {
-            return;
-        }
         if (user.getRole() != (reception ? Role.RECEPTIONIST : Role.WAITER)) {
             throw new ApiException(
                     HttpStatus.FORBIDDEN,
@@ -151,9 +148,9 @@ public class WorkspaceServiceImpl implements WorkspaceService {
         }
         Set<Role> allowed =
                 switch (workspace) {
-                    case "kitchen" -> Set.of(Role.KITCHEN, Role.ADMIN);
-                    case "cashier" -> Set.of(Role.CASHIER, Role.ADMIN);
-                    case "staff" -> Set.of(Role.RECEPTIONIST, Role.WAITER, Role.ADMIN);
+                    case "kitchen" -> Set.of(Role.KITCHEN);
+                    case "cashier" -> Set.of(Role.CASHIER);
+                    case "staff" -> Set.of(Role.RECEPTIONIST, Role.WAITER);
                     default -> throw ApiException.notFound("Workspace");
                 };
         if (!user.isEnabled() || !allowed.contains(user.getRole())) {

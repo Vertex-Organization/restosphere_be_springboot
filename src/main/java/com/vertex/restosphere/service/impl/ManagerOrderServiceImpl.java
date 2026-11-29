@@ -39,7 +39,7 @@ public class ManagerOrderServiceImpl implements ManagerOrderService {
     @Transactional(readOnly = true)
     @Override
     public List<ManagerOrderResponse> list(UUID actorId, LocalDate date) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         ZoneId zone =
                 settings.findBySingletonKey(1)
                         .map(RestaurantSettings::getTimezone)

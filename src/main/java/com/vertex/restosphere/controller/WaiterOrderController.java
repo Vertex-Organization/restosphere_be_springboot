@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 @RestController
 @RequestMapping("/api/v1/waiter/sessions/{sessionId}")
-@PreAuthorize("hasAnyRole('WAITER','ADMIN')")
+@PreAuthorize("hasAnyRole('WAITER')")
 @RequiredArgsConstructor
 public class WaiterOrderController {
 

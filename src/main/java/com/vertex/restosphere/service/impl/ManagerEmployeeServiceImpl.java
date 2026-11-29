@@ -40,7 +40,7 @@ public class ManagerEmployeeServiceImpl implements ManagerEmployeeService {
     @Transactional(readOnly = true)
     @Override
     public List<ManagerEmployeeResponse> list(UUID actorId) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         return users.findAll().stream().map(ManagerEmployeeResponse::from).sorted(ORDER).toList();
     }
 
@@ -49,7 +49,7 @@ public class ManagerEmployeeServiceImpl implements ManagerEmployeeService {
     public ManagerEmployeeResponse assignArea(
             UUID actorId, UUID id, AssignEmployeeAreaRequest req) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         Employee employee = users.findById(id).orElseThrow(() -> ApiException.notFound("Employee"));
         if (!employee.isEnabled()) {
             throw ApiException.conflict("Employee is inactive");

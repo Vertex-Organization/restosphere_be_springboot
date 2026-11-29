@@ -75,7 +75,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     @Override
     public List<CashierPaymentResponse> history(
             UUID actorId, Instant from, Instant to, Payment.Method method, String status) {
-        currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        currentUser.require(actorId, Role.CASHIER);
         Payment.Status wanted = null;
         if (status != null && !status.isBlank()) {
             String name = status.trim().toUpperCase();
@@ -112,7 +112,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     @Transactional
     @Override
     public Outcome payManualTransfer(UUID actorId, UUID billId, CashierManualTransferRequest req) {
-        Employee cashier = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee cashier = currentUser.require(actorId, Role.CASHIER);
         Employee manager =
                 manualTransferApprover(
                         cashier, "BILL", billId, req.managerEmail(), req.managerPassword());
@@ -170,7 +170,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
                 employees
                         .findByEmail(key)
                         .filter(Employee::isEnabled)
-                        .filter(e -> e.getRole() == Role.MANAGER || e.getRole() == Role.ADMIN)
+                        .filter(e -> e.getRole() == Role.MANAGER)
                         .filter(e -> passwordEncoder.matches(managerPassword, e.getPasswordHash()))
                         .orElse(null);
         if (manager == null) {
@@ -211,7 +211,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     @Transactional(readOnly = true)
     @Override
     public List<CashierPendingDepositResponse> pendingDeposits(UUID actorId) {
-        currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        currentUser.require(actorId, Role.CASHIER);
         return reservationRepo.findAwaitingCashDeposit(Instant.now()).stream()
                 .map(CashierPendingDepositResponse::from)
                 .toList();
@@ -233,7 +233,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     @Override
     public Outcome depositManualTransfer(
             UUID actorId, UUID reservationId, CashierDepositTransferRequest req) {
-        Employee cashier = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee cashier = currentUser.require(actorId, Role.CASHIER);
         Employee manager =
                 manualTransferApprover(
                         cashier,
@@ -280,7 +280,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
             BigDecimal rawTendered,
             String rawKey,
             Consumer<Payment> extra) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.CASHIER);
         restaurantLock.acquire();
         String key = rawKey.trim();
         if (key.isEmpty() || key.length() > 150) {
@@ -361,7 +361,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
             String rawKey,
             Consumer<Payment> extra) {
         boolean cash = method == Payment.Method.CASH;
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.CASHIER);
         restaurantLock.acquire();
         String key = rawKey.trim();
         if (key.isEmpty() || key.length() > 150) {
@@ -438,7 +438,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     @Transactional
     @Override
     public Outcome createPayosLink(UUID actorId, UUID billId, CashierPayosLinkRequest req) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = payableBill(billId, req.billVersion());
         BigDecimal outstanding = bill.getTotal().subtract(billing.received(bill));
@@ -464,7 +464,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     @Transactional
     @Override
     public Outcome cancelPayosLink(UUID actorId, UUID billId) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        Employee user = currentUser.require(actorId, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
         shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())

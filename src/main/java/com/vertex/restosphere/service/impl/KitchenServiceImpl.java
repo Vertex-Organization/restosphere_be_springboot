@@ -53,7 +53,7 @@ public class KitchenServiceImpl implements KitchenService {
     @Transactional(readOnly = true)
     @Override
     public List<KitchenOrderResponse> listOrders(UUID actorId, OrderItem.Status status) {
-        currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
+        currentUser.require(actorId, Role.KITCHEN);
         List<Order> found = orders.findAllWithTable(Order.Status.SUBMITTED);
         if (found.isEmpty()) {
             return List.of();
@@ -102,7 +102,7 @@ public class KitchenServiceImpl implements KitchenService {
 
     private List<KitchenOrderItemResponse> transition(
             UUID actorId, String type, List<KitchenItemRef> refs, String reason) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
+        Employee user = currentUser.require(actorId, Role.KITCHEN);
         if (refs == null || refs.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Select at least one item");
         }

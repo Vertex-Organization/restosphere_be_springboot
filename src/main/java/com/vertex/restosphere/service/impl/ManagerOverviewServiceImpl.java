@@ -32,7 +32,7 @@ public class ManagerOverviewServiceImpl implements ManagerOverviewService {
     @Transactional(readOnly = true)
     @Override
     public List<ManagerSessionResponse> sessions(UUID actorId) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         return queries.findOpenSessions(TableSession.Status.CLOSED).stream()
                 .map(ManagerSessionResponse::from)
                 .toList();
@@ -41,7 +41,7 @@ public class ManagerOverviewServiceImpl implements ManagerOverviewService {
     @Transactional(readOnly = true)
     @Override
     public List<ManagerPaymentResponse> payments(UUID actorId, LocalDate date) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         ZoneId zone =
                 settings.findBySingletonKey(1)
                         .map(RestaurantSettings::getTimezone)
@@ -60,7 +60,7 @@ public class ManagerOverviewServiceImpl implements ManagerOverviewService {
     @Transactional(readOnly = true)
     @Override
     public List<ManagerActivityResponse> activity(UUID actorId, UUID entityId, int limit) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         if (limit < 1 || limit > 200) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "limit must be between 1 and 200");
         }

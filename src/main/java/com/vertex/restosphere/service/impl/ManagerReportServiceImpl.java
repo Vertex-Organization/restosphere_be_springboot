@@ -59,7 +59,7 @@ public class ManagerReportServiceImpl implements ManagerReportService {
     @Override
     public ManagerReportResponse report(
             UUID actorId, LocalDate from, LocalDate to, String shift, Payment.Method method) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         if (shift != null && !shift.equals("LUNCH") && !shift.equals("DINNER")) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Shift must be LUNCH or DINNER");
         }

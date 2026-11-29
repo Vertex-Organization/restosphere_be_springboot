@@ -34,7 +34,7 @@ public class KitchenMenuServiceImpl implements KitchenMenuService {
     @Transactional(readOnly = true)
     @Override
     public List<KitchenMenuItemResponse> listItems(UUID actorId) {
-        currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
+        currentUser.require(actorId, Role.KITCHEN);
         return menuItems.findAll().stream()
                 .sorted(Comparator.comparing(MenuItem::getName).thenComparing(MenuItem::getId))
                 .map(this::toResponse)
@@ -45,7 +45,7 @@ public class KitchenMenuServiceImpl implements KitchenMenuService {
     @Override
     public KitchenMenuItemResponse setStatus(
             UUID actorId, String menuItemId, MenuItemStatus status) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
+        Employee user = currentUser.require(actorId, Role.KITCHEN);
         restaurantLock.acquire();
         MenuItem menu = store.get(MenuItem.class, menuItemId);
         validate(menu, status);

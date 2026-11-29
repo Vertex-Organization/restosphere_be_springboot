@@ -102,7 +102,7 @@ public class CashierNotificationServiceImpl implements CashierNotificationServic
     }
 
     private Employee authorize(UUID actorId) {
-        return currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        return currentUser.require(actorId, Role.CASHIER);
     }
 
     private List<CashierNotificationResponse> toResponses(List<Notification> found) {
