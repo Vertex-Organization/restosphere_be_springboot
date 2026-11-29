@@ -2,6 +2,7 @@ package com.vertex.restosphere.repository;
 
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.Payment;
+import com.vertex.restosphere.entity.Reservation;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -27,6 +28,16 @@ public interface ReportQueryRepository extends Repository<Payment, UUID> {
     List<OrderItem> findItemsByBillIdIn(
             @Param("billIds") Collection<UUID> billIds,
             @Param("excluded") Collection<OrderItem.Status> excluded);
+
+    @Query(
+            "select p from Payment p join p.reservation r where p.status = :status and p.bill is"
+                    + " null and r.status in :reservationStatuses and r.startsAt >= :from and"
+                    + " r.startsAt < :to")
+    List<Payment> findForfeitedDeposits(
+            @Param("status") Payment.Status status,
+            @Param("reservationStatuses") Collection<Reservation.Status> reservationStatuses,
+            @Param("from") Instant from,
+            @Param("to") Instant to);
 
     @Query(
             "select r.status, count(r) from Reservation r where r.startsAt >= :from and r.startsAt"

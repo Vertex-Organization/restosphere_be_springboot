@@ -99,7 +99,11 @@ public class ManagerReportServiceImpl implements ManagerReportService {
         return new ManagerReportResponse(
                 start,
                 end,
-                summary(filtered, bills),
+                summary(
+                        filtered,
+                        bills,
+                        reports.findForfeitedDeposits(
+                                Payment.Status.COMPLETED, CANCELLED_OR_NO_SHOW, fromAt, toAt)),
                 daily(filtered, zone),
                 dishes(bills),
                 operations(paidBills(inRange), fromAt, toAt));
@@ -138,13 +142,21 @@ public class ManagerReportServiceImpl implements ManagerReportService {
         return payments.stream().map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    private static Summary summary(List<Payment> payments, Collection<Bill> bills) {
+    private static Summary summary(
+            List<Payment> payments, Collection<Bill> bills, List<Payment> forfeited) {
         BigDecimal revenue = revenue(payments);
         BigDecimal average =
                 bills.isEmpty()
                         ? BigDecimal.ZERO
                         : revenue.divide(BigDecimal.valueOf(bills.size()), 0, RoundingMode.HALF_UP);
-        return new Summary(revenue, payments.size(), bills.size(), average, guests(bills));
+        return new Summary(
+                revenue,
+                payments.size(),
+                bills.size(),
+                average,
+                guests(bills),
+                revenue(forfeited),
+                forfeited.size());
     }
 
     private static List<Daily> daily(List<Payment> payments, ZoneId zone) {
