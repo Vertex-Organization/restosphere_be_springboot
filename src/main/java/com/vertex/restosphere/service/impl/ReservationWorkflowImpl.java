@@ -6,6 +6,7 @@ import com.vertex.restosphere.common.enums.*;
 import com.vertex.restosphere.entity.*;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.mapper.ReservationMapper;
+import com.vertex.restosphere.repository.ClosedDayRepository;
 import com.vertex.restosphere.service.BillingWorkflow;
 import com.vertex.restosphere.service.PayosPayments;
 import com.vertex.restosphere.service.ReservationWorkflow;
@@ -28,6 +29,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     private final ReservationMapper mapper;
     private final BillingWorkflow billing;
     private final PayosLinks links;
+    private final ClosedDayRepository closedDays;
     // Lazy: PayosPayments confirms reservations through this class, so a direct reference loops.
     private final org.springframework.beans.factory.ObjectProvider<PayosPayments> payosPayments;
     static final Map<String, String> HISTORY_LABELS =
@@ -44,7 +46,6 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     Map.entry("deposit-link", "Tạo link thu cọc payOS"),
                     Map.entry("deposit-cash", "Chuyển thu ngân thu cọc tiền mặt"));
     static final int EARLY_CHECK_IN_MINUTES = 60;
-    static final BigDecimal DEPOSIT_RATE = new BigDecimal("0.5");
     static final int DEPOSIT_WINDOW_MINUTES = 15;
     static final java.util.regex.Pattern HOURS =
             java.util.regex.Pattern.compile(
@@ -82,6 +83,16 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 s.getHoldMinutes(),
                 "timezone",
                 s.getTimezone(),
+                "bookingWindowDays",
+                s.getBookingWindowDays(),
+                "depositRatePercent",
+                s.getDepositRatePercent(),
+                "groupGuestThreshold",
+                s.getGroupGuestThreshold(),
+                "groupDepositAmount",
+                s.getGroupDepositAmount(),
+                "closedDays",
+                closedDays(s),
                 "areas",
                 db
                         .query(
@@ -90,6 +101,15 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         .stream()
                         .map(a -> map("id", id(a), "name", a.getName()))
                         .toList());
+    }
+
+    private List<String> closedDays(RestaurantSettings s) {
+        var today = LocalDate.now(ZoneId.of(s.getTimezone()));
+        return closedDays
+                .findByDayBetweenOrderByDayAsc(today, today.plusDays(s.getBookingWindowDays()))
+                .stream()
+                .map(d -> d.getDay().toString())
+                .toList();
     }
 
     @Override
@@ -190,8 +210,15 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         .stream()
                         .map(i -> i.getUnitPrice().multiply(i.getQuantity()))
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (subtotal.signum() <= 0) return;
-        r.setDepositAmount(whole(subtotal.multiply(DEPOSIT_RATE)));
+        var s = db.lock();
+        var deposit =
+                whole(
+                        subtotal.multiply(BigDecimal.valueOf(s.getDepositRatePercent()))
+                                .movePointLeft(2));
+        if (r.getGuestCount() >= s.getGroupGuestThreshold())
+            deposit = deposit.max(BigDecimal.valueOf(s.getGroupDepositAmount()));
+        if (deposit.signum() <= 0) return;
+        r.setDepositAmount(deposit);
         r.setDepositDueAt(Instant.now().plus(Duration.ofMinutes(DEPOSIT_WINDOW_MINUTES)));
     }
 
@@ -263,11 +290,22 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             throw invalid(startField, "Ngày giờ đặt bàn không hợp lệ.");
         }
         boolean moved = r.getStartsAt() == null || !start.equals(r.getStartsAt());
+        String dateField = text(input, "startsAt").isEmpty() ? "date" : "startsAt";
+        int window = walkIn ? 365 : db.lock().getBookingWindowDays();
         if (moved && start.isBefore(Instant.now().minusSeconds(walkIn ? 1800 : 60))
-                || start.isAfter(Instant.now().plus(Duration.ofDays(365))))
+                || start.isAfter(Instant.now().plus(Duration.ofDays(window))))
             throw invalid(
-                    text(input, "startsAt").isEmpty() ? "date" : "startsAt",
-                    "Không đặt bàn vào thời điểm đã qua hoặc quá 365 ngày tới.");
+                    dateField,
+                    "Không đặt bàn vào thời điểm đã qua hoặc quá " + window + " ngày tới.");
+        if (!walkIn) {
+            var day = start.atZone(ZoneId.of(db.lock().getTimezone())).toLocalDate();
+            if (closedDays.existsByDay(day))
+                throw invalid(
+                        dateField,
+                        "Nhà hàng nghỉ ngày "
+                                + day.format(ClosedDayServiceImpl.DAY_FORMAT)
+                                + ", vui lòng chọn ngày khác.");
+        }
         int duration =
                 input.containsKey(web ? "durationMinutes" : "duration")
                         ? integer(input, web ? "durationMinutes" : "duration", 15, 720)

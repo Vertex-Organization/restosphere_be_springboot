@@ -61,4 +61,16 @@ public class RestaurantSettings extends BaseEntity {
 
     private String bankAccountNumber;
     private String bankAccountName;
+
+    @Column(nullable = false)
+    private int bookingWindowDays = 365;
+
+    @Column(nullable = false)
+    private int depositRatePercent = 50;
+
+    @Column(nullable = false)
+    private int groupGuestThreshold = 20;
+
+    @Column(nullable = false)
+    private long groupDepositAmount;
 }
