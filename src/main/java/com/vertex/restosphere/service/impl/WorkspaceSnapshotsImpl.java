@@ -5,7 +5,6 @@ import static com.vertex.restosphere.common.util.Values.map;
 
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.entity.*;
-import com.vertex.restosphere.mapper.ApprovalMapper;
 import com.vertex.restosphere.mapper.BillMapper;
 import com.vertex.restosphere.mapper.CashierMapper;
 import com.vertex.restosphere.mapper.MenuMapper;
@@ -35,12 +34,6 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
-
-    private static final Set<ApprovalRequest.Type> CASHIER_REQUESTS =
-            Set.of(
-                    ApprovalRequest.Type.DISCOUNT,
-                    ApprovalRequest.Type.BILL_ADJUSTMENT,
-                    ApprovalRequest.Type.PAYMENT_VOID);
 
     private static final Map<String, Set<String>> FIELDS =
             Map.of(
@@ -74,7 +67,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
                             "items",
                             "bills",
                             "payments",
-                            "requests",
                             "shifts",
                             "scheduledShifts",
                             "notifications",
@@ -102,7 +94,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
                             "drafts",
                             "bills",
                             "waiterNotifications",
-                            "requests",
                             "outbox"));
 
     private final WorkspaceStore db;
@@ -112,7 +103,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
     private final MenuMapper menus;
     private final TableMapper tables;
     private final ReservationMapper reservationMapper;
-    private final ApprovalMapper approvals;
     private final NotificationMapper notifications;
     private final StaffMapper staffMapper;
     private final CashierMapper cashierMapper;
@@ -130,7 +120,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
                         data.put(key, value.get());
                     }
                 };
-        boolean cashier = workspace.equals("cashier");
 
         put.accept("schema", () -> 1);
         put.accept("version", () -> 1);
@@ -178,7 +167,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
         put.accept("drafts", () -> drafts(ctx));
         put.accept("bills", () -> billList(ctx));
         put.accept("payments", () -> paymentList(ctx));
-        put.accept("requests", () -> requests(ctx, cashier));
 
         put.accept("notifications", () -> notificationList(ctx));
         put.accept("waiterNotifications", () -> notificationList(ctx));
@@ -312,37 +300,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
         return ctx.all(Payment.class).stream().map(bills::toMap).toList();
     }
 
-    private List<Map<String, Object>> requests(SnapshotContext ctx, boolean cashier) {
-        return ctx.all(ApprovalRequest.class).stream()
-                .filter(r -> cashier ? CASHIER_REQUESTS.contains(r.getType()) : isStaffRequest(r))
-                .map(r -> approval(ctx, r))
-                .toList();
-    }
-
-    private static boolean isStaffRequest(ApprovalRequest r) {
-        return r.getType() == ApprovalRequest.Type.CANCEL_ITEM
-                || r.getType() == ApprovalRequest.Type.RESERVATION;
-    }
-
-    private Map<String, Object> approval(SnapshotContext ctx, ApprovalRequest r) {
-        Bill bill = null;
-        OrderItem item = null;
-        Payment payment = null;
-        switch (r.getTargetType()) {
-            case "BILL" -> bill = db.get(Bill.class, r.getTargetId().toString());
-            case "ORDER_ITEM" -> {
-                item = db.get(OrderItem.class, r.getTargetId().toString());
-                bill = ctx.bill(item.getOrder().getSession());
-            }
-            case "PAYMENT" -> {
-                payment = db.get(Payment.class, r.getTargetId().toString());
-                bill = payment.getBill();
-            }
-            default -> {}
-        }
-        return approvals.toMap(r, bill, item, payment);
-    }
-
     private List<Map<String, Object>> notificationList(SnapshotContext ctx) {
         return ctx.all(Notification.class).stream()
                 .filter(
@@ -370,8 +327,6 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
                 ctx.all(Bill.class).size(),
                 "payment",
                 ctx.all(Payment.class).size(),
-                "request",
-                ctx.all(ApprovalRequest.class).size(),
                 "shift",
                 ctx.all(CashierShift.class).size(),
                 "order",

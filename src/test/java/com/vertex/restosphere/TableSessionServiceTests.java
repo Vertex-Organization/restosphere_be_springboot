@@ -108,7 +108,7 @@ class TableSessionServiceTests {
 
     @Test
     void mergeSharesOneBillAndVoidsTheOldOne() {
-        var staff = user(Role.RECEPTIONIST);
+        var staff = user(Role.MANAGER);
         var a = session(table(TableStatus.AVAILABLE));
         var b = session(table(TableStatus.AVAILABLE));
         dish(a, "100000", 1);
@@ -124,9 +124,71 @@ class TableSessionServiceTests {
         assertEquals(2, a.getBill().getSessions().size());
     }
 
+    ApprovalRequest pendingTableRequest(TableSession session) {
+        var request = new ApprovalRequest();
+        request.setType(ApprovalRequest.Type.TABLE_SPLIT);
+        request.setRequestedBy(ownWaiter());
+        request.setTargetType("TABLE_SESSION");
+        request.setTargetId(session.getId());
+        request.setReason("Tách bàn");
+        request.setPayload("{}");
+        return db.save(request);
+    }
+
+    @Test
+    void mergeWithdrawsRequestsForAllSessionsOnBothBills() {
+        var staff = user(Role.MANAGER);
+        var a = session(table(TableStatus.AVAILABLE));
+        var b = session(table(TableStatus.AVAILABLE));
+        var c = session(table(TableStatus.AVAILABLE));
+        var d = session(table(TableStatus.AVAILABLE));
+        service.merge(staff.getId(), a.getId(), b.getId());
+        service.merge(staff.getId(), c.getId(), d.getId());
+        var requests =
+                List.of(
+                        pendingTableRequest(a), pendingTableRequest(b),
+                        pendingTableRequest(c), pendingTableRequest(d));
+        var unrelated = pendingTableRequest(session(table(TableStatus.AVAILABLE)));
+        var approved = pendingTableRequest(a);
+        approved.setStatus(ApprovalRequest.Status.APPROVED);
+
+        service.merge(staff.getId(), a.getId(), c.getId());
+
+        requests.forEach(
+                request -> assertEquals(ApprovalRequest.Status.WITHDRAWN, request.getStatus()));
+        assertEquals(ApprovalRequest.Status.PENDING, unrelated.getStatus());
+        assertEquals(ApprovalRequest.Status.APPROVED, approved.getStatus());
+    }
+
+    @Test
+    void splitWithdrawsRequestsForAllOriginalBillSessionsOnlyAfterValidation() {
+        var staff = user(Role.CASHIER);
+        var a = session(table(TableStatus.AVAILABLE));
+        var b = session(table(TableStatus.AVAILABLE));
+        var item = dish(a, "40000", 1);
+        service.merge(staff.getId(), a.getId(), b.getId());
+        var first = pendingTableRequest(a);
+        var second = pendingTableRequest(b);
+        var free = table(TableStatus.AVAILABLE);
+
+        assertThrows(
+                ApiException.class,
+                () -> service.split(staff.getId(), a.getId(), free.getId(), List.of(), 1));
+        assertEquals(ApprovalRequest.Status.PENDING, first.getStatus());
+        assertEquals(ApprovalRequest.Status.PENDING, second.getStatus());
+        service.validateSplit(waiter.getId(), a.getId(), free.getId(), whole(item), 1);
+        assertEquals(ApprovalRequest.Status.PENDING, first.getStatus());
+        assertEquals(ApprovalRequest.Status.PENDING, second.getStatus());
+
+        service.split(staff.getId(), a.getId(), free.getId(), whole(item), 1);
+
+        assertEquals(ApprovalRequest.Status.WITHDRAWN, first.getStatus());
+        assertEquals(ApprovalRequest.Status.WITHDRAWN, second.getStatus());
+    }
+
     @Test
     void splitMovesChosenItemsToANewBillAtAnotherFreeTable() {
-        var staff = ownWaiter();
+        var staff = user(Role.CASHIER);
         var a = session(table(TableStatus.AVAILABLE));
         var keep = dish(a, "100000", 1);
         var move = dish(a, "40000", 2);
@@ -169,7 +231,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitMovesPartOfAQuantityIntoANewLine() {
-        var staff = ownWaiter();
+        var staff = user(Role.CASHIER);
         var a = session(table(TableStatus.AVAILABLE));
         var line = bulkDish(a, "100000", 4, 1);
         var free = table(TableStatus.AVAILABLE);
@@ -194,7 +256,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitWithItemsMovesAWholeLineWhenQuantityMatches() {
-        var staff = ownWaiter();
+        var staff = user(Role.CASHIER);
         var a = session(table(TableStatus.AVAILABLE));
         dish(a, "100000", 1);
         var line = bulkDish(a, "40000", 3, 2);
@@ -213,7 +275,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitWithoutQuantityMovesTheWholeLine() {
-        var staff = ownWaiter();
+        var staff = user(Role.CASHIER);
         var a = session(table(TableStatus.AVAILABLE));
         var line = bulkDish(a, "40000", 3, 2);
         var free = table(TableStatus.AVAILABLE);
@@ -227,7 +289,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitRejectsAnInvalidQuantityWith400() {
-        var staff = ownWaiter();
+        var staff = user(Role.CASHIER);
         var a = session(table(TableStatus.AVAILABLE));
         var line = bulkDish(a, "100000", 4, 1);
         var free = table(TableStatus.AVAILABLE);
@@ -251,7 +313,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitCanOnlyMoveAWholeLineOfAWeighedDish() {
-        var staff = ownWaiter();
+        var staff = user(Role.CASHIER);
         var a = session(table(TableStatus.AVAILABLE));
         var line = dish(a, "100000", 1);
         line.getMenuItem().setPriceUnit(PriceUnit.KG);
@@ -298,13 +360,13 @@ class TableSessionServiceTests {
         var merge =
                 assertThrows(
                         ApiException.class,
-                        () -> service.merge(waiter.getId(), mine.getId(), foreign.getId()));
+                        () -> service.validateMerge(waiter.getId(), mine.getId(), foreign.getId()));
         assertEquals(HttpStatus.FORBIDDEN, merge.getStatus());
         var split =
                 assertThrows(
                         ApiException.class,
                         () ->
-                                service.split(
+                                service.validateSplit(
                                         otherWaiter.getId(),
                                         mine.getId(),
                                         free.getId(),
@@ -327,14 +389,16 @@ class TableSessionServiceTests {
         var error =
                 assertThrows(
                         ApiException.class,
-                        () -> service.merge(waiter.getId(), target.getId(), source.getId()));
+                        () ->
+                                service.validateMerge(
+                                        waiter.getId(), target.getId(), source.getId()));
         assertEquals(HttpStatus.FORBIDDEN, error.getStatus());
         assertNotEquals(target.getBill().getId(), source.getBill().getId());
     }
 
     @Test
     void otherRolesAreNotLimitedToTheirOwnSessions() {
-        for (var role : List.of(Role.RECEPTIONIST, Role.CASHIER, Role.MANAGER, Role.ADMIN)) {
+        for (var role : List.of(Role.CASHIER, Role.MANAGER)) {
             var a = session(table(TableStatus.AVAILABLE));
             var b = session(table(TableStatus.AVAILABLE));
             b.setWaiter(user(Role.WAITER));
@@ -345,8 +409,74 @@ class TableSessionServiceTests {
     }
 
     @Test
+    void directMergeAndSplitRejectUnauthorizedRoles() {
+        var a = session(table(TableStatus.AVAILABLE));
+        var b = session(table(TableStatus.AVAILABLE));
+        var item = dish(a, "40000", 1);
+        var free = table(TableStatus.AVAILABLE);
+        for (var role : List.of(Role.ADMIN, Role.RECEPTIONIST, Role.WAITER, Role.KITCHEN)) {
+            var staff = role == Role.WAITER ? ownWaiter() : user(role);
+            var merge =
+                    assertThrows(
+                            ApiException.class,
+                            () -> service.merge(staff.getId(), a.getId(), b.getId()),
+                            role.name());
+            assertEquals(HttpStatus.FORBIDDEN, merge.getStatus(), role.name());
+            var split =
+                    assertThrows(
+                            ApiException.class,
+                            () ->
+                                    service.split(
+                                            staff.getId(), a.getId(), free.getId(), whole(item), 1),
+                            role.name());
+            assertEquals(HttpStatus.FORBIDDEN, split.getStatus(), role.name());
+        }
+        assertNotEquals(a.getBill().getId(), b.getBill().getId());
+        assertEquals(TableStatus.AVAILABLE, free.getStatus());
+    }
+
+    @Test
+    void validationAllowsWaitersWithoutChangingSessions() {
+        var a = session(table(TableStatus.AVAILABLE));
+        var b = session(table(TableStatus.AVAILABLE));
+        var item = dish(a, "40000", 1);
+        var free = table(TableStatus.AVAILABLE);
+        for (var staff : List.of(ownWaiter(), user(Role.MANAGER), user(Role.CASHIER))) {
+            assertDoesNotThrow(() -> service.validateMerge(staff.getId(), a.getId(), b.getId()));
+            assertDoesNotThrow(
+                    () ->
+                            service.validateSplit(
+                                    staff.getId(), a.getId(), free.getId(), whole(item), 1));
+        }
+        assertNotEquals(a.getBill().getId(), b.getBill().getId());
+        assertEquals(a.getId(), item.getOrder().getSession().getId());
+        assertEquals(2, a.getGuestCount());
+        assertEquals(TableStatus.AVAILABLE, free.getStatus());
+    }
+
+    @Test
+    void splitValidationAndExecutionRejectEmptyItems() {
+        var staff = user(Role.MANAGER);
+        var a = session(table(TableStatus.AVAILABLE));
+        var free = table(TableStatus.AVAILABLE);
+        var validation =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                service.validateSplit(
+                                        waiter.getId(), a.getId(), free.getId(), List.of(), 1));
+        assertEquals(HttpStatus.BAD_REQUEST, validation.getStatus());
+        var execution =
+                assertThrows(
+                        ApiException.class,
+                        () -> service.split(staff.getId(), a.getId(), free.getId(), List.of(), 1));
+        assertEquals(HttpStatus.BAD_REQUEST, execution.getStatus());
+        assertEquals(TableStatus.AVAILABLE, free.getStatus());
+    }
+
+    @Test
     void splitNeedsAGuestCountThatLeavesAtLeastOneGuestAtEachTable() {
-        var staff = ownWaiter();
+        var staff = user(Role.CASHIER);
         var a = session(table(TableStatus.AVAILABLE));
         var move = dish(a, "40000", 1);
         var free = table(TableStatus.AVAILABLE);
@@ -363,7 +493,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitRejectsBusyTableAndForeignOrCancelledItems() {
-        var staff = ownWaiter();
+        var staff = user(Role.CASHIER);
         var a = session(table(TableStatus.AVAILABLE));
         var other = session(table(TableStatus.AVAILABLE));
         var mine = dish(a, "100000", 1);
@@ -423,7 +553,7 @@ class TableSessionServiceTests {
 
     @Test
     void tablesWithAPaidDepositCannotBeMergedOrSplit() {
-        var staff = user(Role.RECEPTIONIST);
+        var staff = user(Role.MANAGER);
         var a = session(table(TableStatus.AVAILABLE));
         var b = session(table(TableStatus.AVAILABLE));
         var item = dish(a, "100000", 1);

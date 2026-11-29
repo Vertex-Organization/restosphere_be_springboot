@@ -1,15 +1,11 @@
 package com.vertex.restosphere.service;
 
-import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
-import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.TableSession;
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.UUID;
 
-/** Hóa đơn, tính tiền và yêu cầu phê duyệt dùng chung giữa các luồng nghiệp vụ. */
 public interface BillingWorkflow {
 
     /** Tạo hóa đơn rỗng, có mã riêng; luôn tạo trước phiên trỏ tới nó. */
@@ -39,15 +35,4 @@ public interface BillingWorkflow {
 
     /** Báo phục vụ khi hóa đơn vừa được thanh toán đủ (không làm gì nếu chưa PAID). */
     void notifyPaid(Bill b);
-
-    ApprovalRequest request(
-            ApprovalRequest.Type type,
-            String target,
-            UUID targetId,
-            BigDecimal amount,
-            String reason,
-            Employee user);
-
-    /** Duyệt hoặc từ chối yêu cầu và áp dụng hệ quả lên hóa đơn, món, thanh toán, thực đơn. */
-    void decide(UUID requestId, boolean approve, String reason, Employee user);
 }

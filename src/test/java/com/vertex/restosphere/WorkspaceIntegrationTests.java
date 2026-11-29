@@ -215,10 +215,13 @@ class WorkspaceIntegrationTests {
     }
 
     @Test
-    void snapshotsKeepRoleSpecificRequestsAndNotificationTargets() {
+    void snapshotsOmitObsoleteRequestsAndKeepNotificationTargets() {
         var cook = user(Role.KITCHEN);
         var cashier = user(Role.CASHIER);
-        assertTrue(list(workspace.load("cashier", id(cashier)), "requests").isEmpty());
+        var cashierSnapshot = workspace.load("cashier", id(cashier));
+        assertFalse(cashierSnapshot.containsKey("requests"));
+        assertFalse(((Map<?, ?>) cashierSnapshot.get("counters")).containsKey("request"));
+        assertFalse(workspace.load("staff", id(user(Role.WAITER))).containsKey("requests"));
         String requestId = UUID.randomUUID().toString(), approvalId = UUID.randomUUID().toString();
         service.notify(Role.CASHIER, "REQUEST_DECIDED", "Decision", "Approved", requestId);
         service.notify(Role.MANAGER, "APPROVAL", "Approval", "Pending", approvalId);

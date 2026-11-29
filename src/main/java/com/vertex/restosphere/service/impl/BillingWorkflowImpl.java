@@ -22,6 +22,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     private final WorkspaceStore db;
     private final PayosLinks links;
     private final ServiceWorkflow events;
+    private final TableChangeRequestState requestState;
 
     @Override
     public Bill open() {
@@ -147,6 +148,10 @@ public class BillingWorkflowImpl implements BillingWorkflow {
 
     // Payment closes every session of the bill at once; each table then waits to be cleaned.
     private void closeSessions(Bill b) {
+        if (!b.getSessions().isEmpty()) {
+            requestState.withdrawRelated(
+                    b.getSessions().stream().map(TableSession::getId).toList());
+        }
         var now = Instant.now();
         for (var s : b.getSessions()) {
             if (s.getStatus() == TableSession.Status.CLOSED) continue;
@@ -168,70 +173,5 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                 TableSession.Status.CLOSED)
                         .isEmpty();
         if (!stillOpen) r.setStatus(Reservation.Status.COMPLETED);
-    }
-
-    @Override
-    public ApprovalRequest request(
-            ApprovalRequest.Type type,
-            String target,
-            UUID targetId,
-            BigDecimal amount,
-            String reason,
-            Employee user) {
-        if (!db.query(
-                        ApprovalRequest.class,
-                        "from ApprovalRequest r where r.type=?1 and r.targetId=?2 and r.status=?3",
-                        type,
-                        targetId,
-                        ApprovalRequest.Status.PENDING)
-                .isEmpty()) throw ApiException.conflict("A request is already pending");
-        var r = new ApprovalRequest();
-        r.setType(type);
-        r.setTargetType(target);
-        r.setTargetId(targetId);
-        r.setAmount(amount);
-        r.setReason(reason);
-        r.setRequestedBy(user);
-        db.save(r);
-        var n = new Notification();
-        n.setAudienceRole(Role.MANAGER);
-        n.setKind("APPROVAL");
-        n.setTitle("Có yêu cầu phê duyệt mới");
-        n.setBody(reason.length() > 1900 ? reason.substring(0, 1900) : reason);
-        n.setPath(r.getId().toString());
-        db.save(n);
-        return r;
-    }
-
-    @Override
-    public void decide(UUID requestId, boolean approve, String reason, Employee user) {
-        var r = db.get(ApprovalRequest.class, requestId.toString());
-        if (r.getStatus() != ApprovalRequest.Status.PENDING)
-            throw ApiException.conflict("Request already decided");
-        if (r.getRequestedBy().equals(user))
-            throw ApiException.conflict("Cannot approve your own request");
-        if (approve)
-            switch (r.getType()) {
-                case DISCOUNT, PAYMENT_VOID, MENU_STATUS, CANCEL_ITEM, RESERVATION ->
-                        throw ApiException.conflict("Tính năng đã gỡ.");
-                case BILL_ADJUSTMENT -> {
-                    var item = db.get(OrderItem.class, r.getTargetId().toString());
-                    var b = bill(item.getOrder().getSession());
-                    editable(b);
-                    if (Set.of(
-                                    OrderItem.Status.CANCELLED,
-                                    OrderItem.Status.REJECTED,
-                                    OrderItem.Status.VOIDED)
-                            .contains(item.getStatus()))
-                        throw ApiException.conflict("Line already removed");
-                    item.setStatus(OrderItem.Status.VOIDED);
-                    item.setRejectionReason(r.getReason());
-                    recalculate(b);
-                }
-            }
-        r.setStatus(approve ? ApprovalRequest.Status.APPROVED : ApprovalRequest.Status.REJECTED);
-        r.setDecidedBy(user);
-        r.setDecidedAt(Instant.now());
-        r.setDecisionNote(reason);
     }
 }

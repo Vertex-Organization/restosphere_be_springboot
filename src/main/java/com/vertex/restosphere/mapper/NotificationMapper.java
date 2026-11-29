@@ -21,7 +21,9 @@ public class NotificationMapper {
     public Map<String, Object> toMap(Notification n, List<NotificationRead> reads) {
         String target = n.getPath();
         Role audience = n.getAudienceRole();
-        boolean decision = "REQUEST_DECIDED".equals(n.getKind());
+        boolean decision =
+                "REQUEST_DECIDED".equals(n.getKind())
+                        || "TABLE_CHANGE_REQUESTED".equals(n.getKind());
         return map(
                 "id",
                 id(n),
@@ -56,7 +58,7 @@ public class NotificationMapper {
     }
 
     private static String path(Notification n, String target) {
-        if (n.getAudienceRole() != Role.MANAGER) {
+        if ("TABLE_CHANGE_REQUESTED".equals(n.getKind()) || n.getAudienceRole() != Role.MANAGER) {
             return str(target);
         }
         return "/staff/manager/approvals?id=" + str(target);

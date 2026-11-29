@@ -35,7 +35,6 @@ public class StaffMapper {
                     "employees.assign",
                     "shifts.manage",
                     "menu.manage",
-                    "approvals.decide",
                     "reports.export");
 
     public Map<String, Object> toMap(

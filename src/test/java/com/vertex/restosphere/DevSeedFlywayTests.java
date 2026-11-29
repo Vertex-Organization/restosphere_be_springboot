@@ -1,6 +1,7 @@
 package com.vertex.restosphere;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,7 @@ class DevSeedFlywayTests {
     void seedRunsAfterTheSchemaAndOnlyOnce() {
         var jdbc = new JdbcTemplate(dataSource);
         assertEquals(
-                "1,1.1",
+                "1,1.1,2",
                 String.join(
                         ",",
                         jdbc.queryForList(
@@ -41,5 +42,17 @@ class DevSeedFlywayTests {
                         "select count(*) from employees where email like '%@restosphere.test'",
                         Integer.class));
         assertEquals(26, jdbc.queryForObject("select count(*) from bills", Integer.class));
+        assertEquals(
+                0,
+                jdbc.queryForObject(
+                        "select count(*) from approval_requests where status = 'PENDING'",
+                        Integer.class));
+        assertTrue(
+                jdbc.queryForObject(
+                                "select count(*) from approval_requests where status = 'REJECTED'"
+                                        + " and decision_note = 'Tính năng đã gỡ'"
+                                        + " and decided_at is not null",
+                                Integer.class)
+                        > 0);
     }
 }

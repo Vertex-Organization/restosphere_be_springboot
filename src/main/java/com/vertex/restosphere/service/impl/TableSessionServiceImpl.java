@@ -10,6 +10,7 @@ import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Order;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.Payment;
+import com.vertex.restosphere.entity.RestaurantTable;
 import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.OrderItemRepository;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -38,9 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class TableSessionServiceImpl implements TableSessionService {
 
-    private static final Role[] ALLOWED = {
-        Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST, Role.WAITER, Role.CASHIER
-    };
+    private static final Role[] ALLOWED = {Role.MANAGER, Role.CASHIER};
+    private static final Role[] VALIDATION_ALLOWED = {Role.WAITER, Role.MANAGER, Role.CASHIER};
 
     private final CurrentUserService currentUser;
     private final RestaurantLock restaurantLock;
@@ -51,11 +52,16 @@ public class TableSessionServiceImpl implements TableSessionService {
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final PaymentRepository payments;
+    private final TableChangeRequestState requestState;
 
     @Override
-    public SessionChangeResponse merge(UUID actorId, UUID targetSessionId, UUID sourceSessionId) {
-        Employee user = currentUser.require(actorId, ALLOWED);
+    public void validateMerge(UUID actorId, UUID targetSessionId, UUID sourceSessionId) {
+        Employee user = currentUser.require(actorId, VALIDATION_ALLOWED);
         restaurantLock.acquire();
+        validateMerge(user, targetSessionId, sourceSessionId);
+    }
+
+    private void validateMerge(Employee user, UUID targetSessionId, UUID sourceSessionId) {
         if (targetSessionId.equals(sourceSessionId)) {
             throw ApiException.badRequest("Hãy chọn một bàn khác để ghép.");
         }
@@ -70,10 +76,23 @@ public class TableSessionServiceImpl implements TableSessionService {
         }
         requireMergeable(keep);
         requireMergeable(voided);
-
-        List<TableSession> moving = List.copyOf(voided.getSessions());
-        moving.forEach(s -> requireOwnSession(user, s));
+        voided.getSessions().forEach(s -> requireOwnSession(user, s));
         keep.getSessions().forEach(s -> requireOwnSession(user, s));
+    }
+
+    @Override
+    public SessionChangeResponse merge(UUID actorId, UUID targetSessionId, UUID sourceSessionId) {
+        Employee user = currentUser.require(actorId, ALLOWED);
+        restaurantLock.acquire();
+        validateMerge(user, targetSessionId, sourceSessionId);
+        TableSession target = find(targetSessionId);
+        Bill keep = target.getBill();
+        Bill voided = find(sourceSessionId).getBill();
+        requestState.withdrawRelated(
+                Stream.concat(keep.getSessions().stream(), voided.getSessions().stream())
+                        .map(TableSession::getId)
+                        .toList());
+        List<TableSession> moving = List.copyOf(voided.getSessions());
         moving.forEach(s -> s.setBill(keep));
         keep.getSessions().addAll(moving);
         voided.getSessions().clear();
@@ -84,14 +103,23 @@ public class TableSessionServiceImpl implements TableSessionService {
     }
 
     @Override
-    public SessionChangeResponse split(
+    public void validateSplit(
             UUID actorId,
             UUID sessionId,
             UUID targetTableId,
             List<SplitItemRequest> items,
             int guestCount) {
-        Employee user = currentUser.require(actorId, ALLOWED);
+        Employee user = currentUser.require(actorId, VALIDATION_ALLOWED);
         restaurantLock.acquire();
+        validateSplit(user, sessionId, targetTableId, items, guestCount);
+    }
+
+    private SplitPlan validateSplit(
+            Employee user,
+            UUID sessionId,
+            UUID targetTableId,
+            List<SplitItemRequest> items,
+            int guestCount) {
         TableSession from = find(sessionId);
         requireOwnSession(user, from);
         Bill old = from.getBill();
@@ -115,6 +143,25 @@ public class TableSessionServiceImpl implements TableSessionService {
                             + ").");
         }
 
+        return new SplitPlan(from, table, lines);
+    }
+
+    private record SplitPlan(TableSession from, RestaurantTable table, List<SplitLine> lines) {}
+
+    @Override
+    public SessionChangeResponse split(
+            UUID actorId,
+            UUID sessionId,
+            UUID targetTableId,
+            List<SplitItemRequest> items,
+            int guestCount) {
+        Employee user = currentUser.require(actorId, ALLOWED);
+        restaurantLock.acquire();
+        SplitPlan plan = validateSplit(user, sessionId, targetTableId, items, guestCount);
+        TableSession from = plan.from();
+        RestaurantTable table = plan.table();
+        Bill old = from.getBill();
+        requestState.withdrawRelated(old.getSessions().stream().map(TableSession::getId).toList());
         Bill bill = billing.open();
         TableSession session = new TableSession();
         session.setBill(bill);
@@ -134,7 +181,7 @@ public class TableSessionServiceImpl implements TableSessionService {
         order.setRoundNumber(1);
         order.setSubmittedAt(Instant.now());
         orders.save(order);
-        lines.forEach(line -> moveLine(line, order));
+        plan.lines().forEach(line -> moveLine(line, order));
 
         table.setStatus(TableStatus.OCCUPIED);
         billing.recalculate(old);
@@ -165,6 +212,9 @@ public class TableSessionServiceImpl implements TableSessionService {
     private record SplitLine(OrderItem item, BigDecimal quantity) {}
 
     private List<SplitLine> movableItems(TableSession from, List<SplitItemRequest> items) {
+        if (items == null || items.isEmpty()) {
+            throw ApiException.badRequest("items", "Hãy chọn ít nhất một món để tách.");
+        }
         var ids = items.stream().map(SplitItemRequest::itemId).collect(Collectors.toSet());
         if (ids.size() != items.size()) {
             throw ApiException.badRequest("items", "Mỗi món chỉ được chọn một lần.");
