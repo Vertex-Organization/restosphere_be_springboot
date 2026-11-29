@@ -6,6 +6,7 @@ import com.vertex.restosphere.dto.request.KitchenItemRef;
 import com.vertex.restosphere.dto.response.KitchenOrderItemResponse;
 import com.vertex.restosphere.dto.response.KitchenOrderResponse;
 import com.vertex.restosphere.entity.AuditLog;
+import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Order;
 import com.vertex.restosphere.entity.OrderItem;
@@ -39,6 +40,10 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class KitchenServiceImpl implements KitchenService {
     private static final List<String> HISTORY_ACTIONS = List.of("start", "complete", "reject");
+    private static final Set<OrderItem.Status> REJECTABLE =
+            Set.of(OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING);
+    private static final int MIN_REASON_LENGTH = 5;
+    private static final int MAX_REASON_LENGTH = 200;
 
     private final CurrentUserService currentUser;
     private final RestaurantLock restaurantLock;
@@ -93,11 +98,32 @@ public class KitchenServiceImpl implements KitchenService {
     @Override
     public List<KitchenOrderItemResponse> reject(
             UUID actorId, UUID itemId, long version, String reason) {
+        String trimmed = reason == null ? "" : reason.trim();
+        if (trimmed.length() < MIN_REASON_LENGTH || trimmed.length() > MAX_REASON_LENGTH) {
+            throw Values.invalid("reason", "Lý do từ chối phải từ 5 đến 200 ký tự.");
+        }
         return transition(
                 actorId,
                 "reject",
                 List.of(new KitchenItemRef(itemId.toString(), version)),
-                reason.trim());
+                trimmed);
+    }
+
+    private static void requireTransition(String type, OrderItem item) {
+        boolean allowed =
+                switch (type) {
+                    case "start" -> item.getStatus() == OrderItem.Status.SUBMITTED;
+                    case "complete" -> item.getStatus() == OrderItem.Status.PREPARING;
+                    default -> REJECTABLE.contains(item.getStatus());
+                };
+        if (allowed) {
+            return;
+        }
+        if (type.equals("reject")) {
+            throw ApiException.conflict(
+                    "Không từ chối được món đã xong, đã phục vụ hoặc đã hủy.");
+        }
+        throw ApiException.conflict("Invalid item transition");
     }
 
     private List<KitchenOrderItemResponse> transition(
@@ -107,8 +133,6 @@ public class KitchenServiceImpl implements KitchenService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Select at least one item");
         }
         restaurantLock.acquire();
-        OrderItem.Status expected =
-                type.equals("complete") ? OrderItem.Status.PREPARING : OrderItem.Status.SUBMITTED;
 
         Set<UUID> seen = new HashSet<>();
         List<OrderItem> items = new ArrayList<>();
@@ -120,9 +144,7 @@ public class KitchenServiceImpl implements KitchenService {
             if (ref.version() != item.getVersion()) {
                 throw ApiException.conflict("Item changed; refresh");
             }
-            if (item.getStatus() != expected) {
-                throw ApiException.conflict("Invalid item transition");
-            }
+            requireTransition(type, item);
             items.add(item);
         }
         for (OrderItem item : items) {
@@ -142,8 +164,12 @@ public class KitchenServiceImpl implements KitchenService {
                 default -> {
                     item.setStatus(OrderItem.Status.REJECTED);
                     item.setRejectionReason(reason);
-                    billing.recalculate(billing.bill(item.getOrder().getSession()));
+                    Bill bill = billing.bill(item.getOrder().getSession());
+                    billing.cancelPayosLinks(bill, "Món bị bếp từ chối");
+                    billing.recalculate(bill);
                     workflow.notify(Role.WAITER, "ITEM_REJECTED", "Dish rejected", reason, session);
+                    workflow.notify(
+                            Role.MANAGER, "ITEM_REJECTED", "Dish rejected", reason, session);
                 }
             }
             workflow.audit(user, type, item.getId(), "ORDER_ITEM", type);

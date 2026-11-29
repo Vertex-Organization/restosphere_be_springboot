@@ -40,9 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class TableSessionServiceImpl implements TableSessionService {
 
-    private static final Role[] ALLOWED = {
-        Role.ADMIN, Role.MANAGER, Role.RECEPTIONIST, Role.WAITER, Role.CASHIER
-    };
+    private static final Role[] ALLOWED = {Role.ADMIN, Role.WAITER};
 
     private final CurrentUserService currentUser;
     private final RestaurantLock restaurantLock;

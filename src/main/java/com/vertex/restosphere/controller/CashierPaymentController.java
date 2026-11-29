@@ -6,6 +6,7 @@ import com.vertex.restosphere.dto.request.CashierDepositTransferRequest;
 import com.vertex.restosphere.dto.request.CashierManualTransferRequest;
 import com.vertex.restosphere.dto.request.CashierPayCashRequest;
 import com.vertex.restosphere.dto.request.CashierPayosLinkRequest;
+import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierPaymentResponse;
 import com.vertex.restosphere.dto.response.CashierPendingDepositResponse;
 import com.vertex.restosphere.entity.Payment;
@@ -81,6 +82,11 @@ public class CashierPaymentController {
     public ResponseEntity<CashierPaymentResponse> cancelPayosLink(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return respond(service.cancelPayosLink(CurrentUserService.idOf(jwt), id));
+    }
+
+    @PostMapping("/bills/{id}/close-zero")
+    public CashierBillResponse closeZero(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return service.closeZero(CurrentUserService.idOf(jwt), id);
     }
 
     @GetMapping("/deposits/pending")

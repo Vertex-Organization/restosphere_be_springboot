@@ -16,6 +16,7 @@ import com.vertex.restosphere.entity.MenuCategory;
 import com.vertex.restosphere.entity.MenuItem;
 import com.vertex.restosphere.entity.Order;
 import com.vertex.restosphere.entity.OrderItem;
+import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.RestaurantSettings;
 import com.vertex.restosphere.entity.RestaurantTable;
 import com.vertex.restosphere.entity.TableSession;
@@ -264,11 +265,110 @@ class KitchenApiIntegrationTests {
                 .andExpect(status().isConflict());
         kitchenPost(kitchenToken, "/items/start", items(preparing))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void rejectOfAFinishedItemIs409() throws Exception {
+        Fixture f = fixture();
+        Order o = persist(order(f.session, 1));
+        for (OrderItem.Status finished :
+                List.of(
+                        OrderItem.Status.READY,
+                        OrderItem.Status.SERVED,
+                        OrderItem.Status.CANCELLED,
+                        OrderItem.Status.REJECTED)) {
+            OrderItem item = persist(item(o, f.menu, finished));
+            String res =
+                    kitchenPost(
+                                    kitchenToken,
+                                    "/items/" + item.getId() + "/reject",
+                                    rejectJson(item.getVersion(), "Het hang"))
+                            .andExpect(status().isConflict())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(res)
+                    .contains("Không từ chối được món đã xong, đã phục vụ hoặc đã hủy.");
+            assertThat(reload(item).getStatus()).isEqualTo(finished);
+        }
+    }
+
+    @Test
+    void rejectWorksOnAPreparingItem() throws Exception {
+        Fixture f = fixture();
+        Order o = persist(order(f.session, 1));
+        OrderItem item = persist(item(o, f.menu, OrderItem.Status.PREPARING));
         kitchenPost(
                         kitchenToken,
-                        "/items/" + preparing.getId() + "/reject",
-                        rejectJson(preparing.getVersion(), "x"))
-                .andExpect(status().isConflict());
+                        "/items/" + item.getId() + "/reject",
+                        rejectJson(item.getVersion(), "Het hang"))
+                .andExpect(status().isOk());
+        assertThat(reload(item).getStatus()).isEqualTo(OrderItem.Status.REJECTED);
+    }
+
+    @Test
+    void rejectReasonMustBeFiveToTwoHundredCharactersAfterTrim() throws Exception {
+        Fixture f = fixture();
+        Order o = persist(order(f.session, 1));
+        OrderItem item = persist(item(o, f.menu, OrderItem.Status.SUBMITTED));
+        String path = "/items/" + item.getId() + "/reject";
+        for (String reason : List.of("", "   ", "abcd", "  abcd  ", "x".repeat(201))) {
+            String res =
+                    kitchenPost(kitchenToken, path, rejectJson(item.getVersion(), reason))
+                            .andExpect(status().isBadRequest())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(res).contains("Lý do từ chối phải từ 5 đến 200 ký tự.");
+        }
+        kitchenPost(kitchenToken, path, "{\"version\":" + item.getVersion() + "}")
+                .andExpect(status().isBadRequest());
+        assertThat(reload(item).getStatus()).isEqualTo(OrderItem.Status.SUBMITTED);
+        kitchenPost(kitchenToken, path, rejectJson(item.getVersion(), "x".repeat(200)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void rejectNotifiesWaiterAndManager() throws Exception {
+        Fixture f = fixture();
+        Order o = persist(order(f.session, 1));
+        OrderItem item = persist(item(o, f.menu, OrderItem.Status.SUBMITTED));
+        kitchenPost(
+                        kitchenToken,
+                        "/items/" + item.getId() + "/reject",
+                        rejectJson(item.getVersion(), "Het hang"))
+                .andExpect(status().isOk());
+        for (Role role : List.of(Role.WAITER, Role.MANAGER)) {
+            assertThat(
+                            count(
+                                    "select count(n) from Notification n where n.kind ="
+                                            + " 'ITEM_REJECTED' and n.audienceRole = :p",
+                                    role))
+                    .isEqualTo(1);
+        }
+    }
+
+    @Test
+    void rejectCancelsThePendingPayosQrOfTheBill() throws Exception {
+        Fixture f = fixture();
+        Order o = persist(order(f.session, 1));
+        OrderItem item = persist(item(o, f.menu, OrderItem.Status.SUBMITTED));
+        Payment qr = new Payment();
+        qr.setBill(f.session.getBill());
+        qr.setAmount(new BigDecimal("100000"));
+        qr.setMethod(Payment.Method.PAYOS);
+        qr.setStatus(Payment.Status.PENDING);
+        qr = persist(qr);
+        UUID qrId = qr.getId();
+
+        kitchenPost(
+                        kitchenToken,
+                        "/items/" + item.getId() + "/reject",
+                        rejectJson(item.getVersion(), "Het hang"))
+                .andExpect(status().isOk());
+
+        Payment.Status after = tx.execute(s -> em.find(Payment.class, qrId).getStatus());
+        assertThat(after).isEqualTo(Payment.Status.CANCELLED);
     }
 
     @Test
@@ -291,7 +391,7 @@ class KitchenApiIntegrationTests {
         assertThat((String) JsonPath.read(res, "$[0].rejectedBy"))
                 .isEqualTo(kitchen.getId().toString());
         assertThat(count("select count(n) from Notification n where n.kind = 'ITEM_REJECTED'"))
-                .isEqualTo(1);
+                .isEqualTo(2);
         kitchenPost(kitchenToken, "/items/" + item.getId() + "/reject", rejectJson(0, " "))
                 .andExpect(status().isBadRequest());
     }

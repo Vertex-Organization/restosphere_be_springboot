@@ -96,6 +96,13 @@ class KitchenMenuApiIntegrationTests extends KitchenApiTestBase {
                                 m.getId().toString()))
                 .isEqualTo(1);
         assertThat(auditCount("set-menu-status")).isEqualTo(1);
+        assertThat(
+                        count(
+                                "select count(a) from AuditLog a where a.targetType = 'MENU_ITEM'"
+                                        + " and a.action = 'set-menu-status' and a.targetId = :p0"
+                                        + " and a.description = 'AVAILABLE -> SOLD_OUT'",
+                                m.getId()))
+                .isEqualTo(1);
 
         ok(
                 call(

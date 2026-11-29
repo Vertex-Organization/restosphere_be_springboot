@@ -108,7 +108,7 @@ class TableSessionServiceTests {
 
     @Test
     void mergeSharesOneBillAndVoidsTheOldOne() {
-        var staff = user(Role.RECEPTIONIST);
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var b = session(table(TableStatus.AVAILABLE));
         dish(a, "100000", 1);
@@ -336,15 +336,43 @@ class TableSessionServiceTests {
     }
 
     @Test
-    void otherRolesAreNotLimitedToTheirOwnSessions() {
-        for (var role : List.of(Role.RECEPTIONIST, Role.CASHIER, Role.MANAGER, Role.ADMIN)) {
-            var a = session(table(TableStatus.AVAILABLE));
-            var b = session(table(TableStatus.AVAILABLE));
-            b.setWaiter(user(Role.WAITER));
+    void adminIsNotLimitedToTheirOwnSessions() {
+        var a = session(table(TableStatus.AVAILABLE));
+        var b = session(table(TableStatus.AVAILABLE));
+        b.setWaiter(user(Role.WAITER));
+        var staff = user(Role.ADMIN);
+        assertDoesNotThrow(() -> service.merge(staff.getId(), a.getId(), b.getId()));
+    }
+
+    @Test
+    void receptionistCashierAndManagerCannotMergeOrSplit() {
+        var item = dish(session(table(TableStatus.AVAILABLE)), "100000", 1);
+        var a = item.getOrder().getSession();
+        var b = session(table(TableStatus.AVAILABLE));
+        var free = table(TableStatus.AVAILABLE);
+        for (var role : List.of(Role.RECEPTIONIST, Role.CASHIER, Role.MANAGER)) {
             var staff = user(role);
-            assertDoesNotThrow(
-                    () -> service.merge(staff.getId(), a.getId(), b.getId()), role.name());
+            var merge =
+                    assertThrows(
+                            ApiException.class,
+                            () -> service.merge(staff.getId(), a.getId(), b.getId()),
+                            role.name());
+            assertEquals(HttpStatus.FORBIDDEN, merge.getStatus(), role.name());
+            var split =
+                    assertThrows(
+                            ApiException.class,
+                            () ->
+                                    service.split(
+                                            staff.getId(),
+                                            a.getId(),
+                                            free.getId(),
+                                            whole(item),
+                                            1),
+                            role.name());
+            assertEquals(HttpStatus.FORBIDDEN, split.getStatus(), role.name());
         }
+        assertNotEquals(a.getBill().getId(), b.getBill().getId());
+        assertEquals(TableStatus.AVAILABLE, free.getStatus());
     }
 
     @Test
@@ -402,7 +430,7 @@ class TableSessionServiceTests {
 
     @Test
     void discountedBillsCannotBeMergedOrSplit() {
-        var staff = user(Role.MANAGER);
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var b = session(table(TableStatus.AVAILABLE));
         var item = dish(a, "100000", 1);
@@ -420,7 +448,7 @@ class TableSessionServiceTests {
 
     @Test
     void billsWithCompletedOrPendingPaymentsCannotBeMergedOrSplit() {
-        var staff = user(Role.MANAGER);
+        var staff = user(Role.ADMIN);
         for (var status : List.of(Payment.Status.COMPLETED, Payment.Status.PENDING)) {
             var a = session(table(TableStatus.AVAILABLE));
             var b = session(table(TableStatus.AVAILABLE));
@@ -448,7 +476,7 @@ class TableSessionServiceTests {
 
     @Test
     void tablesWithAPaidDepositCannotBeMergedOrSplit() {
-        var staff = user(Role.RECEPTIONIST);
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var b = session(table(TableStatus.AVAILABLE));
         var item = dish(a, "100000", 1);
@@ -482,7 +510,7 @@ class TableSessionServiceTests {
 
     @Test
     void sessionsAwaitingPaymentCannotChange() {
-        var staff = user(Role.CASHIER);
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var b = session(table(TableStatus.AVAILABLE));
         a.setStatus(TableSession.Status.PAYMENT_REQUESTED);
