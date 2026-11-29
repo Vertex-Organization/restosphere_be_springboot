@@ -25,10 +25,4 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, UUID> {
                     + " i.createdAt asc")
     java.util.List<OrderItem> findSentByBillId(
             @org.springframework.data.repository.query.Param("billId") UUID billId);
-
-    @org.springframework.data.jpa.repository.Query(
-            "select i from OrderItem i join fetch i.order o join fetch o.session s join fetch s.bill"
-                    + " where i.id in :ids")
-    java.util.List<OrderItem> findWithOrderByIdIn(
-            @org.springframework.data.repository.query.Param("ids") java.util.Collection<UUID> ids);
 }

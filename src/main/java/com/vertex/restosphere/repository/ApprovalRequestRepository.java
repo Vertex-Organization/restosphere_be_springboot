@@ -12,7 +12,4 @@ public interface ApprovalRequestRepository extends JpaRepository<ApprovalRequest
     @org.springframework.data.jpa.repository.EntityGraph(
             attributePaths = {"requestedBy", "decidedBy"})
     java.util.List<ApprovalRequest> findByTypeOrderByCreatedAtAsc(ApprovalRequest.Type type);
-
-    java.util.List<ApprovalRequest> findByTypeInOrderByCreatedAtAsc(
-            java.util.Collection<ApprovalRequest.Type> types);
 }

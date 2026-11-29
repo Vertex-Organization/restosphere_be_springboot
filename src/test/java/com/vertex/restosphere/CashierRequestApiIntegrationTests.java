@@ -5,11 +5,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.entity.Bill;
-import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
+import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.TableSession;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 
@@ -19,16 +20,35 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
         return "c6";
     }
 
+    @AfterEach
+    void removeKitchenNotifications() {
+        tx.executeWithoutResult(
+                s ->
+                        em.createQuery("delete from Notification where kind = 'ITEM_CANCELLED'")
+                                .executeUpdate());
+    }
+
     private long version(Fixture f) {
         return tx.execute(s -> em.find(Bill.class, f.bill().getId()).getVersion());
     }
 
-    private String adjustment(Fixture f, String itemId, String reason) {
-        return "{\"itemId\":\"%s\",\"reason\":\"%s\"}".formatted(itemId, reason);
+    private String removePath(Fixture f, OrderItem item) {
+        return "/bills/" + f.bill().getId() + "/items/" + item.getId() + "/remove";
     }
 
-    private String adjustmentPath(Fixture f) {
-        return "/bills/" + f.bill().getId() + "/adjustment-requests";
+    private String removeBody(long billVersion, String reason) {
+        return "{\"billVersion\":%d,\"reason\":\"%s\"}".formatted(billVersion, reason);
+    }
+
+    private OrderItem.Status itemStatus(OrderItem item) {
+        return tx.execute(s -> em.find(OrderItem.class, item.getId()).getStatus());
+    }
+
+    private long kitchenCancellations() {
+        return count(
+                "select count(n) from Notification n where n.kind = 'ITEM_CANCELLED'"
+                        + " and n.audienceRole = :p0",
+                Role.KITCHEN);
     }
 
     private String pay(Fixture f, long amount, String key) throws Exception {
@@ -46,15 +66,9 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
     @Test
     void authIsEnforced() throws Exception {
         Fixture f = billFixture();
-        call(HttpMethod.GET, "/requests", null, null).andExpect(status().isUnauthorized());
-        call(HttpMethod.GET, "/requests", waiterToken, null).andExpect(status().isForbidden());
-        call(
-                        HttpMethod.POST,
-                        adjustmentPath(f),
-                        waiterToken,
-                        adjustment(f, f.item().getId().toString(), "r"))
-                .andExpect(status().isForbidden());
-        call(HttpMethod.POST, "/requests/" + UUID.randomUUID() + "/withdraw", waiterToken, null)
+        call(HttpMethod.POST, removePath(f, f.item()), null, removeBody(0, "r"))
+                .andExpect(status().isUnauthorized());
+        call(HttpMethod.POST, removePath(f, f.item()), waiterToken, removeBody(0, "r"))
                 .andExpect(status().isForbidden());
         call(
                         HttpMethod.POST,
@@ -65,76 +79,17 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void adjustmentRequestIsCreatedForABillLineAndRejectsBadLines() throws Exception {
+    void removedRequestEndpointsReturnNotFound() throws Exception {
         Fixture f = billFixture();
-        long before = revision();
-        String res =
-                created(
-                        call(
-                                HttpMethod.POST,
-                                adjustmentPath(f),
-                                cashierToken,
-                                adjustment(f, f.item().getId().toString(), "wrong dish")));
-        assertThat(this.<String>json(res, "$.type")).isEqualTo("BILL_ADJUSTMENT");
-        assertThat(this.<String>json(res, "$.status")).isEqualTo("PENDING");
-        assertThat(this.<String>json(res, "$.targetType")).isEqualTo("ORDER_ITEM");
-        assertThat(this.<String>json(res, "$.itemId")).isEqualTo(f.item().getId().toString());
-        assertThat(this.<String>json(res, "$.billId")).isEqualTo(f.bill().getId().toString());
-        assertThat(this.<Number>json(res, "$.amount").longValue()).isEqualTo(100000L);
-        assertThat(revision()).isEqualTo(before + 1);
-        assertThat(auditCount("request-adjustment")).isEqualTo(1);
-
+        call(HttpMethod.GET, "/requests", cashierToken, null).andExpect(status().isNotFound());
         call(
                         HttpMethod.POST,
-                        adjustmentPath(f),
+                        "/bills/" + f.bill().getId() + "/adjustment-requests",
                         cashierToken,
-                        adjustment(f, f.item().getId().toString(), "again"))
-                .andExpect(status().isConflict());
-        call(HttpMethod.POST, adjustmentPath(f), cashierToken, adjustment(f, " ", "r"))
-                .andExpect(status().isBadRequest());
-        call(HttpMethod.POST, adjustmentPath(f), cashierToken, adjustment(f, "not-a-uuid", "r"))
-                .andExpect(status().isBadRequest());
-        call(
-                        HttpMethod.POST,
-                        adjustmentPath(f),
-                        cashierToken,
-                        adjustment(f, UUID.randomUUID().toString(), "r"))
+                        "{\"itemId\":\"%s\",\"reason\":\"r\"}".formatted(f.item().getId()))
                 .andExpect(status().isNotFound());
-
-        Fixture other = billFixture();
-        call(
-                        HttpMethod.POST,
-                        adjustmentPath(f),
-                        cashierToken,
-                        adjustment(f, other.item().getId().toString(), "r"))
-                .andExpect(status().isBadRequest());
-        OrderItem removed = item(f.order(), f.menu(), OrderItem.Status.CANCELLED);
-        call(
-                        HttpMethod.POST,
-                        adjustmentPath(f),
-                        cashierToken,
-                        adjustment(f, removed.getId().toString(), "r"))
-                .andExpect(status().isBadRequest());
-        OrderItem fresh = item(f.order(), f.menu(), OrderItem.Status.SERVED);
-        call(
-                        HttpMethod.POST,
-                        adjustmentPath(f),
-                        cashierToken,
-                        adjustment(f, fresh.getId().toString(), " "))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void adjustmentNeedsAnEditableBill() throws Exception {
-        Fixture f = billFixture();
-        openShift(cashierToken, 0);
-        pay(f, 1000, "c6-adj");
-        call(
-                        HttpMethod.POST,
-                        adjustmentPath(f),
-                        cashierToken,
-                        adjustment(f, f.item().getId().toString(), "r"))
-                .andExpect(status().isConflict());
+        call(HttpMethod.POST, "/requests/" + UUID.randomUUID() + "/withdraw", cashierToken, null)
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -165,59 +120,111 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void withdrawOnlyOwnPendingRequests() throws Exception {
+    void removeVoidsTheLineRecalculatesAndAuditsTheReason() throws Exception {
         Fixture f = billFixture();
-        String created =
-                created(
+        OrderItem extra = item(f.order(), f.menu(), OrderItem.Status.SERVED);
+        long before = revision();
+
+        String res =
+                ok(
                         call(
                                 HttpMethod.POST,
-                                adjustmentPath(f),
+                                removePath(f, extra),
                                 cashierToken,
-                                adjustment(f, f.item().getId().toString(), "oops")));
-        String id = this.<String>json(created, "$.id");
-        Employee other = saveUser("c6-cashier2@restosphere.test", Role.CASHIER);
-        String otherToken = bearer(other.getEmail());
-        call(HttpMethod.POST, "/requests/" + id + "/withdraw", otherToken, null)
-                .andExpect(status().isConflict());
+                                removeBody(version(f), "khách đổi ý")));
 
-        long before = revision();
-        String res = ok(call(HttpMethod.POST, "/requests/" + id + "/withdraw", cashierToken, null));
-        assertThat(this.<String>json(res, "$.status")).isEqualTo("WITHDRAWN");
-        assertThat(this.<String>json(res, "$.billId")).isEqualTo(f.bill().getId().toString());
+        assertThat(itemStatus(extra)).isEqualTo(OrderItem.Status.VOIDED);
+        assertThat(itemStatus(f.item())).isEqualTo(OrderItem.Status.SERVED);
+        assertThat(this.<Number>json(res, "$.totals.total").longValue()).isEqualTo(100000L);
+        List<String> history = json(res, "$.history[*].text");
+        assertThat(history).anyMatch(d -> d.contains("khách đổi ý"));
         assertThat(revision()).isEqualTo(before + 1);
-        assertThat(auditCount("withdraw-request")).isEqualTo(1);
-        call(HttpMethod.POST, "/requests/" + id + "/withdraw", cashierToken, null)
-                .andExpect(status().isConflict());
-        call(HttpMethod.POST, "/requests/" + UUID.randomUUID() + "/withdraw", cashierToken, null)
-                .andExpect(status().isNotFound());
-
-        created(
-                call(
-                        HttpMethod.POST,
-                        adjustmentPath(f),
-                        cashierToken,
-                        adjustment(f, f.item().getId().toString(), "retry")));
+        assertThat(auditCount("remove-bill-line")).isEqualTo(1);
+        assertThat(kitchenCancellations()).isZero();
     }
 
     @Test
-    void listResolvesBillAndItemOfAdjustmentRequest() throws Exception {
+    void removingAKitchenLineNotifiesTheKitchen() throws Exception {
         Fixture f = billFixture();
+        OrderItem cooking = item(f.order(), f.menu(), OrderItem.Status.PREPARING);
+
+        ok(
+                call(
+                        HttpMethod.POST,
+                        removePath(f, cooking),
+                        cashierToken,
+                        removeBody(version(f), "hết nguyên liệu")));
+
+        assertThat(itemStatus(cooking)).isEqualTo(OrderItem.Status.VOIDED);
+        assertThat(kitchenCancellations()).isEqualTo(1);
+    }
+
+    @Test
+    void invalidLinesAndReasonsAreRejected() throws Exception {
+        Fixture f = billFixture();
+        item(f.order(), f.menu(), OrderItem.Status.SERVED);
+        Fixture other = billFixture();
+        OrderItem cancelled = item(f.order(), f.menu(), OrderItem.Status.CANCELLED);
+
+        call(
+                        HttpMethod.POST,
+                        removePath(f, other.item()),
+                        cashierToken,
+                        removeBody(version(f), "r"))
+                .andExpect(status().isBadRequest());
+        call(HttpMethod.POST, removePath(f, cancelled), cashierToken, removeBody(version(f), "r"))
+                .andExpect(status().isBadRequest());
+        call(HttpMethod.POST, removePath(f, f.item()), cashierToken, removeBody(version(f), " "))
+                .andExpect(status().isBadRequest());
+        call(
+                        HttpMethod.POST,
+                        removePath(f, f.item()),
+                        cashierToken,
+                        removeBody(version(f), "x".repeat(501)))
+                .andExpect(status().isBadRequest());
+        assertThat(itemStatus(f.item())).isEqualTo(OrderItem.Status.SERVED);
+    }
+
+    @Test
+    void staleVersionLastLineAndPaidBillAreConflicts() throws Exception {
+        Fixture f = billFixture();
+        call(HttpMethod.POST, removePath(f, f.item()), cashierToken, removeBody(version(f), "r"))
+                .andExpect(status().isConflict());
+
+        OrderItem extra = item(f.order(), f.menu(), OrderItem.Status.SERVED);
+        call(HttpMethod.POST, removePath(f, extra), cashierToken, removeBody(version(f) + 4, "r"))
+                .andExpect(status().isConflict());
+
+        openShift(cashierToken, 0);
+        pay(f, 1000, "c6-remove-paid");
+        call(HttpMethod.POST, removePath(f, extra), cashierToken, removeBody(version(f), "r"))
+                .andExpect(status().isConflict());
+        assertThat(itemStatus(extra)).isEqualTo(OrderItem.Status.SERVED);
+    }
+
+    @Test
+    void removeCancelsThePendingPayosLink() throws Exception {
+        Fixture f = billFixture();
+        OrderItem extra = item(f.order(), f.menu(), OrderItem.Status.SERVED);
+        openShift(cashierToken, 0);
         created(
                 call(
                         HttpMethod.POST,
-                        adjustmentPath(f),
+                        "/bills/" + f.bill().getId() + "/payos-link",
                         cashierToken,
-                        adjustment(f, f.item().getId().toString(), "wrong")));
+                        "{\"billVersion\":%d}".formatted(version(f))));
 
-        String body = ok(call(HttpMethod.GET, "/requests", cashierToken, null));
-        List<String> types = json(body, "$[?(@.billId=='%s')].type".formatted(f.bill().getId()));
-        assertThat(types).containsExactly("BILL_ADJUSTMENT");
-        List<String> items =
-                json(
-                        body,
-                        "$[?(@.type=='BILL_ADJUSTMENT' && @.billId=='%s')].itemId"
-                                .formatted(f.bill().getId()));
-        assertThat(items).containsExactly(f.item().getId().toString());
+        ok(call(HttpMethod.POST, removePath(f, extra), cashierToken, removeBody(version(f), "r")));
+
+        List<Payment.Status> statuses =
+                tx.execute(
+                        s ->
+                                em.createQuery(
+                                                "select p.status from Payment p where p.bill.id = :id",
+                                                Payment.Status.class)
+                                        .setParameter("id", f.bill().getId())
+                                        .getResultList());
+        assertThat(statuses).containsExactly(Payment.Status.CANCELLED);
     }
 
     @Test
