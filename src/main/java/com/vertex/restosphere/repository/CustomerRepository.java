@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 public interface CustomerRepository
         extends JpaRepository<Customer, UUID>, JpaSpecificationExecutor<Customer> {
 
+    java.util.Optional<Customer> findByPhone(String phone);
+
     boolean existsByPhone(String phone);
 
     boolean existsByPhoneAndIdNot(String phone, UUID id);

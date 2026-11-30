@@ -35,7 +35,8 @@ public record CashierBillResponse(
             BigDecimal value,
             String reason,
             String appliedBy,
-            Instant appliedAt) {}
+            Instant appliedAt,
+            String code) {}
 
     public record Totals(
             BigDecimal subtotal,
@@ -67,7 +68,10 @@ public record CashierBillResponse(
                                 b.getDiscountValue(),
                                 b.getDiscountReason(),
                                 Values.id(b.getDiscountAppliedBy()),
-                                b.getDiscountAppliedAt());
+                                b.getDiscountAppliedAt(),
+                                b.getDiscountCode() == null
+                                        ? null
+                                        : b.getDiscountCode().getCode());
         var table = b.primarySession().getTable();
         return new CashierBillResponse(
                 b.getId(),

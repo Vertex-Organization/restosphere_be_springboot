@@ -8,6 +8,8 @@ public interface BillRepository extends JpaRepository<Bill, UUID> {
 
     boolean existsByStatus(Bill.Status status);
 
+    boolean existsByDiscountCodeId(UUID discountCodeId);
+
     @org.springframework.data.jpa.repository.EntityGraph(
             attributePaths = {"sessions", "sessions.table", "sessions.table.area"})
     java.util.List<Bill> findAllByOrderByCreatedAtAsc();

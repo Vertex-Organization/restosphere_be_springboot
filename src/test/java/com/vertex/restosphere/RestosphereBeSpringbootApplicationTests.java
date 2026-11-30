@@ -51,6 +51,8 @@ class RestosphereBeSpringbootApplicationTests {
                         """
                                 .getBytes(StandardCharsets.UTF_8)));
         ScriptUtils.executeSqlScript(connection, dataset);
+        ScriptUtils.executeSqlScript(
+                connection, new ClassPathResource("db/seed/V3_1__discount_code_seed.sql"));
     }
 
     private static void applyDropKgMigration(Connection connection) throws Exception {
@@ -144,6 +146,7 @@ class RestosphereBeSpringbootApplicationTests {
                     "notifications",
                     "notification_reads",
                     "incidents",
+                    "discount_codes",
                     "audit_logs"
                 }) {
             result.put(

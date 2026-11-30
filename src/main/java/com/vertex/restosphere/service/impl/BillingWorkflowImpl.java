@@ -22,6 +22,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     private final WorkspaceStore db;
     private final PayosLinks links;
     private final ServiceWorkflow events;
+    private final DiscountCodes discountCodes;
 
     @Override
     public Bill open() {
@@ -55,6 +56,11 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                 ? whole(subtotal.multiply(b.getDiscountValue()).movePointLeft(2))
                                 : b.getDiscountValue();
         discount = discount.min(subtotal);
+        if (b.getDiscountMode() == DiscountMode.PERCENT
+                && b.getDiscountCode() != null
+                && b.getDiscountCode().getMaxDiscount() != null) {
+            discount = discount.min(b.getDiscountCode().getMaxDiscount());
+        }
         var settings = db.lock();
         var net = subtotal.subtract(discount);
         var service = whole(net.multiply(settings.getServiceChargeRate()).movePointLeft(2));
@@ -141,6 +147,8 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         b.setDiscountReason(reason);
         b.setDiscountAppliedBy(user);
         b.setDiscountAppliedAt(Instant.now());
+        b.setDiscountCode(null);
+        b.setDiscountCustomer(null);
         recalculate(b);
     }
 
@@ -149,6 +157,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         if (received(b).compareTo(b.getTotal()) >= 0) {
             b.setStatus(Bill.Status.PAID);
             b.setPaidAt(Instant.now());
+            discountCodes.redeem(b);
             closeSessions(b);
         } else {
             b.setStatus(Bill.Status.OPEN);

@@ -141,7 +141,10 @@ public class CashierBillServiceImpl implements CashierBillService {
                                 bill.getDiscountValue(),
                                 bill.getDiscountReason(),
                                 id(bill.getDiscountAppliedBy()),
-                                bill.getDiscountAppliedAt());
+                                bill.getDiscountAppliedAt(),
+                                bill.getDiscountCode() == null
+                                        ? null
+                                        : bill.getDiscountCode().getCode());
         var receiptPayments =
                 done.stream()
                         .map(

@@ -1,10 +1,12 @@
 package com.vertex.restosphere.controller;
 
 import com.vertex.restosphere.config.OpenApiConfig;
+import com.vertex.restosphere.dto.request.CashierDiscountCodeRequest;
 import com.vertex.restosphere.dto.request.CashierDiscountRequest;
 import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
 import com.vertex.restosphere.security.CurrentUserService;
+import com.vertex.restosphere.service.CashierDiscountCodeService;
 import com.vertex.restosphere.service.CashierDiscountService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class CashierDiscountController {
     private final CashierDiscountService service;
+    private final CashierDiscountCodeService codeService;
 
     @PutMapping("/bills/{id}/discount")
     public CashierBillResponse apply(
@@ -40,6 +43,14 @@ public class CashierDiscountController {
             @PathVariable UUID id,
             @Valid @RequestBody CashierDiscountRequest req) {
         return service.apply(CurrentUserService.idOf(jwt), id, req);
+    }
+
+    @PostMapping("/bills/{id}/discount-code")
+    public CashierBillResponse applyCode(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @Valid @RequestBody CashierDiscountCodeRequest req) {
+        return codeService.apply(CurrentUserService.idOf(jwt), id, req);
     }
 
     @DeleteMapping("/bills/{id}/discount")
