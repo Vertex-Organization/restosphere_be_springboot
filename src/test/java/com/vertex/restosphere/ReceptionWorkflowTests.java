@@ -1202,6 +1202,65 @@ class ReceptionWorkflowTests {
     }
 
     @Test
+    void bookingWithoutTableWarnsReceptionOnceThenGetsTheFirstFreedTable() {
+        var area = area("No table soon");
+        var only = table(area, 4);
+        var broken = table(area, 4);
+        var reception = user(Role.RECEPTIONIST);
+        db.lock().setBufferMinutes(0);
+        String start = Instant.now().plusSeconds(20 * 60).toString();
+        var holder =
+                reservations.create(
+                        map(
+                                "customer",
+                                map("name", "Holder", "phone", "0907000001"),
+                                "startsAt",
+                                start,
+                                "guests",
+                                4,
+                                "areaId",
+                                id(area),
+                                "tableId",
+                                id(only)),
+                        reception,
+                        false,
+                        false);
+        var waiting =
+                reservations.create(
+                        map(
+                                "customer",
+                                map("name", "Waiting", "phone", "0907000002"),
+                                "startsAt",
+                                start,
+                                "guests",
+                                4,
+                                "areaId",
+                                id(area)),
+                        reception,
+                        false,
+                        false);
+        broken.setStatus(TableStatus.OUT_OF_SERVICE);
+
+        reservations.expireNoShows();
+        reservations.expireNoShows();
+        assertNull(reservations.assignment(waiting));
+        assertEquals(1, notifications("NO_TABLE_SOON", waiting).size(), "warned once");
+
+        reservations.command("cancel", map("id", id(holder), "reason", "Đổi lịch"), reception);
+        reservations.expireNoShows();
+        assertEquals(only, reservations.assignment(waiting).getTable());
+        assertEquals(1, notifications("TABLE_AUTO_ASSIGNED", waiting).size());
+    }
+
+    List<Notification> notifications(String kind, Reservation r) {
+        return db.query(
+                Notification.class,
+                "from Notification n where n.kind = ?1 and n.body like ?2",
+                kind,
+                r.getCode() + "%");
+    }
+
+    @Test
     void publicEndpointsAreRateLimited() throws Exception {
         int last = 0;
         for (int i = 0; i < 25; i++) {

@@ -50,6 +50,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     static final int DEPOSIT_WINDOW_MINUTES = 15;
     static final int LARGE_GROUP_GUESTS = 20;
     static final int LARGE_GROUP_NOTICE_HOURS = 24;
+    static final int NO_TABLE_WARNING_MINUTES = 30;
+    static final String NO_TABLE_WARNING = "no-table-warning";
     static final String DUPLICATE_FIELD = "duplicate";
     static final java.util.regex.Pattern HOURS =
             java.util.regex.Pattern.compile(
@@ -585,8 +587,63 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             }
         }
         int unpaid = cancelUnpaidDeposits(now);
-        if (!late.isEmpty() || released > 0 || unpaid > 0) s.setRevision(s.getRevision() + 1);
-        return late.size() + released + unpaid;
+        int seated = assignTablesBeforeArrival(now);
+        if (!late.isEmpty() || released > 0 || unpaid > 0 || seated > 0)
+            s.setRevision(s.getRevision() + 1);
+        return late.size() + released + unpaid + seated;
+    }
+
+    // Runs every minute: a booking still without a table gets the first table that frees up, and
+    // reception is warned once when the window opens.
+    int assignTablesBeforeArrival(Instant now) {
+        var upcoming =
+                db.query(
+                        Reservation.class,
+                        "from Reservation r where r.status in ?1 and r.startsAt>?2 and"
+                                + " r.startsAt<=?3 and not exists (select 1 from ReservationTable"
+                                + " a where a.reservation=r) order by r.startsAt, r.createdAt",
+                        List.of(Reservation.Status.PENDING, Reservation.Status.CONFIRMED),
+                        now,
+                        now.plusSeconds(NO_TABLE_WARNING_MINUTES * 60L));
+        int assigned = 0;
+        for (var r : upcoming) {
+            if (r.awaitingDeposit()) continue;
+            try {
+                autoAssign(r);
+            } catch (ApiException e) {
+                warnNoTable(r);
+                continue;
+            }
+            assigned++;
+            var codes = assignments(r).stream().map(a -> a.getTable().getCode()).toList();
+            history(r, null, "auto-assign", "Tự xếp bàn trống " + String.join(", ", codes));
+            service.notify(
+                    Role.RECEPTIONIST,
+                    "TABLE_AUTO_ASSIGNED",
+                    "Đã xếp bàn " + String.join(", ", codes),
+                    r.getCode() + " · " + r.getCustomerName(),
+                    id(r));
+        }
+        return assigned;
+    }
+
+    private void warnNoTable(Reservation r) {
+        boolean warned =
+                !db.query(
+                                AuditLog.class,
+                                "from AuditLog h where h.targetType='RESERVATION' and"
+                                        + " h.targetId=?1 and h.action=?2",
+                                r.getId(),
+                                NO_TABLE_WARNING)
+                        .isEmpty();
+        if (warned) return;
+        history(r, null, NO_TABLE_WARNING, "Sắp đến giờ hẹn nhưng chưa có bàn trống.");
+        service.notify(
+                Role.RECEPTIONIST,
+                "NO_TABLE_SOON",
+                "Sắp đến giờ hẹn nhưng chưa có bàn",
+                r.getCode() + " · " + r.getCustomerName() + " · hệ thống sẽ xếp bàn trống đầu tiên",
+                id(r));
     }
 
     @Override
