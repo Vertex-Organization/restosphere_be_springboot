@@ -42,7 +42,9 @@ public class CashierRequestServiceImpl implements CashierRequestService {
             Set.of(
                     ApprovalRequest.Type.DISCOUNT,
                     ApprovalRequest.Type.BILL_ADJUSTMENT,
-                    ApprovalRequest.Type.PAYMENT_VOID);
+                    ApprovalRequest.Type.PAYMENT_VOID,
+                    ApprovalRequest.Type.MERGE_TABLE,
+                    ApprovalRequest.Type.SPLIT_TABLE);
     private static final Set<OrderItem.Status> REMOVED = OrderItem.NOT_BILLABLE;
 
     private record Ref(UUID billId, UUID paymentId, UUID itemId) {}

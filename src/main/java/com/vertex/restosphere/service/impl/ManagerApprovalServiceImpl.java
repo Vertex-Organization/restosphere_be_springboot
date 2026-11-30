@@ -21,6 +21,7 @@ import com.vertex.restosphere.service.BillingWorkflow;
 import com.vertex.restosphere.service.ManagerApprovalService;
 import com.vertex.restosphere.service.RestaurantLock;
 import com.vertex.restosphere.service.ServiceWorkflow;
+import com.vertex.restosphere.service.TableSessionService;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +47,7 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
     private final BillingWorkflow billingWorkflow;
     private final ServiceWorkflow serviceWorkflow;
     private final AuditLogRepository auditLogs;
+    private final TableSessionService tableSessions;
 
     @Transactional(readOnly = true)
     @Override
@@ -77,8 +79,12 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
         }
         ApprovalRequest r =
                 approvals.findById(id).orElseThrow(() -> ApiException.notFound("Approval request"));
-        billingWorkflow.decide(id, req.approve(), reason, actor);
-        if (r.getType() != ApprovalRequest.Type.CANCEL_ITEM) {
+        if (tableSessions.isTableChange(r)) {
+            tableSessions.decide(actorId, id, req.approve(), reason);
+        } else {
+            billingWorkflow.decide(id, req.approve(), reason, actor);
+        }
+        if (r.getType() != ApprovalRequest.Type.CANCEL_ITEM && !tableSessions.isTableChange(r)) {
             serviceWorkflow.notify(
                     r.getRequestedBy().getRole(),
                     "REQUEST_DECIDED",
@@ -240,6 +246,8 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
             case PAYMENT_VOID -> "Hủy thanh toán";
             case RESERVATION -> "Đặt bàn đặc biệt";
             case MENU_STATUS -> "Trạng thái món";
+            case MERGE_TABLE -> "Ghép bàn";
+            case SPLIT_TABLE -> "Tách bàn";
         };
     }
 }

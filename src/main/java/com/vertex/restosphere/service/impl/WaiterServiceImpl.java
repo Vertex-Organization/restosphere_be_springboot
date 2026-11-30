@@ -252,7 +252,12 @@ public class WaiterServiceImpl implements WaiterService {
         order.setPriorityAt(Instant.now());
         order.setPriorityBy(waiter);
         order.setPriorityReason(reason);
-        events.notify(Role.KITCHEN, "PRIORITY", "Priority requested", reason, id(order));
+        events.notify(
+                Role.KITCHEN,
+                "PRIORITY",
+                "Ưu tiên đơn · Bàn " + session.getTable().getCode(),
+                reason,
+                id(order));
     }
 
     @Override
@@ -260,10 +265,17 @@ public class WaiterServiceImpl implements WaiterService {
         TableSession session = ownSession(sessionId, waiter);
         if (session.getStatus() != TableSession.Status.OPEN)
             throw ApiException.conflict("Payment already requested");
-        if (orderItems.existsByOrderSessionAndStatusIn(session, NOT_SERVED_YET)) {
-            throw ApiException.conflict("Submit drafts and serve or resolve all items first");
-        }
         Bill bill = billing.bill(session);
+        if (orderItems.existsByOrderSessionBillAndStatusIn(bill, NOT_SERVED_YET)) {
+            throw ApiException.conflict(
+                    "Mọi bàn trong hóa đơn phải gửi hết giỏ và phục vụ xong món trước khi"
+                            + " yêu cầu thanh toán.");
+        }
+        if (approvals.hasPendingTableChange(
+                bill.getSessions().stream().map(TableSession::getId).toList())) {
+            throw ApiException.conflict(
+                    "Bàn đang chờ duyệt ghép/tách nên chưa yêu cầu thanh toán được.");
+        }
         billing.recalculate(bill);
         if (bill.getTotal().signum() <= 0) throw ApiException.conflict("Bill has no payable items");
 

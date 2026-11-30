@@ -1,7 +1,7 @@
 package com.vertex.restosphere.repository;
 
+import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.OrderItem;
-import com.vertex.restosphere.entity.TableSession;
 import java.util.Collection;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,8 +15,7 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, UUID> {
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"menuItem", "chef"})
     java.util.List<OrderItem> findByOrderIdIn(java.util.Collection<UUID> orderIds);
 
-    boolean existsByOrderSessionAndStatusIn(
-            TableSession session, Collection<OrderItem.Status> statuses);
+    boolean existsByOrderSessionBillAndStatusIn(Bill bill, Collection<OrderItem.Status> statuses);
 
     /** Billable-side view of a bill: every session merged into it, carts not yet sent excluded. */
     @org.springframework.data.jpa.repository.Query(

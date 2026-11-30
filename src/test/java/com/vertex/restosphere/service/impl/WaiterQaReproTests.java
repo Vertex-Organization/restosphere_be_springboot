@@ -172,6 +172,39 @@ class WaiterQaReproTests {
     }
 
     @Test
+    @DisplayName("Q&A 40 / WTR-039: ưu tiên đơn không cần duyệt, Bếp được báo kèm lý do")
+    void priorityNotifiesKitchenWithoutApproval() {
+        var session = openSession(waiter);
+        var order = orderItem(session, OrderItem.Status.SUBMITTED).getOrder();
+        when(db.get(Order.class, order.getId().toString())).thenReturn(order);
+
+        waiterService.requestPriority(session.getId(), order.getId(), "Khách vội", waiter);
+
+        assertNotNull(order.getPriorityAt());
+        assertEquals("Khách vội", order.getPriorityReason());
+        verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());
+        verify(events)
+                .notify(
+                        eq(Role.KITCHEN),
+                        eq("PRIORITY"),
+                        eq("Ưu tiên đơn · Bàn A01"),
+                        eq("Khách vội"),
+                        any());
+    }
+
+    @Test
+    @DisplayName("Q&A 41: bàn ghép còn món chưa phục vụ thì không yêu cầu thanh toán")
+    void mergedBillWithUnservedItemsBlocksPayment() {
+        var session = openSession(waiter);
+        when(orderItems.existsByOrderSessionBillAndStatusIn(eq(session.getBill()), any()))
+                .thenReturn(true);
+
+        assertThrows(
+                ApiException.class, () -> waiterService.requestPayment(session.getId(), waiter));
+        assertEquals(TableSession.Status.OPEN, session.getStatus());
+    }
+
+    @Test
     @DisplayName("WTR-047: duyệt hủy món gửi kết quả cho người yêu cầu, không giới hạn hạn mức")
     void wtr047ApprovedCancelNotifiesRequester() {
         var billing = billingWorkflow();
