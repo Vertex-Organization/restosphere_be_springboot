@@ -24,6 +24,8 @@ public record CashierBillResponse(
         Totals totals,
         BigDecimal paid,
         BigDecimal remaining,
+        BigDecimal deposit,
+        BigDecimal outstanding,
         String tableCode,
         String area,
         int guests,
@@ -57,6 +59,8 @@ public record CashierBillResponse(
     public static CashierBillResponse from(
             Bill b,
             BigDecimal paid,
+            BigDecimal deposit,
+            BigDecimal outstanding,
             List<Event> history,
             List<CashierItemResponse> items,
             List<CashierPaymentResponse> payments) {
@@ -91,7 +95,9 @@ public record CashierBillResponse(
                         b.getTaxAmount(),
                         b.getTotal()),
                 paid,
-                b.getTotal().subtract(paid).max(BigDecimal.ZERO),
+                outstanding,
+                deposit,
+                outstanding,
                 b.tableCodes(),
                 table.getArea().getName(),
                 b.guestCount(),

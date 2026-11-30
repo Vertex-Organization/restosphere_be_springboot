@@ -22,6 +22,7 @@ public record CashierReceiptResponse(
         CashierBillResponse.Discount discount,
         BigDecimal paid,
         BigDecimal remaining,
+        BigDecimal deposit,
         List<Payment> payments) {
     public record Line(
             String name, BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineTotal) {}

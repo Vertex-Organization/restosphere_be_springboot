@@ -78,7 +78,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     private void cancelStaleLinks(Bill b) {
         var pending = pendingLinks(b);
         if (pending.isEmpty()) return;
-        BigDecimal outstanding = b.getTotal().subtract(received(b));
+        BigDecimal outstanding = outstanding(b);
         links.cancelAll(
                 pending.stream().filter(p -> p.getAmount().compareTo(outstanding) != 0).toList(),
                 "Hóa đơn thay đổi");
@@ -100,15 +100,50 @@ public class BillingWorkflowImpl implements BillingWorkflow {
 
     @Override
     public BigDecimal received(Bill b) {
-        return db
-                .query(
+        return counted(b).stream()
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    @Override
+    public BigDecimal deposit(Bill b) {
+        return counted(b).stream()
+                .filter(p -> p.getReservation() != null)
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    @Override
+    public BigDecimal outstanding(Bill b) {
+        return b.getTotal().subtract(received(b)).max(BigDecimal.ZERO);
+    }
+
+    private Collection<Payment> counted(Bill b) {
+        Map<UUID, Payment> found = new LinkedHashMap<>();
+        db.query(
                         Payment.class,
                         "from Payment p where p.bill=?1 and p.status=?2",
                         b,
                         Payment.Status.COMPLETED)
-                .stream()
-                .map(Payment::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .forEach(p -> found.put(p.getId(), p));
+        Set<UUID> seen = new HashSet<>();
+        for (var s : b.getSessions()) {
+            var reservation = s.getReservation();
+            if (reservation == null || !seen.add(reservation.getId())) continue;
+            db.query(
+                            Payment.class,
+                            "from Payment p where p.reservation=?1 and p.status=?2",
+                            reservation,
+                            Payment.Status.COMPLETED)
+                    .stream()
+                    .filter(
+                            p ->
+                                    p.getBill() == null
+                                            || p.getBill().getId().equals(b.getId())
+                                            || p.getBill().getStatus() == Bill.Status.VOIDED)
+                    .forEach(p -> found.put(p.getId(), p));
+        }
+        return found.values();
     }
 
     @Override

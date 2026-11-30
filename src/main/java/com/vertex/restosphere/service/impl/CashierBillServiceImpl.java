@@ -22,6 +22,7 @@ import com.vertex.restosphere.repository.OrderItemRepository;
 import com.vertex.restosphere.repository.PaymentRepository;
 import com.vertex.restosphere.repository.RestaurantSettingsRepository;
 import com.vertex.restosphere.security.CurrentUserService;
+import com.vertex.restosphere.service.BillingWorkflow;
 import com.vertex.restosphere.service.CashierBillService;
 import com.vertex.restosphere.service.PayosGateway;
 import java.math.BigDecimal;
@@ -47,6 +48,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     private final AuditLogRepository auditLogs;
     private final RestaurantSettingsRepository settings;
     private final PayosGateway payos;
+    private final BillingWorkflow billing;
 
     @Transactional(readOnly = true)
     @Override
@@ -68,16 +70,15 @@ public class CashierBillServiceImpl implements CashierBillService {
             return List.of();
         }
         List<UUID> ids = found.stream().map(Bill::getId).toList();
-        Map<UUID, List<Payment>> paymentsByBill =
-                payments.findByBillIdInOrderByCreatedAtAsc(ids).stream()
-                        .collect(Collectors.groupingBy(p -> p.getBill().getId()));
         Map<UUID, List<CashierBillResponse.Event>> history = history(ids);
         return found.stream()
                 .map(
                         b ->
                                 CashierBillResponse.from(
                                         b,
-                                        paid(paymentsByBill.get(b.getId())),
+                                        billing.received(b),
+                                        billing.deposit(b),
+                                        billing.outstanding(b),
                                         history.getOrDefault(b.getId(), List.of()),
                                         null,
                                         null))
@@ -102,7 +103,9 @@ public class CashierBillServiceImpl implements CashierBillService {
                         .toList();
         return CashierBillResponse.from(
                 bill,
-                paid(billPayments),
+                billing.received(bill),
+                billing.deposit(bill),
+                billing.outstanding(bill),
                 history(List.of(billId)).getOrDefault(billId, List.of()),
                 items,
                 billPayments.stream().map(CashierPaymentResponse::from).toList());
@@ -118,7 +121,7 @@ public class CashierBillServiceImpl implements CashierBillService {
                 payments.findByBillIdInOrderByCreatedAtAsc(List.of(billId)).stream()
                         .filter(p -> p.getStatus() == Payment.Status.COMPLETED)
                         .toList();
-        BigDecimal paid = paid(done);
+        BigDecimal paid = billing.received(bill);
         var lines =
                 orderItems.findSentByBillId(billId).stream()
                         .filter(i -> !OrderItem.NOT_BILLABLE.contains(i.getStatus()))
@@ -182,7 +185,8 @@ public class CashierBillServiceImpl implements CashierBillService {
                         bill.getTotal()),
                 discount,
                 paid,
-                bill.getTotal().subtract(paid).max(BigDecimal.ZERO),
+                billing.outstanding(bill),
+                billing.deposit(bill),
                 receiptPayments);
     }
 

@@ -411,12 +411,7 @@ class TableSessionServiceTests {
         }
     }
 
-    @Test
-    void tablesWithAPaidDepositCannotBeMergedOrSplit() {
-        var staff = user(Role.ADMIN);
-        var a = session(table(TableStatus.AVAILABLE));
-        var b = session(table(TableStatus.AVAILABLE));
-        var item = dish(a, "100000", 1);
+    Reservation reservation() {
         var r = new Reservation();
         r.setCode("RS-" + UUID.randomUUID().toString().substring(0, 8));
         r.setCustomerName("Cọc");
@@ -426,23 +421,108 @@ class TableSessionServiceTests {
         r.setStartsAt(Instant.now());
         r.setEndsAt(Instant.now().plusSeconds(3600));
         r.setSource(Reservation.Source.WEB);
-        db.save(r);
-        a.setReservation(r);
+        return db.save(r);
+    }
+
+    Payment deposit(Reservation r, String amount, Bill attachedTo) {
         var deposit = new Payment();
         deposit.setReservation(r);
-        deposit.setAmount(new BigDecimal("50000"));
+        deposit.setBill(attachedTo);
+        deposit.setAmount(new BigDecimal(amount));
         deposit.setMethod(Payment.Method.PAYOS);
         deposit.setStatus(Payment.Status.COMPLETED);
         deposit.setPaidAt(Instant.now());
-        db.save(deposit);
-        var free = table(TableStatus.AVAILABLE);
+        return db.save(deposit);
+    }
 
-        assertThrows(ApiException.class, () -> service.merge(staff.getId(), a.getId(), b.getId()));
-        assertThrows(
-                ApiException.class,
-                () ->
-                        service.split(
-                                staff.getId(), a.getId(), free.getId(), whole(item), 1));
+    @Test
+    void aTableWithADepositCanBeMergedAndTheMergedBillCountsTheDepositOnce() {
+        var staff = user(Role.ADMIN);
+        var a = session(table(TableStatus.AVAILABLE));
+        var b = session(table(TableStatus.AVAILABLE));
+        dish(a, "100000", 1);
+        dish(b, "50000", 1);
+        var r = reservation();
+        b.setReservation(r);
+        deposit(r, "30000", b.getBill());
+        var oldBill = b.getBill();
+        assertEquals(new BigDecimal("30000"), billing.received(oldBill));
+
+        service.merge(staff.getId(), a.getId(), b.getId());
+
+        var merged = a.getBill();
+        assertEquals(Bill.Status.VOIDED, oldBill.getStatus());
+        assertEquals(new BigDecimal("30000"), billing.received(merged));
+        assertEquals(new BigDecimal("30000"), billing.deposit(merged));
+        assertEquals(new BigDecimal("120000"), billing.outstanding(merged));
+    }
+
+    @Test
+    void aDepositOnTheTargetTableOfAMergeStaysWithTheMergedBill() {
+        var staff = user(Role.ADMIN);
+        var a = session(table(TableStatus.AVAILABLE));
+        var b = session(table(TableStatus.AVAILABLE));
+        dish(a, "100000", 1);
+        dish(b, "50000", 1);
+        var r = reservation();
+        a.setReservation(r);
+        deposit(r, "30000", null);
+
+        service.merge(staff.getId(), a.getId(), b.getId());
+
+        assertEquals(new BigDecimal("30000"), billing.deposit(a.getBill()));
+        assertEquals(new BigDecimal("120000"), billing.outstanding(a.getBill()));
+    }
+
+    @Test
+    void aDepositTableCanBeSplitAndTheDepositStaysOnTheOriginalBill() {
+        var staff = user(Role.ADMIN);
+        var a = session(table(TableStatus.AVAILABLE));
+        a.setGuestCount(3);
+        var keep = dish(a, "100000", 1);
+        var move = dish(a, "40000", 2);
+        var r = reservation();
+        a.setReservation(r);
+        deposit(r, "30000", a.getBill());
+        var free = table(TableStatus.AVAILABLE);
+        var original = a.getBill();
+
+        var result = service.split(staff.getId(), a.getId(), free.getId(), whole(move), 1);
+
+        assertEquals(original.getId(), a.getBill().getId());
+        assertEquals(new BigDecimal("30000"), billing.deposit(original));
+        assertEquals(new BigDecimal("70000"), billing.outstanding(original));
+        var newBill = db.get(Bill.class, result.billId().toString());
+        assertEquals(BigDecimal.ZERO, billing.deposit(newBill));
+        assertEquals(new BigDecimal("40000"), billing.outstanding(newBill));
+        assertNotNull(keep);
+    }
+
+    @Test
+    void aDepositNeverCountsOnTwoLiveBills() {
+        var a = session(table(TableStatus.AVAILABLE));
+        var b = session(table(TableStatus.AVAILABLE));
+        dish(a, "100000", 1);
+        dish(b, "50000", 1);
+        var r = reservation();
+        a.setReservation(r);
+        b.setReservation(r);
+        deposit(r, "30000", a.getBill());
+
+        assertEquals(new BigDecimal("30000"), billing.received(a.getBill()));
+        assertEquals(BigDecimal.ZERO, billing.received(b.getBill()));
+    }
+
+    @Test
+    void aDepositBiggerThanTheTotalLeavesNothingToCollectAndNoRefund() {
+        var a = session(table(TableStatus.AVAILABLE));
+        dish(a, "10000", 1);
+        var r = reservation();
+        a.setReservation(r);
+        deposit(r, "500000", null);
+
+        assertEquals(new BigDecimal("500000"), billing.received(a.getBill()));
+        assertEquals(BigDecimal.ZERO, billing.outstanding(a.getBill()));
     }
 
     @Test

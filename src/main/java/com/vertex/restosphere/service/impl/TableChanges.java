@@ -262,21 +262,14 @@ public class TableChanges {
             throw ApiException.conflict(
                     "Hóa đơn " + bill.getCode() + " đang có yêu cầu giảm giá chờ duyệt.");
         }
-        if (payments.existsByBillIdAndStatus(bill.getId(), Payment.Status.COMPLETED)) {
+        if (payments.existsByBillIdAndStatusAndReservationIsNull(
+                bill.getId(), Payment.Status.COMPLETED)) {
             throw ApiException.conflict(
                     "Hóa đơn " + bill.getCode() + " đã có thanh toán nên không ghép/tách được.");
         }
         if (payments.existsByBillIdAndStatus(bill.getId(), Payment.Status.PENDING)) {
             throw ApiException.conflict(
                     "Hóa đơn " + bill.getCode() + " đang có mã QR payOS chờ thanh toán.");
-        }
-        for (TableSession s : bill.getSessions()) {
-            if (s.getReservation() != null
-                    && payments.existsByReservationIdAndStatus(
-                            s.getReservation().getId(), Payment.Status.COMPLETED)) {
-                throw ApiException.conflict(
-                        "Bàn " + s.getTable().getCode() + " có tiền cọc nên không ghép/tách được.");
-            }
         }
     }
 }

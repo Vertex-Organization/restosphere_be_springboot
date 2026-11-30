@@ -388,7 +388,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         Bill bill = payableBill(billId, billVersion);
         BigDecimal amount = Values.money(rawAmount, "amount");
         if (amount.signum() <= 0
-                || amount.compareTo(bill.getTotal().subtract(billing.received(bill))) > 0) {
+                || amount.compareTo(billing.outstanding(bill)) > 0) {
             throw Values.invalid("Payment exceeds outstanding amount");
         }
         if (payments.existsByBillIdAndStatus(bill.getId(), Payment.Status.PENDING)) {
@@ -451,7 +451,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
                 .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
         requirePayable(bill);
-        if (bill.getTotal().subtract(billing.received(bill)).signum() != 0) {
+        if (billing.outstanding(bill).signum() > 0) {
             throw ApiException.conflict("Hóa đơn còn số tiền phải thu.");
         }
         billing.settle(bill);
@@ -467,7 +467,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = payableBill(billId, req.billVersion());
-        BigDecimal outstanding = bill.getTotal().subtract(billing.received(bill));
+        BigDecimal outstanding = billing.outstanding(bill);
         if (outstanding.signum() <= 0) throw ApiException.conflict("Bill is already paid");
         CashierShift shift =
                 shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
