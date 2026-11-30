@@ -21,6 +21,7 @@ import com.vertex.restosphere.service.BillingWorkflow;
 import com.vertex.restosphere.service.ManagerApprovalService;
 import com.vertex.restosphere.service.RestaurantLock;
 import com.vertex.restosphere.service.ServiceWorkflow;
+import com.vertex.restosphere.service.TableChangeRequestService;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
@@ -46,6 +48,7 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
     private final BillingWorkflow billingWorkflow;
     private final ServiceWorkflow serviceWorkflow;
     private final AuditLogRepository auditLogs;
+    private final TableChangeRequestService tableChanges;
 
     @Transactional(readOnly = true)
     @Override
@@ -71,12 +74,16 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
     public ApprovalResponse decide(UUID actorId, UUID id, ApprovalDecisionRequest req) {
         restaurantLock.acquire();
         Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
-        String reason = req.reason().strip();
+        var found = approvals.findById(id);
+        if (found.isPresent() && PendingTableChanges.TYPES.contains(found.get().getType())) {
+            tableChanges.decide(actorId, id, req);
+            return toResponses(List.of(found.get())).getFirst();
+        }
+        String reason = req.reason() == null ? "" : req.reason().strip();
         if (reason.length() < 5) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Reason must be at least 5 characters");
         }
-        ApprovalRequest r =
-                approvals.findById(id).orElseThrow(() -> ApiException.notFound("Approval request"));
+        ApprovalRequest r = found.orElseThrow(() -> ApiException.notFound("Approval request"));
         billingWorkflow.decide(id, req.approve(), reason, actor);
         serviceWorkflow.notify(
                 r.getRequestedBy().getRole(),
@@ -112,8 +119,10 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
                         OrderItem::getId);
         Map<UUID, TableSession> sessions =
                 load(
-                        items.values().stream()
-                                .map(i -> i.getOrder().getSession().getId())
+                        Stream.concat(
+                                        items.values().stream()
+                                                .map(i -> i.getOrder().getSession().getId()),
+                                        targets(list, "TABLE_SESSION").stream())
                                 .collect(Collectors.toSet()),
                         approvals::findSessionsWithBillByIdIn,
                         TableSession::getId);
@@ -178,6 +187,13 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
                                                         + p.getBill().getCode();
                                     }
                                 }
+                                case "TABLE_SESSION" -> {
+                                    TableSession s = sessions.get(target);
+                                    if (s != null) {
+                                        billId = s.getBill().getId();
+                                        label = "Bàn " + s.getTable().getCode();
+                                    }
+                                }
                                 case "MENU_ITEM" -> {
                                     MenuItem m = menu.get(target);
                                     label = m == null ? null : m.getName();
@@ -206,7 +222,8 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
                                     r.getCreatedAt(),
                                     r.getDecidedBy() == null ? null : r.getDecidedBy().getId(),
                                     r.getDecidedAt(),
-                                    r.getDecisionNote());
+                                    r.getDecisionNote(),
+                                    r.getPayload());
                         })
                 .toList();
     }
@@ -238,6 +255,8 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
             case PAYMENT_VOID -> "Hủy thanh toán";
             case RESERVATION -> "Đặt bàn đặc biệt";
             case MENU_STATUS -> "Trạng thái món";
+            case MERGE_TABLE -> "Ghép bàn";
+            case SPLIT_TABLE -> "Tách bàn";
         };
     }
 }

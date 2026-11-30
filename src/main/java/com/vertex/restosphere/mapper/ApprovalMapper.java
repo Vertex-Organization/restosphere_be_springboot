@@ -64,6 +64,8 @@ public class ApprovalMapper {
                 "decidedAt",
                 r.getDecidedAt(),
                 "decisionNote",
-                r.getDecisionNote());
+                r.getDecisionNote(),
+                "payload",
+                r.getPayload());
     }
 }

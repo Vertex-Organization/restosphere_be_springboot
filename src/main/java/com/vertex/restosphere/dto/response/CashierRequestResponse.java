@@ -26,7 +26,8 @@ public record CashierRequestResponse(
         Instant requestedAt,
         UUID decidedBy,
         Instant decidedAt,
-        String decisionNote) {
+        String decisionNote,
+        String payload) {
     public record Discount(DiscountMode mode, BigDecimal value, BigDecimal amount) {}
 
     public static CashierRequestResponse from(
@@ -52,6 +53,7 @@ public record CashierRequestResponse(
                 r.getCreatedAt(),
                 r.getDecidedBy() == null ? null : r.getDecidedBy().getId(),
                 r.getDecidedAt(),
-                r.getDecisionNote());
+                r.getDecisionNote(),
+                r.getPayload());
     }
 }

@@ -41,7 +41,9 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
             Set.of(
                     ApprovalRequest.Type.DISCOUNT,
                     ApprovalRequest.Type.BILL_ADJUSTMENT,
-                    ApprovalRequest.Type.PAYMENT_VOID);
+                    ApprovalRequest.Type.PAYMENT_VOID,
+                    ApprovalRequest.Type.MERGE_TABLE,
+                    ApprovalRequest.Type.SPLIT_TABLE);
 
     private static final Map<String, Set<String>> FIELDS =
             Map.of(
@@ -337,7 +339,8 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
 
     private static boolean isStaffRequest(ApprovalRequest r) {
         return r.getType() == ApprovalRequest.Type.CANCEL_ITEM
-                || r.getType() == ApprovalRequest.Type.RESERVATION;
+                || r.getType() == ApprovalRequest.Type.RESERVATION
+                || PendingTableChanges.TYPES.contains(r.getType());
     }
 
     private Map<String, Object> approval(SnapshotContext ctx, ApprovalRequest r) {
@@ -354,6 +357,8 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
                 payment = db.get(Payment.class, r.getTargetId().toString());
                 bill = payment.getBill();
             }
+            case "TABLE_SESSION" ->
+                    bill = db.get(TableSession.class, r.getTargetId().toString()).getBill();
             default -> {}
         }
         return approvals.toMap(r, bill, item, payment);

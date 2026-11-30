@@ -78,6 +78,18 @@ class CashierNotificationApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
+    void tableChangeRequestsExposeTheRequestIdAndNoBillId() throws Exception {
+        Notification change =
+                notification("TABLE_CHANGE_REQUEST", Role.CASHIER, null, "request-9");
+
+        List<Map<String, Object>> list =
+                json(ok(call(HttpMethod.GET, "/notifications", cashierToken, null)), "$");
+
+        assertThat(find(list, change).get("requestId")).isEqualTo("request-9");
+        assertThat(find(list, change).get("billId")).isNull();
+    }
+
+    @Test
     void readMarksOnlyRequestedIdsAndIsIdempotent() throws Exception {
         Notification a = notification("PAYMENT_REQUEST", Role.CASHIER, null, "a");
         Notification b = notification("PAYMENT_REQUEST", Role.CASHIER, null, "b");

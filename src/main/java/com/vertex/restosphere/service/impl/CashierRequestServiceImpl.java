@@ -18,6 +18,7 @@ import com.vertex.restosphere.repository.ApprovalRequestRepository;
 import com.vertex.restosphere.repository.BillRepository;
 import com.vertex.restosphere.repository.OrderItemRepository;
 import com.vertex.restosphere.repository.PaymentRepository;
+import com.vertex.restosphere.repository.TableSessionRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.BillingWorkflow;
 import com.vertex.restosphere.service.CashierBillService;
@@ -42,7 +43,9 @@ public class CashierRequestServiceImpl implements CashierRequestService {
             Set.of(
                     ApprovalRequest.Type.DISCOUNT,
                     ApprovalRequest.Type.BILL_ADJUSTMENT,
-                    ApprovalRequest.Type.PAYMENT_VOID);
+                    ApprovalRequest.Type.PAYMENT_VOID,
+                    ApprovalRequest.Type.MERGE_TABLE,
+                    ApprovalRequest.Type.SPLIT_TABLE);
     private static final Set<OrderItem.Status> REMOVED = OrderItem.NOT_BILLABLE;
 
     private record Ref(UUID billId, UUID paymentId, UUID itemId) {}
@@ -57,6 +60,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     private final BillRepository bills;
     private final PaymentRepository payments;
     private final OrderItemRepository orderItems;
+    private final TableSessionRepository tableSessions;
 
     @Transactional(readOnly = true)
     @Override
@@ -171,11 +175,14 @@ public class CashierRequestServiceImpl implements CashierRequestService {
         }
         List<UUID> paymentIds = new ArrayList<>();
         List<UUID> itemIds = new ArrayList<>();
+        List<UUID> sessionIds = new ArrayList<>();
         for (ApprovalRequest r : found) {
             if ("PAYMENT".equals(r.getTargetType())) {
                 paymentIds.add(r.getTargetId());
             } else if ("ORDER_ITEM".equals(r.getTargetType())) {
                 itemIds.add(r.getTargetId());
+            } else if ("TABLE_SESSION".equals(r.getTargetType())) {
+                sessionIds.add(r.getTargetId());
             }
         }
         Map<UUID, UUID> billByPayment = new HashMap<>();
@@ -193,12 +200,23 @@ public class CashierRequestServiceImpl implements CashierRequestService {
                                             i.getId(),
                                             i.getOrder().getSession().getBill().getId()));
         }
+        Map<UUID, UUID> billBySession = new HashMap<>();
+        if (!sessionIds.isEmpty()) {
+            tableSessions
+                    .findAllById(sessionIds)
+                    .forEach(s -> billBySession.put(s.getId(), s.getBill().getId()));
+        }
         return found.stream()
                 .map(
                         r -> {
                             Ref ref =
                                     switch (r.getTargetType()) {
                                         case "BILL" -> new Ref(r.getTargetId(), null, null);
+                                        case "TABLE_SESSION" ->
+                                                new Ref(
+                                                        billBySession.get(r.getTargetId()),
+                                                        null,
+                                                        null);
                                         case "PAYMENT" ->
                                                 new Ref(
                                                         billByPayment.get(r.getTargetId()),

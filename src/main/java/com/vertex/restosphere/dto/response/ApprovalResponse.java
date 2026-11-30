@@ -24,4 +24,5 @@ public record ApprovalResponse(
         Instant requestedAt,
         UUID decidedBy,
         Instant decidedAt,
-        String decisionNote) {}
+        String decisionNote,
+        String payload) {}

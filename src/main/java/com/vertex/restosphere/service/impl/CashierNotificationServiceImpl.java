@@ -122,7 +122,9 @@ public class CashierNotificationServiceImpl implements CashierNotificationServic
         return found.stream()
                 .map(
                         n -> {
-                            boolean decision = "REQUEST_DECIDED".equals(n.getKind());
+                            boolean decision =
+                                    "REQUEST_DECIDED".equals(n.getKind())
+                                            || "TABLE_CHANGE_REQUEST".equals(n.getKind());
                             return new CashierNotificationResponse(
                                     n.getId(),
                                     n.getKind(),

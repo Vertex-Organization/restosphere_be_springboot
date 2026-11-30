@@ -51,6 +51,7 @@ public class WaiterServiceImpl implements WaiterService {
     private final ApprovalRequestRepository approvals;
     private final BillingWorkflow billing;
     private final ServiceWorkflow events;
+    private final PendingTableChanges pendingChanges;
 
     @Override
     public void handle(String type, Map<String, Object> command, Employee waiter) {
@@ -211,6 +212,10 @@ public class WaiterServiceImpl implements WaiterService {
         if (session.getStatus() != TableSession.Status.OPEN)
             throw ApiException.conflict("Payment already requested");
         Bill bill = billing.bill(session);
+        pendingChanges.requirePayable(
+                bill.getSessions().stream()
+                        .map(TableSession::getId)
+                        .collect(java.util.stream.Collectors.toSet()));
         List<String> pendingTables =
                 bill.getSessions().stream()
                         .filter(s -> orderItems.existsByOrderSessionAndStatusIn(s, NOT_SERVED_YET))

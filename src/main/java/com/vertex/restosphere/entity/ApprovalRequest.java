@@ -37,7 +37,9 @@ public class ApprovalRequest extends BaseEntity {
         RESERVATION,
         BILL_ADJUSTMENT,
         PAYMENT_VOID,
-        MENU_STATUS
+        MENU_STATUS,
+        MERGE_TABLE,
+        SPLIT_TABLE
     }
 
     public enum Status {
@@ -79,4 +81,7 @@ public class ApprovalRequest extends BaseEntity {
     private String decisionNote;
 
     private Instant decidedAt;
+
+    @Column(columnDefinition = "text")
+    private String payload;
 }

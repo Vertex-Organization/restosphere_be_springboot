@@ -125,7 +125,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitMovesChosenItemsToANewBillAtAnotherFreeTable() {
-        var staff = ownWaiter();
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var keep = dish(a, "100000", 1);
         var move = dish(a, "40000", 2);
@@ -168,7 +168,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitMovesPartOfAQuantityIntoANewLine() {
-        var staff = ownWaiter();
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var line = bulkDish(a, "100000", 4, 1);
         var free = table(TableStatus.AVAILABLE);
@@ -194,7 +194,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitWithItemsMovesAWholeLineWhenQuantityMatches() {
-        var staff = ownWaiter();
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         dish(a, "100000", 1);
         var line = bulkDish(a, "40000", 3, 2);
@@ -214,7 +214,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitWithoutQuantityMovesTheWholeLine() {
-        var staff = ownWaiter();
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var line = bulkDish(a, "40000", 3, 2);
         var free = table(TableStatus.AVAILABLE);
@@ -229,7 +229,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitRejectsAnInvalidQuantityWith400() {
-        var staff = ownWaiter();
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var line = bulkDish(a, "100000", 4, 1);
         var free = table(TableStatus.AVAILABLE);
@@ -273,52 +273,6 @@ class TableSessionServiceTests {
     }
 
     @Test
-    void aWaiterCanOnlyMergeOrSplitSessionsTheyServe() {
-        var mine = session(table(TableStatus.AVAILABLE));
-        var item = dish(mine, "100000", 1);
-        var free = table(TableStatus.AVAILABLE);
-        var otherWaiter = user(Role.WAITER);
-        var foreign = session(table(TableStatus.AVAILABLE));
-        foreign.setWaiter(otherWaiter);
-
-        var merge =
-                assertThrows(
-                        ApiException.class,
-                        () -> service.merge(waiter.getId(), mine.getId(), foreign.getId()));
-        assertEquals(HttpStatus.FORBIDDEN, merge.getStatus());
-        var split =
-                assertThrows(
-                        ApiException.class,
-                        () ->
-                                service.split(
-                                        otherWaiter.getId(),
-                                        mine.getId(),
-                                        free.getId(),
-                                        whole(item),
-                                        1));
-        assertEquals(HttpStatus.FORBIDDEN, split.getStatus());
-        assertEquals(TableStatus.AVAILABLE, free.getStatus());
-    }
-
-    @Test
-    void waiterCannotMergeASharedBillContainingAnotherWaitersSession() {
-        var target = session(table(TableStatus.AVAILABLE));
-        var source = session(table(TableStatus.AVAILABLE));
-        var foreign = session(table(TableStatus.AVAILABLE));
-        foreign.setWaiter(user(Role.WAITER));
-        foreign.getBill().getSessions().remove(foreign);
-        foreign.setBill(source.getBill());
-        source.getBill().getSessions().add(foreign);
-
-        var error =
-                assertThrows(
-                        ApiException.class,
-                        () -> service.merge(waiter.getId(), target.getId(), source.getId()));
-        assertEquals(HttpStatus.FORBIDDEN, error.getStatus());
-        assertNotEquals(target.getBill().getId(), source.getBill().getId());
-    }
-
-    @Test
     void adminIsNotLimitedToTheirOwnSessions() {
         var a = session(table(TableStatus.AVAILABLE));
         var b = session(table(TableStatus.AVAILABLE));
@@ -328,12 +282,12 @@ class TableSessionServiceTests {
     }
 
     @Test
-    void receptionistCashierAndManagerCannotMergeOrSplit() {
+    void everyoneButAdminCannotMergeOrSplitDirectly() {
         var item = dish(session(table(TableStatus.AVAILABLE)), "100000", 1);
         var a = item.getOrder().getSession();
         var b = session(table(TableStatus.AVAILABLE));
         var free = table(TableStatus.AVAILABLE);
-        for (var role : List.of(Role.RECEPTIONIST, Role.CASHIER, Role.MANAGER)) {
+        for (var role : List.of(Role.WAITER, Role.RECEPTIONIST, Role.CASHIER, Role.MANAGER)) {
             var staff = user(role);
             var merge =
                     assertThrows(
@@ -360,7 +314,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitNeedsAGuestCountThatLeavesAtLeastOneGuestAtEachTable() {
-        var staff = ownWaiter();
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var move = dish(a, "40000", 1);
         var free = table(TableStatus.AVAILABLE);
@@ -381,7 +335,7 @@ class TableSessionServiceTests {
 
     @Test
     void splitRejectsBusyTableAndForeignOrCancelledItems() {
-        var staff = ownWaiter();
+        var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
         var other = session(table(TableStatus.AVAILABLE));
         var mine = dish(a, "100000", 1);
