@@ -213,6 +213,32 @@ class TableSessionServiceTests {
     }
 
     @Test
+    void splitWithoutItemsOpensAnEmptySessionOnTheFreeTable() {
+        var staff = user(Role.ADMIN);
+        var a = session(table(TableStatus.AVAILABLE));
+        var line = bulkDish(a, "40000", 3, 2);
+        var free = table(TableStatus.AVAILABLE);
+
+        var none = service.split(staff.getId(), a.getId(), free.getId(), List.of(), 1);
+        assertEquals(TableStatus.OCCUPIED, free.getStatus());
+        var fresh = db.get(TableSession.class, none.sessionId().toString());
+        assertEquals(1, fresh.getGuestCount());
+        assertEquals(1, a.getGuestCount());
+        assertEquals(0, db.query(Order.class, "from Order o where o.session=?1", fresh).size());
+        assertEquals(0, BigDecimal.ZERO.compareTo(fresh.getBill().getTotal()));
+        assertNotEquals(a.getBill().getId(), fresh.getBill().getId());
+        assertEquals(0, new BigDecimal("3").compareTo(line.getQuantity()));
+        assertEquals(a.getId(), line.getOrder().getSession().getId());
+
+        var other = table(TableStatus.AVAILABLE);
+        var b = session(table(TableStatus.AVAILABLE));
+        b.setGuestCount(3);
+        var viaNull = service.split(staff.getId(), b.getId(), other.getId(), null, 1);
+        var created = db.get(TableSession.class, viaNull.sessionId().toString());
+        assertEquals(0, db.query(Order.class, "from Order o where o.session=?1", created).size());
+    }
+
+    @Test
     void splitWithoutQuantityMovesTheWholeLine() {
         var staff = user(Role.ADMIN);
         var a = session(table(TableStatus.AVAILABLE));
@@ -263,11 +289,10 @@ class TableSessionServiceTests {
     }
 
     @Test
-    void splitRequestUsesItemsOrLegacyItemIdsAndNeedsOne() {
+    void splitRequestUsesItemsOrLegacyItemIdsAndItemsAreOptional() {
         var target = UUID.randomUUID();
         var none = new SplitSessionRequest(target, null, null, 1);
-        var error = assertThrows(ApiException.class, none::lines);
-        assertEquals(HttpStatus.BAD_REQUEST, error.getStatus());
+        assertTrue(none.lines().isEmpty());
         var legacy = new SplitSessionRequest(target, List.of(UUID.randomUUID()), null, 1);
         assertNull(legacy.lines().get(0).quantity());
     }

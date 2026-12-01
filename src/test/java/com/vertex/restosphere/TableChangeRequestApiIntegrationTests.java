@@ -148,7 +148,7 @@ class TableChangeRequestApiIntegrationTests extends CashierApiTestBase {
         send(HttpMethod.POST, merge, managerToken, mergeBody(b)).andExpect(status().isForbidden());
         send(HttpMethod.POST, split, cashierToken, splitBody(a, free, "1")).andExpect(status().isForbidden());
         send(HttpMethod.POST, merge, waiterToken, "{}").andExpect(status().isBadRequest());
-        send(HttpMethod.POST, split, waiterToken, "{\"targetTableId\":\"%s\",\"guestCount\":1,\"items\":[]}".formatted(free.getId()))
+        send(HttpMethod.POST, split, waiterToken, "{\"targetTableId\":\"%s\",\"guestCount\":0,\"items\":[]}".formatted(free.getId()))
                 .andExpect(status().isBadRequest());
         send(HttpMethod.POST, split, waiterToken, splitBody(a, free, "1.5")).andExpect(status().isBadRequest());
         assertThat(count("select count(r) from ApprovalRequest r where r.targetType = 'TABLE_SESSION'")).isZero();

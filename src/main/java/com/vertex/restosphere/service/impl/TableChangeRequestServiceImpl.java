@@ -2,6 +2,7 @@ package com.vertex.restosphere.service.impl;
 
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.dto.request.ApprovalDecisionRequest;
+import com.vertex.restosphere.dto.request.SplitItemRequest;
 import com.vertex.restosphere.dto.request.TableMergeRequest;
 import com.vertex.restosphere.dto.request.TableSplitRequest;
 import com.vertex.restosphere.dto.response.TableChangeRequestResponse;
@@ -17,6 +18,7 @@ import com.vertex.restosphere.service.ServiceWorkflow;
 import com.vertex.restosphere.service.TableChangeRequestService;
 import com.vertex.restosphere.service.WorkspaceCommit;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -72,9 +74,10 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.WAITER);
         restaurantLock.acquire();
         pending.requireNone(sessionId);
+        List<SplitItemRequest> items = req.items() == null ? List.of() : req.items();
         var plan =
                 changes.checkSplit(
-                        user, sessionId, req.targetTableId(), req.items(), req.guestCount());
+                        user, sessionId, req.targetTableId(), items, req.guestCount());
         ApprovalRequest r =
                 create(
                         ApprovalRequest.Type.SPLIT_TABLE,
@@ -82,7 +85,7 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
                         reasonOr(req.reason(), "Tách bàn"),
                         PendingTableChanges.write(
                                 new PendingTableChanges.SplitPayload(
-                                        req.targetTableId(), req.guestCount(), req.items())),
+                                        req.targetTableId(), req.guestCount(), items)),
                         user);
         announce(
                 r,

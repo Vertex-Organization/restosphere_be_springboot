@@ -97,7 +97,7 @@ public class TableChanges {
             throw ApiException.badRequest("Hãy chọn một bàn trống khác để tách.");
         }
         requireVacant(table, "Bàn được chọn không trống.");
-        List<SplitLine> lines = movableItems(from, items);
+        List<SplitLine> lines = items == null ? List.of() : movableItems(from, items);
         if (guestCount < 1 || guestCount >= from.getGuestCount()) {
             throw ApiException.badRequest(
                     "guestCount",
@@ -123,14 +123,16 @@ public class TableChanges {
         session.setStartedAt(Instant.now());
         sessions.save(session);
 
-        Order order = new Order();
-        order.setSession(session);
-        order.setWaiter(from.getWaiter());
-        order.setStatus(Order.Status.SUBMITTED);
-        order.setRoundNumber(1);
-        order.setSubmittedAt(Instant.now());
-        orders.save(order);
-        plan.lines().forEach(line -> moveLine(line, order));
+        if (!plan.lines().isEmpty()) {
+            Order order = new Order();
+            order.setSession(session);
+            order.setWaiter(from.getWaiter());
+            order.setStatus(Order.Status.SUBMITTED);
+            order.setRoundNumber(1);
+            order.setSubmittedAt(Instant.now());
+            orders.save(order);
+            plan.lines().forEach(line -> moveLine(line, order));
+        }
 
         plan.table().setStatus(TableStatus.OCCUPIED);
         billing.recalculate(old);

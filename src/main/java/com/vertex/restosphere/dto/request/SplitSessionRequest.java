@@ -1,6 +1,5 @@
 package com.vertex.restosphere.dto.request;
 
-import com.vertex.restosphere.exception.ApiException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -21,6 +20,6 @@ public record SplitSessionRequest(
         if (itemIds != null && !itemIds.isEmpty()) {
             return itemIds.stream().map(id -> new SplitItemRequest(id, null)).toList();
         }
-        throw ApiException.badRequest("items", "Hãy chọn ít nhất một món để tách.");
+        return List.of();
     }
 }

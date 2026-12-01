@@ -479,6 +479,36 @@ class TableChangeRequestTests {
     }
 
     @Test
+    void splitWithoutItemsIsRequestedAndApprovedWithAnEmptyBill() {
+        var a = openSession();
+        dish(a, "100000");
+        var free = table(TableStatus.AVAILABLE);
+        var manager = user(Role.MANAGER);
+
+        var res =
+                requests.requestSplit(
+                        waiter.getId(),
+                        a.getId(),
+                        new TableSplitRequest(free.getId(), 1, null, null));
+
+        assertTrue(res.items().isEmpty());
+        assertTrue(stored(res.id()).getPayload().contains("\"items\":[]"));
+        assertEquals(TableStatus.AVAILABLE, free.getStatus());
+
+        managerApprovals.decide(manager.getId(), res.id(), new ApprovalDecisionRequest(true, null));
+
+        assertEquals(TableStatus.OCCUPIED, free.getStatus());
+        assertEquals(2, a.getGuestCount());
+        var moved =
+                db.query(TableSession.class, "from TableSession s where s.table=?1", free).get(0);
+        assertEquals(1, moved.getGuestCount());
+        assertEquals(
+                0, db.query(Order.class, "from Order o where o.session=?1", moved).size());
+        assertEquals(0, BigDecimal.ZERO.compareTo(moved.getBill().getTotal()));
+        assertNotEquals(a.getBill().getId(), moved.getBill().getId());
+    }
+
+    @Test
     void rejectingNeedsAFiveToTwoHundredCharacterReason() {
         var a = openSession();
         var b = openSession();
