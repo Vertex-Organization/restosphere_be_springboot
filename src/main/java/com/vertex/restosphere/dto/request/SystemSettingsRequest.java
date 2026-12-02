@@ -16,6 +16,7 @@ public record SystemSettingsRequest(
         @NotNull @Min(5) @Max(60) Integer tableHoldMinutes,
         @NotNull @Min(5) @Max(120) Integer noShowMinutes,
         @NotNull @Min(0) @Max(60) Integer bufferMinutes,
+        @NotNull @Min(1) @Max(365) Integer bookingWindowDays,
         @NotNull @Valid Billing billing,
         @NotNull String timezone,
         @NotNull String currency,

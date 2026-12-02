@@ -170,12 +170,14 @@ class ManagerReservationApiIntegrationTests {
                         "until",
                         "tableId",
                         "tableCode",
+                        "tableIds",
                         "status",
                         "employeeId",
                         "note",
                         "preorder");
         assertThat(json.get("tableId")).isEqualTo(t.getId().toString());
         assertThat(json.get("tableCode")).isEqualTo("M4-L1");
+        assertThat(json.get("tableIds")).isEqualTo(List.of(t.getId().toString()));
         assertThat(json.get("areaName")).isEqualTo("M4 Khu A");
         assertThat(json.get("email")).isEqualTo("");
         assertThat(json.get("note")).isEqualTo("");
@@ -196,6 +198,7 @@ class ManagerReservationApiIntegrationTests {
         assertThat(other.get("employeeId")).isEqualTo("");
         assertThat(other.get("tableId")).isNull();
         assertThat(other.get("tableCode")).isNull();
+        assertThat(other.get("tableIds")).isEqualTo(List.of());
 
         // Sap xep theo startsAt tang dan.
         List<String> at = JsonPath.read(body, "$[*].at");
@@ -307,6 +310,42 @@ class ManagerReservationApiIntegrationTests {
                                                     + ": M4-C1 → M4-C2. "
                                                     + REASON);
                         });
+    }
+
+    @Test
+    void combinedTablesAreListedAndMovedToOneTable() throws Exception {
+        RestaurantTable first = table("M4-G1", areaA, 4, TableStatus.AVAILABLE);
+        RestaurantTable second = table("M4-G2", areaA, 4, TableStatus.AVAILABLE);
+        RestaurantTable big = table("M4-G3", areaA, 8, TableStatus.AVAILABLE);
+        Reservation r = reservation(areaA, future(3, 20), 8, Reservation.Status.CONFIRMED);
+        assignTable(r, first);
+        assignTable(r, second);
+
+        String body =
+                mockMvc.perform(get(URL).header(HttpHeaders.AUTHORIZATION, token))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertThat(byId(body, r.getId()).get("tableIds"))
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                .containsExactlyInAnyOrder(first.getId().toString(), second.getId().toString());
+
+        change(r.getId(), first.getId(), REASON).andExpect(status().isConflict());
+        change(r.getId(), big.getId(), REASON)
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.tableIds")
+                                .value(org.hamcrest.Matchers.contains(big.getId().toString())));
+        assertThat(auditLogs.findAll())
+                .singleElement()
+                .satisfies(
+                        a ->
+                                assertThat(a.getDescription())
+                                        .matches(
+                                                "Điều chỉnh "
+                                                        + r.getCode()
+                                                        + ": M4-G[12] \\+ M4-G[12] → M4-G3\\. .*"));
     }
 
     @Test

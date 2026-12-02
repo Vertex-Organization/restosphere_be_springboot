@@ -7,6 +7,7 @@ import com.vertex.restosphere.entity.*;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.mapper.ReservationMapper;
 import com.vertex.restosphere.service.BillingWorkflow;
+import com.vertex.restosphere.service.ClosedDayService;
 import com.vertex.restosphere.service.PayosPayments;
 import com.vertex.restosphere.service.ReservationWorkflow;
 import com.vertex.restosphere.service.ServiceWorkflow;
@@ -28,6 +29,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     private final ReservationMapper mapper;
     private final BillingWorkflow billing;
     private final PayosLinks links;
+    private final ClosedDayService closedDays;
     // Lazy: PayosPayments confirms reservations through this class, so a direct reference loops.
     private final org.springframework.beans.factory.ObjectProvider<PayosPayments> payosPayments;
     static final Map<String, String> HISTORY_LABELS =
@@ -46,6 +48,11 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     static final int EARLY_CHECK_IN_MINUTES = 60;
     static final BigDecimal DEPOSIT_RATE = new BigDecimal("0.5");
     static final int DEPOSIT_WINDOW_MINUTES = 15;
+    static final int LARGE_GROUP_GUESTS = 20;
+    static final int LARGE_GROUP_NOTICE_HOURS = 24;
+    static final int NO_TABLE_WARNING_MINUTES = 30;
+    static final String NO_TABLE_WARNING = "no-table-warning";
+    static final String DUPLICATE_FIELD = "duplicate";
     static final java.util.regex.Pattern HOURS =
             java.util.regex.Pattern.compile(
                     "(\\d{1,2})[:h](\\d{2})\\s*[-–]\\s*(\\d{1,2})[:h](\\d{2})");
@@ -72,6 +79,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 hours == null ? null : hours[1],
                 "earlyCheckInMinutes",
                 EARLY_CHECK_IN_MINUTES,
+                "largeGroupGuests",
+                LARGE_GROUP_GUESTS,
+                "largeGroupNoticeHours",
+                LARGE_GROUP_NOTICE_HOURS,
                 "onlineReservations",
                 s.isOnlineReservations(),
                 "bufferMinutes",
@@ -80,6 +91,22 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 s.getNoShowMinutes(),
                 "tableHoldMinutes",
                 s.getHoldMinutes(),
+                "bookingWindowDays",
+                s.getBookingWindowDays(),
+                "lastBookableDate",
+                lastBookableDate(s, Instant.now()).toString(),
+                "closedDays",
+                closedDays.upcoming(LocalDate.now(ZoneId.of(s.getTimezone()))).stream()
+                        .map(
+                                d ->
+                                        map(
+                                                "startDate",
+                                                d.startDate().toString(),
+                                                "endDate",
+                                                d.endDate().toString(),
+                                                "reason",
+                                                d.reason()))
+                        .toList(),
                 "timezone",
                 s.getTimezone(),
                 "areas",
@@ -124,6 +151,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                                 ? Reservation.Source.WALK_IN
                                 : Reservation.Source.PHONE);
         fill(r, input, web, walkIn);
+        var duplicates = web ? overlappingSamePhone(r) : List.<Reservation>of();
+        if (!duplicates.isEmpty() && !Boolean.TRUE.equals(input.get("confirmDuplicate")))
+            throw duplicateConflict(duplicates.getFirst());
         r.setCode(newCode(Instant.now()));
         db.save(r);
         history(
@@ -131,6 +161,14 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 actor,
                 "CREATED",
                 walkIn ? "Khách trực tiếp đã đến" : web ? "Khách đặt bàn qua web" : "Tạo lịch đặt");
+        if (!duplicates.isEmpty())
+            history(
+                    r,
+                    null,
+                    "duplicate-phone",
+                    "Khách xác nhận đặt thêm dù trùng giờ với "
+                            + String.join(
+                                    ", ", duplicates.stream().map(Reservation::getCode).toList()));
         var tableIds = tableIds(input);
         if (walkIn && tableIds.isEmpty())
             throw invalid("tableId", "Chọn bàn trống cho khách trực tiếp.");
@@ -153,6 +191,30 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             if (!web && !Boolean.TRUE.equals(input.get("counter"))) tryOpenDepositLink(r, actor);
         }
         return r;
+    }
+
+    // Not a block: a second overlapping web booking on one phone is usually a double submit, so the
+    // guest is asked once; the other booking's code is never revealed to an anonymous caller.
+    private List<Reservation> overlappingSamePhone(Reservation r) {
+        return db.query(
+                Reservation.class,
+                "from Reservation o where o.phone in ?1 and o.status in ?2 and o.startsAt<?3 and"
+                        + " o.endsAt>?4 order by o.startsAt",
+                phoneVariants(r.getPhone()),
+                ACTIVE,
+                r.getEndsAt(),
+                r.getStartsAt());
+    }
+
+    private ApiException duplicateConflict(Reservation other) {
+        var at =
+                other.getStartsAt()
+                        .atZone(ZoneId.of(db.lock().getTimezone()))
+                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM"));
+        return new ApiException(
+                org.springframework.http.HttpStatus.CONFLICT,
+                "Số điện thoại này đã có lịch đặt lúc " + at + " trùng khung giờ.",
+                DUPLICATE_FIELD);
     }
 
     // Online deposits go through payOS only: if it is down the booking is refused, not left unpaid.
@@ -193,6 +255,47 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         if (subtotal.signum() <= 0) return;
         r.setDepositAmount(whole(subtotal.multiply(DEPOSIT_RATE)));
         r.setDepositDueAt(Instant.now().plus(Duration.ofMinutes(DEPOSIT_WINDOW_MINUTES)));
+    }
+
+    // Counted in calendar days of the restaurant: with 7 days, today 26/11 allows any time on
+    // 03/12.
+    public static LocalDate lastBookableDate(RestaurantSettings s, Instant now) {
+        return now.atZone(ZoneId.of(s.getTimezone()))
+                .toLocalDate()
+                .plusDays(s.getBookingWindowDays());
+    }
+
+    private void requireWithinBookingWindow(Instant start, String field) {
+        var s = db.lock();
+        var last = lastBookableDate(s, Instant.now());
+        if (start.atZone(ZoneId.of(s.getTimezone())).toLocalDate().isAfter(last))
+            throw invalid(
+                    field,
+                    "Chỉ nhận đặt bàn đến hết ngày "
+                            + last.format(
+                                    java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                            + " (tối đa "
+                            + s.getBookingWindowDays()
+                            + " ngày tới).");
+    }
+
+    private void requireOpenDay(Instant start, String field) {
+        var day = start.atZone(ZoneId.of(db.lock().getTimezone())).toLocalDate();
+        closedDays
+                .covering(day)
+                .ifPresent(
+                        closed -> {
+                            throw invalid(
+                                    field,
+                                    "Nhà hàng nghỉ ngày "
+                                            + day.format(
+                                                    java.time.format.DateTimeFormatter.ofPattern(
+                                                            "dd/MM/yyyy"))
+                                            + (closed.reason().isEmpty()
+                                                    ? ""
+                                                    : " (" + closed.reason() + ")")
+                                            + ", vui lòng chọn ngày khác.");
+                        });
     }
 
     // RS-ddMMyy-NNN: booking creation date (restaurant timezone) + sequence; never changes, even if
@@ -263,11 +366,22 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             throw invalid(startField, "Ngày giờ đặt bàn không hợp lệ.");
         }
         boolean moved = r.getStartsAt() == null || !start.equals(r.getStartsAt());
-        if (moved && start.isBefore(Instant.now().minusSeconds(walkIn ? 1800 : 60))
-                || start.isAfter(Instant.now().plus(Duration.ofDays(365))))
+        String dateField = text(input, "startsAt").isEmpty() ? "date" : "startsAt";
+        if (moved && start.isBefore(Instant.now().minusSeconds(walkIn ? 1800 : 60)))
+            throw invalid(dateField, "Không đặt bàn vào thời điểm đã qua.");
+        if (moved) requireWithinBookingWindow(start, dateField);
+        if (moved) requireOpenDay(start, dateField);
+        if (web
+                && moved
+                && r.getGuestCount() >= LARGE_GROUP_GUESTS
+                && start.isBefore(Instant.now().plus(Duration.ofHours(LARGE_GROUP_NOTICE_HOURS))))
             throw invalid(
-                    text(input, "startsAt").isEmpty() ? "date" : "startsAt",
-                    "Không đặt bàn vào thời điểm đã qua hoặc quá 365 ngày tới.");
+                    startField,
+                    "Đoàn từ "
+                            + LARGE_GROUP_GUESTS
+                            + " khách vui lòng đặt trước ít nhất "
+                            + LARGE_GROUP_NOTICE_HOURS
+                            + " giờ.");
         int duration =
                 input.containsKey(web ? "durationMinutes" : "duration")
                         ? integer(input, web ? "durationMinutes" : "duration", 15, 720)
@@ -473,8 +587,63 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             }
         }
         int unpaid = cancelUnpaidDeposits(now);
-        if (!late.isEmpty() || released > 0 || unpaid > 0) s.setRevision(s.getRevision() + 1);
-        return late.size() + released + unpaid;
+        int seated = assignTablesBeforeArrival(now);
+        if (!late.isEmpty() || released > 0 || unpaid > 0 || seated > 0)
+            s.setRevision(s.getRevision() + 1);
+        return late.size() + released + unpaid + seated;
+    }
+
+    // Runs every minute: a booking still without a table gets the first table that frees up, and
+    // reception is warned once when the window opens.
+    int assignTablesBeforeArrival(Instant now) {
+        var upcoming =
+                db.query(
+                        Reservation.class,
+                        "from Reservation r where r.status in ?1 and r.startsAt>?2 and"
+                                + " r.startsAt<=?3 and not exists (select 1 from ReservationTable"
+                                + " a where a.reservation=r) order by r.startsAt, r.createdAt",
+                        List.of(Reservation.Status.PENDING, Reservation.Status.CONFIRMED),
+                        now,
+                        now.plusSeconds(NO_TABLE_WARNING_MINUTES * 60L));
+        int assigned = 0;
+        for (var r : upcoming) {
+            if (r.awaitingDeposit()) continue;
+            try {
+                autoAssign(r);
+            } catch (ApiException e) {
+                warnNoTable(r);
+                continue;
+            }
+            assigned++;
+            var codes = assignments(r).stream().map(a -> a.getTable().getCode()).toList();
+            history(r, null, "auto-assign", "Tự xếp bàn trống " + String.join(", ", codes));
+            service.notify(
+                    Role.RECEPTIONIST,
+                    "TABLE_AUTO_ASSIGNED",
+                    "Đã xếp bàn " + String.join(", ", codes),
+                    r.getCode() + " · " + r.getCustomerName(),
+                    id(r));
+        }
+        return assigned;
+    }
+
+    private void warnNoTable(Reservation r) {
+        boolean warned =
+                !db.query(
+                                AuditLog.class,
+                                "from AuditLog h where h.targetType='RESERVATION' and"
+                                        + " h.targetId=?1 and h.action=?2",
+                                r.getId(),
+                                NO_TABLE_WARNING)
+                        .isEmpty();
+        if (warned) return;
+        history(r, null, NO_TABLE_WARNING, "Sắp đến giờ hẹn nhưng chưa có bàn trống.");
+        service.notify(
+                Role.RECEPTIONIST,
+                "NO_TABLE_SOON",
+                "Sắp đến giờ hẹn nhưng chưa có bàn",
+                r.getCode() + " · " + r.getCustomerName() + " · hệ thống sẽ xếp bàn trống đầu tiên",
+                id(r));
     }
 
     @Override
@@ -613,45 +782,92 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     }
 
     void ensureFree(Reservation r, RestaurantTable table, Instant start, Instant end) {
-        long buffer = db.lock().getBufferMinutes() * 60L;
-        boolean clash =
-                db
-                        .query(
-                                ReservationTable.class,
-                                "from ReservationTable a where a.table=?1 and a.reservation.status"
-                                        + " in ?2 and a.reservation.startsAt<?3 and"
-                                        + " a.reservation.endsAt>?4",
-                                table,
-                                ACTIVE,
-                                end.plusSeconds(buffer),
-                                start.minusSeconds(buffer))
-                        .stream()
-                        .anyMatch(a -> !a.getReservation().equals(r));
-        if (clash) throw ApiException.conflict("Bàn đã có lịch khác trùng khung giờ này.");
+        if (clashes(r, table, start, end))
+            throw ApiException.conflict("Bàn đã có lịch khác trùng khung giờ này.");
     }
 
+    private boolean clashes(Reservation r, RestaurantTable table, Instant start, Instant end) {
+        long buffer = db.lock().getBufferMinutes() * 60L;
+        return db
+                .query(
+                        ReservationTable.class,
+                        "from ReservationTable a where a.table=?1 and a.reservation.status"
+                                + " in ?2 and a.reservation.startsAt<?3 and"
+                                + " a.reservation.endsAt>?4",
+                        table,
+                        ACTIVE,
+                        end.plusSeconds(buffer),
+                        start.minusSeconds(buffer))
+                .stream()
+                .anyMatch(a -> !a.getReservation().equals(r));
+    }
+
+    // The smallest single table that seats everyone; otherwise the fewest free tables of one area.
     void autoAssign(Reservation r) {
-        var tables =
+        int guests = r.getGuestCount();
+        var candidates =
                 r.getArea() == null
                         ? db.query(
                                 RestaurantTable.class,
                                 "from RestaurantTable t where t.area.active = true and"
-                                        + " t.capacity>=?1 order by t.capacity",
-                                r.getGuestCount())
+                                        + " t.status<>?1 order by t.capacity, t.code",
+                                TableStatus.OUT_OF_SERVICE)
                         : db.query(
                                 RestaurantTable.class,
-                                "from RestaurantTable t where t.area=?1 and t.capacity>=?2 order"
-                                        + " by t.capacity",
+                                "from RestaurantTable t where t.area=?1 and t.area.active = true"
+                                        + " and t.status<>?2 order by t.capacity, t.code",
                                 r.getArea(),
-                                r.getGuestCount());
-        for (var t : tables) {
-            try {
-                assign(r, id(t));
-                return;
-            } catch (ApiException ignored) {
+                                TableStatus.OUT_OF_SERVICE);
+        var free =
+                candidates.stream()
+                        .filter(t -> !clashes(r, t, r.getStartsAt(), r.getEndsAt()))
+                        .toList();
+        var single = free.stream().filter(t -> t.getCapacity() >= guests).findFirst();
+        if (single.isPresent()) {
+            assign(r, id(single.get()));
+            return;
+        }
+        var combined = combineTables(free, guests);
+        if (combined.isEmpty())
+            throw ApiException.conflict("Không còn bàn trống đủ chỗ trong khung giờ này.");
+        assign(r, combined.stream().map(t -> id(t)).toList());
+        String codes = String.join(", ", combined.stream().map(RestaurantTable::getCode).toList());
+        history(r, null, "assign", "Tự ghép bàn " + codes + ", cần kiểm tra vị trí bàn.");
+        service.notify(
+                Role.RECEPTIONIST,
+                "TABLES_COMBINED",
+                "Đã tự ghép bàn cho đoàn",
+                r.getCode() + " · " + guests + " khách · " + codes,
+                id(r));
+    }
+
+    // Largest tables first per area; picks the area needing fewest tables, then fewest spare seats.
+    static List<RestaurantTable> combineTables(List<RestaurantTable> free, int guests) {
+        List<RestaurantTable> best = List.of();
+        int bestSpare = Integer.MAX_VALUE;
+        var byArea = new LinkedHashMap<UUID, List<RestaurantTable>>();
+        for (var t : free)
+            byArea.computeIfAbsent(t.getArea().getId(), k -> new ArrayList<>()).add(t);
+        for (var tables : byArea.values()) {
+            var picked = new ArrayList<RestaurantTable>();
+            int seats = 0;
+            for (var t : tables.reversed()) {
+                if (seats >= guests) break;
+                picked.add(t);
+                seats += t.getCapacity();
+            }
+            if (seats < guests) continue;
+            int spare = seats - guests;
+            boolean better =
+                    best.isEmpty()
+                            || picked.size() < best.size()
+                            || (picked.size() == best.size() && spare < bestSpare);
+            if (better) {
+                best = picked;
+                bestSpare = spare;
             }
         }
-        throw ApiException.conflict("Không còn bàn trống đủ chỗ trong khung giờ này.");
+        return best;
     }
 
     static final List<Reservation.Status> ACTIVE =
@@ -745,6 +961,11 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             }
             case "reject" -> {
                 require(r, Reservation.Status.PENDING);
+                // The guest kept their side; refusing after taking the money needs a manager.
+                if (paidDeposit(r))
+                    throw ApiException.conflict(
+                            "Đơn đã nhận cọc, không thể từ chối. Hãy xếp bàn hoặc nhờ quản lý"
+                                    + " duyệt.");
                 required(c, "reason", 1000);
                 r.setStatus(Reservation.Status.REJECTED);
                 mailer.send(

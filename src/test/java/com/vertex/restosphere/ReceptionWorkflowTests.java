@@ -11,6 +11,7 @@ import com.vertex.restosphere.service.impl.ReservationMailer;
 import com.vertex.restosphere.service.impl.ReservationWorkflowImpl;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -603,6 +604,296 @@ class ReceptionWorkflowTests {
                 "seating now would overlap the next booking on this table");
     }
 
+    @Test
+    void largeWebGroupNeedsOneDayNotice() {
+        var area = area("Group");
+        table(area, 20);
+        table(area, 20);
+        db.lock().setOpeningHours(null);
+        var soon = LocalDateTime.now(ZoneId.of(db.lock().getTimezone())).plusHours(3);
+        var group = groupInput(soon, area, 20);
+        assertThrows(ApiException.class, () -> reservations.createPublic(group));
+        assertDoesNotThrow(() -> reservations.createPublic(groupInput(soon, area, 19)));
+        assertDoesNotThrow(() -> reservations.createPublic(groupInput(soon.plusDays(2), area, 20)));
+    }
+
+    @Test
+    void bookingWindowAllowsTheWholeLastDayOnEveryChannel() {
+        var area = area("Window");
+        var t = table(area, 4);
+        table(area, 4);
+        var reception = user(Role.RECEPTIONIST);
+        var s = db.lock();
+        s.setOpeningHours(null);
+        s.setBookingWindowDays(7);
+        var zone = ZoneId.of(s.getTimezone());
+        var last = LocalDate.now(zone).plusDays(7);
+        assertEquals(last, ReservationWorkflowImpl.lastBookableDate(s, Instant.now()));
+        assertEquals(last.toString(), reservations.settings().get("lastBookableDate"));
+        assertEquals(7, reservations.settings().get("bookingWindowDays"));
+
+        var lastNight = groupInput(last.atTime(23, 0), area, 2);
+        assertDoesNotThrow(() -> reservations.createPublic(lastNight));
+        var tooFar = groupInput(last.plusDays(1).atTime(0, 30), area, 3);
+        var web = assertThrows(ApiException.class, () -> reservations.createPublic(tooFar));
+        assertEquals(400, web.getStatus().value());
+        assertEquals("date", web.getField());
+        assertTrue(
+                web.getMessage().contains(last.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))));
+
+        int beyond = (int) java.time.Duration.ofDays(9).toSeconds();
+        var phone =
+                assertThrows(
+                        ApiException.class,
+                        () -> staffBooking(reception, area, t, beyond, 60, "0905000001"));
+        assertEquals("startsAt", phone.getField());
+
+        var booking = staffBooking(reception, area, t, 3600, 60, "0905000002");
+        var moved =
+                map(
+                        "customer",
+                        map("name", "S", "phone", "0905000002"),
+                        "startsAt",
+                        Instant.now().plusSeconds(beyond).toString(),
+                        "guests",
+                        2,
+                        "duration",
+                        60,
+                        "areaId",
+                        id(area),
+                        "tableId",
+                        id(t));
+        assertThrows(
+                ApiException.class,
+                () -> run(reception, "type", "edit", "id", id(booking), "input", moved));
+
+        s.setBookingWindowDays(30);
+        assertDoesNotThrow(() -> reservations.createPublic(tooFar));
+        s.setBookingWindowDays(7);
+    }
+
+    @Test
+    void closureTodayRejectsWalkInWithoutMutatingBookingsOrSessions() {
+        var area = area("Closed today");
+        var t = table(area, 4);
+        var reception = user(Role.RECEPTIONIST);
+        var settings = db.lock();
+        settings.setOpeningHours(null);
+        var today = LocalDate.now(ZoneId.of(settings.getTimezone()));
+        var day = new ClosedDay();
+        day.setStartDate(today);
+        day.setEndDate(today);
+        db.save(day);
+        db.flush();
+        var beforeBookings = db.query(Reservation.class, "from Reservation").size();
+        var beforeSessions = db.query(TableSession.class, "from TableSession").size();
+        var input =
+                map(
+                        "customer",
+                        map("name", "Guest", "phone", "0906000099"),
+                        "startsAt",
+                        Instant.now().toString(),
+                        "guests",
+                        2,
+                        "duration",
+                        60,
+                        "areaId",
+                        id(area),
+                        "tableId",
+                        id(t));
+        var error =
+                assertThrows(
+                        ApiException.class,
+                        () -> run(reception, "type", "create", "walkIn", true, "input", input));
+        assertEquals(400, error.getStatus().value());
+        assertEquals("startsAt", error.getField());
+        assertTrue(error.getMessage().contains("Nhà hàng nghỉ ngày"));
+        assertEquals(beforeBookings, db.query(Reservation.class, "from Reservation").size());
+        assertEquals(beforeSessions, db.query(TableSession.class, "from TableSession").size());
+        assertEquals(TableStatus.AVAILABLE, t.getStatus());
+    }
+
+    @Test
+    void closedDaysBlockEveryChannelIndependentlyOfTheOnlineSwitch() {
+        var area = area("Closed");
+        var t = table(area, 4);
+        table(area, 4);
+        var reception = user(Role.RECEPTIONIST);
+        var s = db.lock();
+        s.setOpeningHours(null);
+        s.setBookingWindowDays(30);
+        s.setOnlineReservations(true);
+        var zone = ZoneId.of(s.getTimezone());
+        var closed = LocalDate.now(zone).plusDays(3);
+        var day = new ClosedDay();
+        day.setStartDate(closed);
+        day.setEndDate(closed.plusDays(1));
+        day.setReason("Nghỉ lễ");
+        db.save(day);
+        db.flush();
+
+        var web =
+                assertThrows(
+                        ApiException.class,
+                        () -> reservations.createPublic(groupInput(closed.atTime(19, 0), area, 2)));
+        assertEquals(400, web.getStatus().value());
+        assertEquals("date", web.getField());
+        assertTrue(web.getMessage().contains("Nghỉ lễ"), web.getMessage());
+        assertThrows(
+                ApiException.class,
+                () ->
+                        reservations.createPublic(
+                                groupInput(closed.plusDays(1).atTime(12, 0), area, 3)));
+        assertDoesNotThrow(
+                () ->
+                        reservations.createPublic(
+                                groupInput(closed.plusDays(2).atTime(19, 0), area, 4)));
+
+        int toClosed =
+                (int)
+                        java.time.Duration.between(Instant.now(), closed.atTime(19, 0).atZone(zone))
+                                .toSeconds();
+        var phone =
+                assertThrows(
+                        ApiException.class,
+                        () -> staffBooking(reception, area, t, toClosed, 60, "0906000001"));
+        assertEquals("startsAt", phone.getField());
+        var booking = staffBooking(reception, area, t, 3600, 60, "0906000002");
+        var moved =
+                map(
+                        "customer",
+                        map("name", "S", "phone", "0906000002"),
+                        "startsAt",
+                        closed.atTime(19, 0).atZone(zone).toInstant().toString(),
+                        "guests",
+                        2,
+                        "duration",
+                        60,
+                        "areaId",
+                        id(area),
+                        "tableId",
+                        id(t));
+        var originalStart = booking.getStartsAt();
+        var originalCount = db.query(Reservation.class, "from Reservation").size();
+        assertThrows(
+                ApiException.class,
+                () -> run(reception, "type", "edit", "id", id(booking), "input", moved));
+        assertEquals(originalStart, booking.getStartsAt());
+        moved.put("counter", true);
+        var counter =
+                assertThrows(
+                        ApiException.class, () -> run(reception, "type", "create", "input", moved));
+        assertEquals("startsAt", counter.getField());
+        assertEquals(originalCount, db.query(Reservation.class, "from Reservation").size());
+        s.setOpeningHours("17:00 - 03:00");
+        var midnight = groupInput(closed.atStartOfDay(), area, 2);
+        assertThrows(ApiException.class, () -> reservations.createPublic(midnight));
+        midnight.put("startsAt", closed.atStartOfDay(zone).toInstant().toString());
+        assertThrows(ApiException.class, () -> reservations.createPublic(midnight));
+        s.setOpeningHours(null);
+
+        @SuppressWarnings("unchecked")
+        var listed = (List<Map<String, Object>>) reservations.settings().get("closedDays");
+        assertTrue(
+                listed.stream()
+                        .anyMatch(
+                                d ->
+                                        closed.toString().equals(d.get("startDate"))
+                                                && "Nghỉ lễ".equals(d.get("reason"))));
+
+        s.setOnlineReservations(false);
+        var off =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                reservations.createPublic(
+                                        groupInput(closed.plusDays(2).atTime(20, 0), area, 5)));
+        assertEquals(409, off.getStatus().value());
+        var t2 = table(area, 4);
+        assertDoesNotThrow(() -> staffBooking(reception, area, t2, 7200, 60, "0906000003"));
+        s.setOnlineReservations(true);
+        db.remove(day);
+        assertDoesNotThrow(
+                () -> reservations.createPublic(groupInput(closed.atTime(19, 0), area, 6)));
+        s.setBookingWindowDays(7);
+    }
+
+    @Test
+    void overlappingWebBookingOnOnePhoneAsksBeforeCreating() {
+        var area = area("Dup");
+        table(area, 4);
+        table(area, 4);
+        db.lock().setOpeningHours(null);
+        var at = LocalDateTime.now(ZoneId.of(db.lock().getTimezone())).plusDays(2).withHour(19);
+        var original = groupInput(at, area, 2);
+        original.put("phone", "0903111222");
+        var first = reservations.createPublic(original);
+        long before = db.query(Reservation.class, "from Reservation r").size();
+
+        var again = groupInput(at.plusMinutes(30), area, 2);
+        again.put("phone", "+84 903 111 222");
+        var e = assertThrows(ApiException.class, () -> reservations.createPublic(again));
+        assertEquals(409, e.getStatus().value());
+        assertEquals("duplicate", e.getField());
+        assertFalse(e.getMessage().contains(first.get("code").toString()));
+        assertEquals(before, db.query(Reservation.class, "from Reservation r").size());
+
+        var later = groupInput(at.plusHours(3), area, 2);
+        later.put("phone", "0903111222");
+        assertDoesNotThrow(() -> reservations.createPublic(later));
+        again.put("confirmDuplicate", true);
+        var second = byCode(reservations.createPublic(again).get("code").toString());
+        assertTrue(
+                db.query(
+                                AuditLog.class,
+                                "from AuditLog h where h.targetId=?1 and h.action=?2",
+                                second.getId(),
+                                "duplicate-phone")
+                        .getFirst()
+                        .getDescription()
+                        .contains(first.get("code").toString()));
+    }
+
+    Map<String, Object> groupInput(LocalDateTime at, Area area, int guests) {
+        var time = at.format(DateTimeFormatter.ofPattern("HH:mm"));
+        var input = new HashMap<>(hoursInput(at.toLocalDate().toString(), time, area));
+        input.put("guests", guests);
+        input.put("phone", "09030000" + guests);
+        return input;
+    }
+
+    // Mirrors the web slot grid: every 30 minutes, last slot 120 minutes before closing.
+    @Test
+    void webSlotGridMatchesServerOpeningHoursCheck() {
+        var area = area("Slots");
+        for (int i = 0; i < 6; i++) table(area, 4);
+        var day = LocalDate.now(ZoneId.of(db.lock().getTimezone())).plusDays(2);
+        db.lock().setOpeningHours("10:00 - 23:00");
+        assertDoesNotThrow(() -> reservations.createPublic(slotInput(day, "10:00", area, 1)));
+        assertDoesNotThrow(() -> reservations.createPublic(slotInput(day, "21:00", area, 2)));
+        assertThrows(
+                ApiException.class,
+                () -> reservations.createPublic(slotInput(day, "21:30", area, 3)));
+        assertThrows(
+                ApiException.class,
+                () -> reservations.createPublic(slotInput(day, "09:30", area, 4)));
+
+        db.lock().setOpeningHours("17:00-02:00");
+        var next = day.plusDays(1);
+        assertDoesNotThrow(() -> reservations.createPublic(slotInput(next, "00:00", area, 5)));
+        assertThrows(
+                ApiException.class,
+                () -> reservations.createPublic(slotInput(next, "00:30", area, 6)));
+        db.lock().setOpeningHours(null);
+    }
+
+    Map<String, Object> slotInput(LocalDate day, String time, Area area, int n) {
+        var input = new HashMap<>(hoursInput(day.toString(), time, area));
+        input.put("phone", "090400000" + n);
+        input.put("durationMinutes", 120);
+        return input;
+    }
+
     Map<String, Object> hoursInput(String day, String time, Area area) {
         return map(
                 "name",
@@ -835,6 +1126,40 @@ class ReceptionWorkflowTests {
     }
 
     @Test
+    void receptionCannotRejectABookingWhoseDepositWasReceived() {
+        var reception = user(Role.RECEPTIONIST);
+        var area = area("Paid reject");
+        table(area, 4);
+        var items = List.of(map("dishId", id(dish("200000")), "quantity", 1));
+        var paid =
+                byCode(
+                        reservations
+                                .createPublic(webBooking(area, "0905000006", items))
+                                .get("code")
+                                .toString());
+        var unpaid =
+                byCode(
+                        reservations
+                                .createPublic(webBooking(area, "0905000007", items))
+                                .get("code")
+                                .toString());
+        payDeposit(paid);
+
+        var e =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                run(
+                                        reception, "type", "reject", "id", id(paid), "reason",
+                                        "Hết bàn"));
+        assertEquals(409, e.getStatus().value());
+        assertEquals(Reservation.Status.PENDING, paid.getStatus());
+
+        run(reception, "type", "reject", "id", id(unpaid), "reason", "Hết bàn");
+        assertEquals(Reservation.Status.REJECTED, unpaid.getStatus());
+    }
+
+    @Test
     void webBookingEmailsOnlyOnceReceptionConfirms() {
         var reception = user(Role.RECEPTIONIST);
         var area = area("Confirm email");
@@ -874,6 +1199,65 @@ class ReceptionWorkflowTests {
                                 "from Notification n where n.kind = ?1",
                                 "DEPOSIT_EXPIRED")
                         .isEmpty());
+    }
+
+    @Test
+    void bookingWithoutTableWarnsReceptionOnceThenGetsTheFirstFreedTable() {
+        var area = area("No table soon");
+        var only = table(area, 4);
+        var broken = table(area, 4);
+        var reception = user(Role.RECEPTIONIST);
+        db.lock().setBufferMinutes(0);
+        String start = Instant.now().plusSeconds(20 * 60).toString();
+        var holder =
+                reservations.create(
+                        map(
+                                "customer",
+                                map("name", "Holder", "phone", "0907000001"),
+                                "startsAt",
+                                start,
+                                "guests",
+                                4,
+                                "areaId",
+                                id(area),
+                                "tableId",
+                                id(only)),
+                        reception,
+                        false,
+                        false);
+        var waiting =
+                reservations.create(
+                        map(
+                                "customer",
+                                map("name", "Waiting", "phone", "0907000002"),
+                                "startsAt",
+                                start,
+                                "guests",
+                                4,
+                                "areaId",
+                                id(area)),
+                        reception,
+                        false,
+                        false);
+        broken.setStatus(TableStatus.OUT_OF_SERVICE);
+
+        reservations.expireNoShows();
+        reservations.expireNoShows();
+        assertNull(reservations.assignment(waiting));
+        assertEquals(1, notifications("NO_TABLE_SOON", waiting).size(), "warned once");
+
+        reservations.command("cancel", map("id", id(holder), "reason", "Đổi lịch"), reception);
+        reservations.expireNoShows();
+        assertEquals(only, reservations.assignment(waiting).getTable());
+        assertEquals(1, notifications("TABLE_AUTO_ASSIGNED", waiting).size());
+    }
+
+    List<Notification> notifications(String kind, Reservation r) {
+        return db.query(
+                Notification.class,
+                "from Notification n where n.kind = ?1 and n.body like ?2",
+                kind,
+                r.getCode() + "%");
     }
 
     @Test
