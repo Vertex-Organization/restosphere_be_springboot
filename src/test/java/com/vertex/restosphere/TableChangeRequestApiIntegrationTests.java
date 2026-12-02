@@ -339,6 +339,42 @@ class TableChangeRequestApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
+    void sharedTableChangeApiListsWithNamesAndDecides() throws Exception {
+        Fixture a = openFixture();
+        Fixture b = openFixture();
+        String id =
+                json(
+                        created(
+                                send(
+                                        HttpMethod.POST,
+                                        sessions(a) + "/merge-requests",
+                                        waiterToken,
+                                        mergeBody(b))),
+                        "$.id");
+        String url = "/api/v1/table-change-requests";
+
+        send(HttpMethod.GET, url, null, null).andExpect(status().isUnauthorized());
+        String listed = ok(send(HttpMethod.GET, url + "?status=PENDING", managerToken, null));
+        assertThat(this.<List<Map<String, Object>>>json(listed, "$"))
+                .anySatisfy(
+                        m -> {
+                            assertThat(m.get("id")).isEqualTo(id);
+                            assertThat(m.get("type")).isEqualTo("MERGE");
+                            assertThat(m.get("tableName")).isNotNull();
+                            assertThat(m.get("sourceTableName")).isNotNull();
+                        });
+        send(HttpMethod.POST, url + "/" + id + "/decision", waiterToken, "{\"approve\":true}")
+                .andExpect(status().isForbidden());
+        send(
+                        HttpMethod.POST,
+                        url + "/" + id + "/decision",
+                        managerToken,
+                        "{\"approve\":false,\"reason\":\"Khong du dieu kien\"}")
+                .andExpect(status().isNoContent());
+        assertThat(stored(id).getStatus()).isEqualTo(ApprovalRequest.Status.REJECTED);
+    }
+
+    @Test
     void moveEndpointChangesTheTable() throws Exception {
         Fixture a = openFixture();
         RestaurantTable free = freeTable();
