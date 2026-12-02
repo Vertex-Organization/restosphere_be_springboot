@@ -135,7 +135,7 @@ public class CustomerServiceImpl implements CustomerService {
     }
 
     private Employee requireManager(UUID actorId) {
-        return currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        return currentUser.require(actorId, Role.MANAGER);
     }
 
     private Customer find(UUID id) {

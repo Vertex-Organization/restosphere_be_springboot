@@ -32,7 +32,7 @@ public class ManagerNotificationServiceImpl implements ManagerNotificationServic
     @Transactional(readOnly = true)
     @Override
     public List<ManagerNotificationResponse> list(UUID actorId) {
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         return toResponses(notifications.findVisible(Role.MANAGER, actor));
     }
 
@@ -40,7 +40,7 @@ public class ManagerNotificationServiceImpl implements ManagerNotificationServic
     @Override
     public List<ManagerNotificationResponse> markRead(UUID actorId, List<UUID> ids) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         List<Notification> visible = notifications.findVisible(Role.MANAGER, actor);
         Set<UUID> alreadyRead = reads.findReadNotificationIds(actor);
         boolean all = ids == null || ids.isEmpty();

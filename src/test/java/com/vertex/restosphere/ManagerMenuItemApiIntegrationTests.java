@@ -152,8 +152,7 @@ class ManagerMenuItemApiIntegrationTests {
 
         saveUser("m2-admin@restosphere.test", Role.ADMIN);
         create(bearer("m2-admin@restosphere.test"), body("M2 Admin", visible.getId(), 1000, ""))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.unit").value("portion"));
+                .andExpect(status().isForbidden());
     }
 
     @Test

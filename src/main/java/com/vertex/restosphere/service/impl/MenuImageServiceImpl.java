@@ -24,7 +24,7 @@ public class MenuImageServiceImpl implements MenuImageService {
     @Override
     @Transactional(readOnly = true)
     public MenuImageResponse upload(UUID actorId, MenuImageRequest req) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         if (!imageStorage.isEnabled()) {
             throw new ApiException(
                     HttpStatus.SERVICE_UNAVAILABLE, "Image upload is not configured");

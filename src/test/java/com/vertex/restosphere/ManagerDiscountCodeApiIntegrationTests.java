@@ -82,7 +82,7 @@ class ManagerDiscountCodeApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void onlyAdminAndManagerCanUseIt() throws Exception {
+    void onlyManagerCanUseIt() throws Exception {
         send(HttpMethod.GET, "", null, null).andExpect(status().isUnauthorized());
         send(HttpMethod.GET, "", cashierToken, null).andExpect(status().isForbidden());
         send(HttpMethod.GET, "", waiterToken, null).andExpect(status().isForbidden());
@@ -90,7 +90,7 @@ class ManagerDiscountCodeApiIntegrationTests extends CashierApiTestBase {
                 .andExpect(status().isForbidden());
         saveUser("mdc-admin@restosphere.test", Role.ADMIN);
         send(HttpMethod.GET, "", bearer("mdc-admin@restosphere.test"), null)
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
     }
 
     @Test

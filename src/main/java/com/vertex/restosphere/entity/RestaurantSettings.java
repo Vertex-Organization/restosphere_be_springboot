@@ -48,9 +48,13 @@ public class RestaurantSettings extends BaseEntity {
     @Column(nullable = false)
     private int noShowMinutes = 30;
 
-    @ColumnDefault("7")
+    @ColumnDefault("10")
     @Column(nullable = false)
-    private int bookingWindowDays = 7;
+    private int cashierDiscountPercent = 10;
+
+    @ColumnDefault("10000000")
+    @Column(nullable = false)
+    private long managerApprovalLimit = 10_000_000L;
 
     @Column(nullable = false, precision = 5, scale = 2)
     private BigDecimal vatRate = BigDecimal.ZERO;
@@ -67,11 +71,16 @@ public class RestaurantSettings extends BaseEntity {
     private String bankAccountNumber;
     private String bankAccountName;
 
-    @ColumnDefault("10")
+    @ColumnDefault("7")
     @Column(nullable = false)
-    private int cashierDiscountPercent = 10;
+    private int bookingWindowDays = 7;
 
-    @ColumnDefault("10000000")
     @Column(nullable = false)
-    private long managerApprovalLimit = 10_000_000L;
+    private int depositRatePercent = 50;
+
+    @Column(nullable = false)
+    private int groupGuestThreshold = 20;
+
+    @Column(nullable = false)
+    private long groupDepositAmount;
 }

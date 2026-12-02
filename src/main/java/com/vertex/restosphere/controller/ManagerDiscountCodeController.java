@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/manager/discount-codes")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+@PreAuthorize("hasAnyRole('MANAGER')")
 @RequiredArgsConstructor
 public class ManagerDiscountCodeController {
     private final ManagerDiscountCodeService service;

@@ -42,13 +42,13 @@ public class TableController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER')")
     public TableResponse create(@Valid @RequestBody TableRequest req) {
         return service.create(req);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER')")
     public TableResponse update(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
@@ -57,7 +57,7 @@ public class TableController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST','WAITER')")
+    @PreAuthorize("hasAnyRole('MANAGER','RECEPTIONIST','WAITER')")
     public TableResponse updateStatus(
             @PathVariable UUID id, @Valid @RequestBody TableStatusRequest req) {
         return service.updateStatus(id, req.status());
@@ -65,7 +65,7 @@ public class TableController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("hasAnyRole('MANAGER')")
     public void delete(@PathVariable UUID id) {
         service.delete(id);
     }

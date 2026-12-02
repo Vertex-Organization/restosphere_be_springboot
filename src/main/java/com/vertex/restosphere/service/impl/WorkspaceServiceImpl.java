@@ -1,24 +1,19 @@
 package com.vertex.restosphere.service.impl;
 
 import static com.vertex.restosphere.common.util.Values.id;
-import static com.vertex.restosphere.common.util.Values.invalid;
 import static com.vertex.restosphere.common.util.Values.map;
 import static com.vertex.restosphere.common.util.Values.object;
 import static com.vertex.restosphere.common.util.Values.required;
 
 import com.vertex.restosphere.common.enums.Role;
-import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Employee;
-import com.vertex.restosphere.entity.Reservation;
 import com.vertex.restosphere.exception.ApiException;
-import com.vertex.restosphere.service.BillingWorkflow;
 import com.vertex.restosphere.service.ReservationWorkflow;
 import com.vertex.restosphere.service.ServiceWorkflow;
 import com.vertex.restosphere.service.WaiterService;
 import com.vertex.restosphere.service.WorkspaceService;
 import com.vertex.restosphere.service.WorkspaceSnapshots;
 import com.vertex.restosphere.service.WorkspaceStore;
-import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -51,8 +46,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
                     "check-in",
                     "handover",
                     "deposit-link",
-                    "deposit-cash",
-                    "request-exception");
+                    "deposit-cash");
 
     private static final Map<String, String> SUMMARIES =
             Map.ofEntries(
@@ -67,13 +61,12 @@ public class WorkspaceServiceImpl implements WorkspaceService {
                     Map.entry("handover", "Đã bàn giao cho phục vụ."),
                     Map.entry("deposit-link", "Đã tạo link thu cọc."),
                     Map.entry("deposit-cash", "Đã chuyển thu ngân thu cọc tiền mặt."),
-                    Map.entry("request-exception", "Đã gửi yêu cầu tới quản lý."));
+                    Map.entry("cancel-item", "Đã hủy món."));
 
     private final WorkspaceStore db;
     private final WorkspaceSnapshots snapshots;
     private final ReservationWorkflow reservations;
     private final ServiceWorkflow service;
-    private final BillingWorkflow billing;
     private final WaiterService waiter;
 
     @Override
@@ -86,7 +79,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
     public Map<String, Object> waiter(String subject, String action, Consumer<Employee> operation) {
         var settings = db.lock();
         var user = authorize("staff", subject);
-        if (user.getRole() != Role.ADMIN && user.getRole() != Role.WAITER) {
+        if (user.getRole() != Role.WAITER) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Command not permitted for your role");
         }
         operation.accept(user);
@@ -115,8 +108,6 @@ public class WorkspaceServiceImpl implements WorkspaceService {
                                 false,
                                 Boolean.TRUE.equals(c.get("walkIn")));
                 reservationId = id(r);
-            } else if (type.equals("request-exception")) {
-                requestException(c, user);
             } else if (reception) {
                 reservations.command(type, c, user);
             } else {
@@ -140,42 +131,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
                 reservationId);
     }
 
-    private void requestException(Map<String, Object> c, Employee user) {
-        var r = db.get(Reservation.class, required(c, "id", 100));
-        String reason = required(c, "reason", 200);
-        if (reason.length() < 5) {
-            throw invalid("reason", "Lý do cần từ 5 đến 200 ký tự.");
-        }
-        var allowed =
-                Set.of(
-                        Reservation.Status.PENDING,
-                        Reservation.Status.CONFIRMED,
-                        Reservation.Status.ARRIVED);
-        if (!allowed.contains(r.getStatus())) {
-            throw ApiException.conflict("Lịch ở trạng thái này không thể gửi yêu cầu.");
-        }
-        var request =
-                billing.request(
-                        ApprovalRequest.Type.RESERVATION,
-                        "RESERVATION",
-                        r.getId(),
-                        BigDecimal.ZERO,
-                        reason,
-                        user);
-        reservations.history(
-                r, user, "request-exception", "Gửi yêu cầu phê duyệt tới quản lý: " + reason);
-        service.notify(
-                Role.MANAGER,
-                "APPROVAL",
-                "Yêu cầu phê duyệt đặt bàn " + r.getCode(),
-                reason,
-                id(request));
-    }
-
     private static void requireStaffRole(Employee user, boolean reception) {
-        if (user.getRole() == Role.ADMIN) {
-            return;
-        }
         if (user.getRole() != (reception ? Role.RECEPTIONIST : Role.WAITER)) {
             throw new ApiException(
                     HttpStatus.FORBIDDEN,
@@ -192,9 +148,9 @@ public class WorkspaceServiceImpl implements WorkspaceService {
         }
         Set<Role> allowed =
                 switch (workspace) {
-                    case "kitchen" -> Set.of(Role.KITCHEN, Role.ADMIN);
-                    case "cashier" -> Set.of(Role.CASHIER, Role.ADMIN);
-                    case "staff" -> Set.of(Role.RECEPTIONIST, Role.WAITER, Role.ADMIN);
+                    case "kitchen" -> Set.of(Role.KITCHEN);
+                    case "cashier" -> Set.of(Role.CASHIER);
+                    case "staff" -> Set.of(Role.RECEPTIONIST, Role.WAITER);
                     default -> throw ApiException.notFound("Workspace");
                 };
         if (!user.isEnabled() || !allowed.contains(user.getRole())) {

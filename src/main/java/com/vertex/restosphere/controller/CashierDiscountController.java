@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/cashier")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
-@PreAuthorize("hasAnyRole('ADMIN','CASHIER')")
+@PreAuthorize("hasAnyRole('CASHIER')")
 @RequiredArgsConstructor
 public class CashierDiscountController {
     private final CashierDiscountService service;

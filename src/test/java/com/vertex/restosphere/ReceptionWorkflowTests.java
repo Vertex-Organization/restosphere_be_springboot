@@ -397,14 +397,20 @@ class ReceptionWorkflowTests {
                                         id(other))));
         assertThrows(
                 ApiException.class,
-                () -> run(reception, "type", "request-exception", "id", id(web), "reason", "x"));
-        run(reception, "type", "request-exception", "id", id(web), "reason", "VIP window seat");
-        assertFalse(
+                () ->
+                        run(
+                                reception,
+                                "type",
+                                "request-exception",
+                                "id",
+                                id(web),
+                                "reason",
+                                "VIP window seat"));
+        assertTrue(
                 db.query(
-                                Notification.class,
-                                "from Notification n where n.audienceRole = ?1 and n.kind = ?2",
-                                Role.MANAGER,
-                                "APPROVAL")
+                                ApprovalRequest.class,
+                                "from ApprovalRequest r where r.targetId = ?1",
+                                web.getId())
                         .isEmpty());
         var walkIn =
                 map(
@@ -558,10 +564,17 @@ class ReceptionWorkflowTests {
                         reception,
                         false,
                         false);
-        run(reception, "type", "request-exception", "id", id(pending), "reason", "Need approval");
-        assertTrue(
-                list(workspace.load("staff", id(reception)), "requests").stream()
-                        .anyMatch(r -> "RESERVATION".equals(r.get("type").toString())));
+        assertThrows(
+                ApiException.class,
+                () ->
+                        run(
+                                reception,
+                                "type",
+                                "request-exception",
+                                "id",
+                                id(pending),
+                                "reason",
+                                "Need approval"));
     }
 
     @Test
@@ -975,10 +988,6 @@ class ReceptionWorkflowTests {
         var booking = staffBooking(staff, area, table(area, 4), 1800, 120, "0902000099");
         assertFieldError(staff, map("type", "assign", "id", id(booking), "tableId", ""), "tableId");
         assertFieldError(staff, map("type", "cancel", "id", id(booking), "reason", ""), "reason");
-        assertFieldError(
-                staff,
-                map("type", "request-exception", "id", id(booking), "reason", "x"),
-                "reason");
         booking.setStatus(Reservation.Status.CONFIRMED);
         assertFieldError(
                 staff,

@@ -148,10 +148,11 @@ class CustomerApiIntegrationTests {
     }
 
     @Test
-    void onlyManagersAndAdminsCanManageMembers() throws Exception {
+    void onlyManagersCanManageMembers() throws Exception {
         mvc.perform(get(MANAGE)).andExpect(status().isUnauthorized());
         mvc.perform(get(MANAGE).with(as(Role.RECEPTIONIST))).andExpect(status().isForbidden());
-        mvc.perform(get(MANAGE).with(as(Role.ADMIN))).andExpect(status().isOk());
+        mvc.perform(get(MANAGE).with(as(Role.ADMIN))).andExpect(status().isForbidden());
+        mvc.perform(get(MANAGE).with(as(Role.MANAGER))).andExpect(status().isOk());
     }
 
     @Test

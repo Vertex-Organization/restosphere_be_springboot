@@ -60,7 +60,7 @@ public class ManagerShiftServiceImpl implements ManagerShiftService {
     @Transactional(readOnly = true)
     @Override
     public List<ShiftResponse> list(UUID actorId, LocalDate from, LocalDate to) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         if (from != null && to != null && from.isAfter(to)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "from must not be after to");
         }
@@ -114,7 +114,7 @@ public class ManagerShiftServiceImpl implements ManagerShiftService {
 
     private ShiftResponse save(UUID actorId, UUID id, ShiftRequest req) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         ZoneId zone = zone();
         String name = req.name().strip();
         LocalDate date;

@@ -67,7 +67,7 @@ public class ManagerReservationServiceImpl implements ManagerReservationService 
     @Override
     public List<ManagerReservationResponse> list(
             UUID actorId, LocalDate from, LocalDate to, Reservation.Status status) {
-        currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        currentUser.require(actorId, Role.MANAGER);
         if (from != null && to != null && from.isAfter(to)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "from must not be after to");
         }
@@ -103,7 +103,7 @@ public class ManagerReservationServiceImpl implements ManagerReservationService 
     public ManagerReservationResponse changeTable(
             UUID actorId, UUID id, ChangeReservationTableRequest req) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         String reason = req.reason().strip();
         if (reason.length() < 5) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Reason must be at least 5 characters");

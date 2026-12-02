@@ -46,7 +46,6 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     Map.entry("deposit-link", "Tạo link thu cọc payOS"),
                     Map.entry("deposit-cash", "Chuyển thu ngân thu cọc tiền mặt"));
     static final int EARLY_CHECK_IN_MINUTES = 60;
-    static final BigDecimal DEPOSIT_RATE = new BigDecimal("0.5");
     static final int DEPOSIT_WINDOW_MINUTES = 15;
     static final int LARGE_GROUP_GUESTS = 20;
     static final int LARGE_GROUP_NOTICE_HOURS = 24;
@@ -252,8 +251,15 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         .stream()
                         .map(i -> i.getUnitPrice().multiply(i.getQuantity()))
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (subtotal.signum() <= 0) return;
-        r.setDepositAmount(whole(subtotal.multiply(DEPOSIT_RATE)));
+        var s = db.lock();
+        var deposit =
+                whole(
+                        subtotal.multiply(BigDecimal.valueOf(s.getDepositRatePercent()))
+                                .movePointLeft(2));
+        if (r.getGuestCount() >= s.getGroupGuestThreshold())
+            deposit = deposit.max(BigDecimal.valueOf(s.getGroupDepositAmount()));
+        if (deposit.signum() <= 0) return;
+        r.setDepositAmount(deposit);
         r.setDepositDueAt(Instant.now().plus(Duration.ofMinutes(DEPOSIT_WINDOW_MINUTES)));
     }
 

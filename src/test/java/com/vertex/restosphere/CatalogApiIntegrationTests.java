@@ -109,10 +109,16 @@ class CatalogApiIntegrationTests {
         create("/api/v1/areas", "{\"name\":\"Tang 1\"}", "MANAGER");
         mockMvc.perform(
                         post("/api/v1/areas")
-                                .with(as("ADMIN"))
+                                .with(as("MANAGER"))
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"name\":\"Tang 1\"}"))
                 .andExpect(status().isConflict());
+        mockMvc.perform(
+                        post("/api/v1/areas")
+                                .with(as("ADMIN"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"name\":\"Tang 2\"}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

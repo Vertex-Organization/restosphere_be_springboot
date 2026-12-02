@@ -118,8 +118,7 @@ class ManagerMenuCategoryApiIntegrationTests {
         create(
                         bearer("m1-admin@restosphere.test"),
                         "{\"name\":\"M1 Admin\",\"sortOrder\":12,\"visible\":true}")
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.group").value("food"));
+                .andExpect(status().isForbidden());
     }
 
     @Test

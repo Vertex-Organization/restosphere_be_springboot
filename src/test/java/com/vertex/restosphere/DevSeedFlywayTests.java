@@ -30,7 +30,7 @@ class DevSeedFlywayTests {
     void seedRunsAfterTheSchemaAndOnlyOnce() {
         var jdbc = new JdbcTemplate(dataSource);
         assertEquals(
-                "1,1.1,2,3,4,5,6,6.1,7",
+                "1,1.1,2,3,4,5,6,6.1,7,8",
                 String.join(
                         ",",
                         jdbc.queryForList(

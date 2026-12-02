@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/table-sessions/{sessionId}")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
-@PreAuthorize("hasAnyRole('ADMIN','WAITER')")
+@PreAuthorize("hasAnyRole('WAITER')")
 @RequiredArgsConstructor
 public class TableChangeRequestController {
 

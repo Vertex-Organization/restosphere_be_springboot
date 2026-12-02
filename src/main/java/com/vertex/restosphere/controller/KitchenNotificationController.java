@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/kitchen")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
-@PreAuthorize("hasAnyRole('ADMIN','KITCHEN')")
+@PreAuthorize("hasAnyRole('KITCHEN')")
 @RequiredArgsConstructor
 public class KitchenNotificationController {
     private final KitchenNotificationService service;

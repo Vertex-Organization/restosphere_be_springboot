@@ -64,7 +64,7 @@ public class MenuServiceImpl implements MenuService {
     @Override
     public MenuCategoryResponse createCategory(UUID actorId, MenuCategoryRequest req) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         String name = req.name().strip();
         if (categories.existsByNameIgnoreCase(name)) {
             throw ApiException.conflict("Category name already exists");
@@ -82,7 +82,7 @@ public class MenuServiceImpl implements MenuService {
     @Override
     public MenuCategoryResponse updateCategory(UUID actorId, UUID id, MenuCategoryRequest req) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         MenuCategory c = findCategory(id);
         String name = req.name().strip();
         if (categories.existsByNameIgnoreCaseAndIdNot(name, id)) {
@@ -106,7 +106,7 @@ public class MenuServiceImpl implements MenuService {
     @Override
     public void deleteCategory(UUID actorId, UUID id) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         MenuCategory c = findCategory(id);
         if (items.existsByCategoryId(id)) {
             throw ApiException.conflict("Category still has menu items");
@@ -149,7 +149,7 @@ public class MenuServiceImpl implements MenuService {
     @Override
     public MenuItemResponse createItem(UUID actorId, MenuItemRequest req) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         MenuItem item = new MenuItem();
         item.setName(req.name().strip());
         item.setCategory(visibleCategory(req.categoryId()));
@@ -167,7 +167,7 @@ public class MenuServiceImpl implements MenuService {
     @Override
     public MenuItemResponse updateItem(UUID actorId, UUID id, MenuItemRequest req) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         MenuItem item = findItem(id);
         // Mon dang o danh muc an van sua duoc; chi chan khi chuyen SANG danh muc an.
         MenuCategory category =
@@ -219,7 +219,7 @@ public class MenuServiceImpl implements MenuService {
     @Override
     public void deleteItem(UUID actorId, UUID id) {
         restaurantLock.acquire();
-        Employee actor = currentUser.require(actorId, Role.ADMIN, Role.MANAGER);
+        Employee actor = currentUser.require(actorId, Role.MANAGER);
         MenuItem item = findItem(id);
         // Mon da vao don / nhap don / dat truoc thi giu lai de lich su va hoa don con tham chieu.
         if (orderItems.existsByMenuItemId(id) || reservationItems.existsByMenuItemId(id)) {

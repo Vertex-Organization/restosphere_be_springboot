@@ -21,25 +21,25 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
-/** GET la cong khai (web khach hang); ?all=true can quyen ADMIN/MANAGER de thay ca muc dang an. */
+/** GET la cong khai (web khach hang); ?all=true can quyen MANAGER de thay ca muc dang an. */
 @Tag(name = "Menu")
 @RestController
 @RequestMapping("/api/v1/menu")
 @RequiredArgsConstructor
 public class MenuController {
 
-    private static final String MANAGE = "hasAnyRole('ADMIN','MANAGER')";
+    private static final String MANAGE = "hasAnyRole('MANAGER')";
 
     private final MenuService service;
     private final CurrentUserService currentUser;
 
     @GetMapping("/categories")
-    @PreAuthorize("!#all or hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("!#all or hasAnyRole('MANAGER')")
     public List<MenuCategoryResponse> categories(
             @AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "false") boolean all) {
         // Ban cong khai khong can token; ban day du kiem tra lai user trong DB (token co the cu).
         if (all) {
-            currentUser.require(CurrentUserService.idOf(jwt), Role.ADMIN, Role.MANAGER);
+            currentUser.require(CurrentUserService.idOf(jwt), Role.MANAGER);
         }
         return service.listCategories(all);
     }
@@ -72,14 +72,14 @@ public class MenuController {
     }
 
     @GetMapping("/items")
-    @PreAuthorize("!#all or hasAnyRole('ADMIN','MANAGER')")
+    @PreAuthorize("!#all or hasAnyRole('MANAGER')")
     public List<MenuItemResponse> items(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) UUID categoryId,
             @RequestParam(defaultValue = "false") boolean all) {
         // Giong danh muc: ban day du kiem tra lai user trong DB.
         if (all) {
-            currentUser.require(CurrentUserService.idOf(jwt), Role.ADMIN, Role.MANAGER);
+            currentUser.require(CurrentUserService.idOf(jwt), Role.MANAGER);
         }
         return service.listItems(categoryId, all);
     }
@@ -107,7 +107,7 @@ public class MenuController {
     // approval_requests.
     @PatchMapping("/items/{id}/status")
     @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
-    @PreAuthorize("hasAnyRole('ADMIN','MANAGER','KITCHEN')")
+    @PreAuthorize("hasAnyRole('MANAGER','KITCHEN')")
     public MenuItemResponse updateItemStatus(
             @PathVariable UUID id, @Valid @RequestBody MenuItemStatusRequest req) {
         return service.updateItemStatus(id, req.status());

@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/payments")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER','CASHIER','RECEPTIONIST','WAITER')")
+@PreAuthorize("hasAnyRole('MANAGER','CASHIER','RECEPTIONIST','WAITER')")
 @RequiredArgsConstructor
 public class PayosPaymentController {
     private final PayosPaymentQueries queries;

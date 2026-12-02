@@ -13,7 +13,13 @@ public record ManagerReportResponse(
         Operations operations) {
 
     public record Summary(
-            BigDecimal revenue, long payments, long bills, BigDecimal averageBill, long guests) {}
+            BigDecimal revenue,
+            long payments,
+            long bills,
+            BigDecimal averageBill,
+            long guests,
+            BigDecimal forfeitedDeposits,
+            long forfeitedDepositCount) {}
 
     public record Daily(LocalDate day, long payments, BigDecimal revenue) {}
 
