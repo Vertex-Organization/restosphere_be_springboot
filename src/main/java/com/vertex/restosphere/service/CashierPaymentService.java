@@ -5,6 +5,7 @@ import com.vertex.restosphere.dto.request.CashierDepositTransferRequest;
 import com.vertex.restosphere.dto.request.CashierManualTransferRequest;
 import com.vertex.restosphere.dto.request.CashierPayCashRequest;
 import com.vertex.restosphere.dto.request.CashierPayosLinkRequest;
+import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierPaymentResponse;
 import com.vertex.restosphere.dto.response.CashierPendingDepositResponse;
 import com.vertex.restosphere.entity.Payment;
@@ -23,6 +24,11 @@ public interface CashierPaymentService {
 
     /** Tạo link payOS cho phần còn lại của bill (QR in trên bill); hủy link cũ khi số tiền đổi. */
     Outcome createPayosLink(UUID actorId, UUID billId, CashierPayosLinkRequest req);
+
+    Outcome cancelPayosLink(UUID actorId, UUID billId);
+
+    /** Đóng hóa đơn 0đ đang chờ thanh toán như khi đã trả đủ, không tạo payment. */
+    CashierBillResponse closeZero(UUID actorId, UUID billId);
 
     /** Thu thủ công khi payOS lỗi: tạo thẳng COMPLETED, có quản lý xác nhận. */
     Outcome payManualTransfer(UUID actorId, UUID billId, CashierManualTransferRequest req);

@@ -8,6 +8,7 @@ import com.vertex.restosphere.dto.request.CashierDepositTransferRequest;
 import com.vertex.restosphere.dto.request.CashierManualTransferRequest;
 import com.vertex.restosphere.dto.request.CashierPayCashRequest;
 import com.vertex.restosphere.dto.request.CashierPayosLinkRequest;
+import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierPaymentResponse;
 import com.vertex.restosphere.dto.response.CashierPendingDepositResponse;
 import com.vertex.restosphere.entity.Bill;
@@ -26,6 +27,7 @@ import com.vertex.restosphere.repository.RestaurantSettingsRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.security.FailureLimiter;
 import com.vertex.restosphere.service.BillingWorkflow;
+import com.vertex.restosphere.service.CashierBillService;
 import com.vertex.restosphere.service.CashierPaymentService;
 import com.vertex.restosphere.service.ReservationWorkflow;
 import com.vertex.restosphere.service.RestaurantLock;
@@ -69,6 +71,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     private final PayosLinks payosLinks;
     private final ReservationRepository reservationRepo;
     private final ReservationWorkflow reservations;
+    private final CashierBillService billViews;
     private final FailureLimiter approvalFailures = new FailureLimiter(10, 15 * 60_000L);
 
     @Transactional(readOnly = true)
@@ -384,8 +387,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         }
         Bill bill = payableBill(billId, billVersion);
         BigDecimal amount = Values.money(rawAmount, "amount");
-        if (amount.signum() <= 0
-                || amount.compareTo(bill.getTotal().subtract(billing.received(bill))) > 0) {
+        if (amount.signum() <= 0 || amount.compareTo(billing.outstanding(bill)) > 0) {
             throw Values.invalid("Payment exceeds outstanding amount");
         }
         if (payments.existsByBillIdAndStatus(bill.getId(), Payment.Status.PENDING)) {
@@ -425,6 +427,10 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     private Bill payableBill(UUID billId, Long billVersion) {
         Bill bill = store.get(Bill.class, billId.toString());
         billing.requireVersion(bill, billVersion);
+        return requirePayable(bill);
+    }
+
+    private Bill requirePayable(Bill bill) {
         billing.recalculate(bill);
         if (bill.getStatus() != Bill.Status.OPEN || !bill.awaitingPayment()) {
             throw ApiException.conflict("Bill is not awaiting payment");
@@ -437,11 +443,30 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
 
     @Transactional
     @Override
+    public CashierBillResponse closeZero(UUID actorId, UUID billId) {
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        restaurantLock.acquire();
+        Bill bill = store.get(Bill.class, billId.toString());
+        shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
+                .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        requirePayable(bill);
+        if (billing.outstanding(bill).signum() > 0) {
+            throw ApiException.conflict("Hóa đơn còn số tiền phải thu.");
+        }
+        billing.settle(bill);
+        writes.commit(user, "close-zero-bill");
+        billing.notifyPaid(bill);
+        store.flush();
+        return billViews.view(billId);
+    }
+
+    @Transactional
+    @Override
     public Outcome createPayosLink(UUID actorId, UUID billId, CashierPayosLinkRequest req) {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = payableBill(billId, req.billVersion());
-        BigDecimal outstanding = bill.getTotal().subtract(billing.received(bill));
+        BigDecimal outstanding = billing.outstanding(bill);
         if (outstanding.signum() <= 0) throw ApiException.conflict("Bill is already paid");
         CashierShift shift =
                 shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
@@ -459,5 +484,25 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         writes.commit(user, "create-payos-link");
         store.flush();
         return new Outcome(CashierPaymentResponse.from(payment), true);
+    }
+
+    @Transactional
+    @Override
+    public Outcome cancelPayosLink(UUID actorId, UUID billId) {
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        restaurantLock.acquire();
+        Bill bill = store.get(Bill.class, billId.toString());
+        shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
+                .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        var pending =
+                payments.findByBillIdAndMethodAndStatus(
+                        bill.getId(), Payment.Method.PAYOS, Payment.Status.PENDING);
+        if (bill.getStatus() != Bill.Status.OPEN || pending.isEmpty()) {
+            throw ApiException.conflict("Hóa đơn không có mã QR payOS đang chờ thanh toán.");
+        }
+        billing.cancelPayosLinks(bill, "Thu ngân hủy QR");
+        writes.commit(user, "cancel-payos-link");
+        store.flush();
+        return new Outcome(CashierPaymentResponse.from(pending.getFirst()), false);
     }
 }

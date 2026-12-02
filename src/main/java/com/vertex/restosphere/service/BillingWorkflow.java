@@ -23,8 +23,11 @@ public interface BillingWorkflow {
     /** Tính lại tạm tính, giảm giá, phí dịch vụ, thuế và tổng; bỏ qua hóa đơn đã đóng. */
     void recalculate(Bill b);
 
-    /** Tổng đã thu thành công của hóa đơn. */
     BigDecimal received(Bill b);
+
+    BigDecimal deposit(Bill b);
+
+    BigDecimal outstanding(Bill b);
 
     /** Báo xung đột khi phiên bản hóa đơn client giữ đã cũ. */
     void requireVersion(Bill b, long version);

@@ -1,6 +1,5 @@
 package com.vertex.restosphere.common.util;
 
-import com.vertex.restosphere.common.enums.PriceUnit;
 import com.vertex.restosphere.entity.ImmutableEntity;
 import com.vertex.restosphere.exception.ApiException;
 import java.math.BigDecimal;
@@ -30,6 +29,8 @@ public final class Values {
                     Map.entry("quantity", "Số lượng"),
                     Map.entry("id", "Mã lịch đặt"));
 
+    public static final String INVALID_QUANTITY = "Số lượng phải là số nguyên từ 1 trở lên.";
+    private static final BigDecimal MAX_QUANTITY = new BigDecimal("999");
     private static final BigDecimal MAX_MONEY = new BigDecimal("999999999999");
 
     private Values() {}
@@ -170,14 +171,16 @@ public final class Values {
         return n;
     }
 
-    public static void validateQuantity(
-            com.vertex.restosphere.entity.MenuItem item, BigDecimal quantity) {
-        boolean byWeight = item.getPriceUnit() == PriceUnit.KG;
-        if (quantity.signum() <= 0
-                || quantity.compareTo(new BigDecimal("999")) > 0
-                || quantity.stripTrailingZeros().scale() > 3
-                || (!byWeight && quantity.stripTrailingZeros().scale() > 0)) {
-            throw invalid("Số lượng món không hợp lệ.");
+    public static boolean isWholeQuantity(BigDecimal quantity) {
+        return quantity.signum() > 0 && quantity.stripTrailingZeros().scale() <= 0;
+    }
+
+    public static void validateQuantity(BigDecimal quantity) {
+        if (!isWholeQuantity(quantity)) {
+            throw invalid(INVALID_QUANTITY);
+        }
+        if (quantity.compareTo(MAX_QUANTITY) > 0) {
+            throw invalid("Số lượng tối đa là 999.");
         }
     }
 }

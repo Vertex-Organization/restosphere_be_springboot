@@ -34,7 +34,14 @@ class WaiterQaReproTests {
     ServiceWorkflow events = mock(ServiceWorkflow.class);
     WaiterServiceImpl waiterService =
             new WaiterServiceImpl(
-                    db, orders, orderItems, reservationItems, approvals, billingMock, events);
+                    db,
+                    orders,
+                    orderItems,
+                    reservationItems,
+                    approvals,
+                    billingMock,
+                    events,
+                    new PendingTableChanges(approvals));
 
     Employee waiter = withId(new Employee());
     Reservation reservation = withId(new Reservation());
@@ -196,8 +203,8 @@ class WaiterQaReproTests {
     @DisplayName("Q&A 41: bàn ghép còn món chưa phục vụ thì không yêu cầu thanh toán")
     void mergedBillWithUnservedItemsBlocksPayment() {
         var session = openSession(waiter);
-        when(orderItems.existsByOrderSessionBillAndStatusIn(eq(session.getBill()), any()))
-                .thenReturn(true);
+        session.getBill().getSessions().add(session);
+        when(orderItems.existsByOrderSessionAndStatusIn(eq(session), any())).thenReturn(true);
 
         assertThrows(
                 ApiException.class, () -> waiterService.requestPayment(session.getId(), waiter));
@@ -242,7 +249,14 @@ class WaiterQaReproTests {
     }
 
     private BillingWorkflowImpl billingWorkflow() {
-        return new BillingWorkflowImpl(db, mock(PayosLinks.class), events);
+        return new BillingWorkflowImpl(
+                db,
+                mock(PayosLinks.class),
+                events,
+                new DiscountCodes(
+                        mock(
+                                com.vertex.restosphere.repository.DiscountCodeRedemptionRepository
+                                        .class)));
     }
 
     private TableSession openSession(Employee owner) {

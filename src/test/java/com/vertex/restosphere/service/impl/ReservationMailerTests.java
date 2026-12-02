@@ -2,7 +2,6 @@ package com.vertex.restosphere.service.impl;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.vertex.restosphere.common.enums.PriceUnit;
 import com.vertex.restosphere.entity.Area;
 import com.vertex.restosphere.entity.MenuItem;
 import com.vertex.restosphere.entity.Payment;
@@ -96,13 +95,12 @@ class ReservationMailerTests {
         r.setGuestCount(2);
         var crab = new MenuItem();
         crab.setName("Cua hoàng đế");
-        crab.setPriceUnit(PriceUnit.KG);
         crab.setImageUrl("https://cdn.example.com/crab.jpg");
         var shrimp = new MenuItem();
         shrimp.setName("Tôm sốt tỏi");
         var a = new ReservationItem();
         a.setMenuItem(crab);
-        a.setQuantity(new BigDecimal("1.500"));
+        a.setQuantity(new BigDecimal("2"));
         a.setUnitPrice(new BigDecimal("1200000"));
         var b = new ReservationItem();
         b.setMenuItem(shrimp);
@@ -113,11 +111,10 @@ class ReservationMailerTests {
 
         assertTrue(mail.html().contains("Món đặt trước"));
         assertTrue(mail.html().contains("https://cdn.example.com/crab.jpg"));
-        assertTrue(mail.html().contains("1.5 kg"));
         assertTrue(mail.html().contains("× 2"));
-        assertTrue(mail.html().contains("2.440.000đ"), "1.5 × 1.200.000 + 2 × 320.000");
+        assertTrue(mail.html().contains("3.040.000đ"), "2 × 1.200.000 + 2 × 320.000");
         assertTrue(mail.text().contains("- Tôm sốt tỏi × 2: 640.000đ"));
-        assertTrue(mail.text().contains("Tạm tính: 2.440.000đ"));
+        assertTrue(mail.text().contains("Tạm tính: 3.040.000đ"));
     }
 
     @Test

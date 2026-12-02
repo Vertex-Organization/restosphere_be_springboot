@@ -95,6 +95,11 @@ abstract class CashierApiTestBase {
                     }
                     em.createQuery("delete from Notification where kind = 'PAYMENT'")
                             .executeUpdate();
+                    em.createQuery("delete from DiscountCodeRedemption").executeUpdate();
+                    em.createQuery(
+                                    "update Bill b set b.discountCode = null, b.discountCustomer ="
+                                            + " null")
+                            .executeUpdate();
                     for (int i = created.size() - 1; i >= 0; i--) {
                         Object e = em.find(created.get(i).getClass(), idOf(created.get(i)));
                         if (e != null) {

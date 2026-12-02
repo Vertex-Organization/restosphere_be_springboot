@@ -2,6 +2,7 @@ package com.vertex.restosphere.controller;
 
 import com.vertex.restosphere.config.OpenApiConfig;
 import com.vertex.restosphere.dto.request.MergeSessionsRequest;
+import com.vertex.restosphere.dto.request.MoveSessionRequest;
 import com.vertex.restosphere.dto.request.SplitSessionRequest;
 import com.vertex.restosphere.dto.response.SessionChangeResponse;
 import com.vertex.restosphere.security.CurrentUserService;
@@ -39,6 +40,14 @@ public class TableSessionController {
         return service.merge(CurrentUserService.idOf(jwt), sessionId, req.sourceSessionId());
     }
 
+    @PostMapping("/move")
+    public SessionChangeResponse move(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID sessionId,
+            @Valid @RequestBody MoveSessionRequest req) {
+        return service.move(CurrentUserService.idOf(jwt), sessionId, req.targetTableId());
+    }
+
     @PostMapping("/split")
     public SessionChangeResponse split(
             @AuthenticationPrincipal Jwt jwt,
@@ -48,7 +57,7 @@ public class TableSessionController {
                 CurrentUserService.idOf(jwt),
                 sessionId,
                 req.targetTableId(),
-                req.itemIds(),
+                req.lines(),
                 req.guestCount());
     }
 }

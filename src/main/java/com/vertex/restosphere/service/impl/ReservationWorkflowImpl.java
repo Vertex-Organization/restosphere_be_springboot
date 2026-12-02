@@ -478,7 +478,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 if (menu.getStatus() != MenuItemStatus.AVAILABLE || !menu.getCategory().isVisible())
                     throw ApiException.conflict("Có món đặt trước đã hết hoặc ngừng bán.");
                 var quantity = number(line, "quantity");
-                validateQuantity(menu, quantity);
+                validateQuantity(quantity);
                 var item = new ReservationItem();
                 item.setReservation(r);
                 item.setMenuItem(menu);

@@ -69,6 +69,8 @@ public class CashierDiscountServiceImpl implements CashierDiscountService {
         bill.setDiscountValue(null);
         bill.setDiscountMode(null);
         bill.setApprovalRequest(null);
+        bill.setDiscountCode(null);
+        bill.setDiscountCustomer(null);
         billing.recalculate(bill);
         writes.commit(user, "remove-discount");
         store.flush();

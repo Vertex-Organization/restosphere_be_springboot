@@ -23,6 +23,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     private final WorkspaceStore db;
     private final PayosLinks links;
     private final ServiceWorkflow events;
+    private final DiscountCodes discountCodes;
 
     @Override
     public Bill open() {
@@ -56,6 +57,11 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                 ? whole(subtotal.multiply(b.getDiscountValue()).movePointLeft(2))
                                 : b.getDiscountValue();
         discount = discount.min(subtotal);
+        if (b.getDiscountMode() == DiscountMode.PERCENT
+                && b.getDiscountCode() != null
+                && b.getDiscountCode().getMaxDiscount() != null) {
+            discount = discount.min(b.getDiscountCode().getMaxDiscount());
+        }
         var settings = db.lock();
         var net = subtotal.subtract(discount);
         var service = whole(net.multiply(settings.getServiceChargeRate()).movePointLeft(2));
@@ -73,7 +79,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     private void cancelStaleLinks(Bill b) {
         var pending = pendingLinks(b);
         if (pending.isEmpty()) return;
-        BigDecimal outstanding = b.getTotal().subtract(received(b));
+        BigDecimal outstanding = outstanding(b);
         links.cancelAll(
                 pending.stream().filter(p -> p.getAmount().compareTo(outstanding) != 0).toList(),
                 "Hóa đơn thay đổi");
@@ -95,15 +101,49 @@ public class BillingWorkflowImpl implements BillingWorkflow {
 
     @Override
     public BigDecimal received(Bill b) {
-        return db
-                .query(
+        return counted(b).stream().map(Payment::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    @Override
+    public BigDecimal deposit(Bill b) {
+        return counted(b).stream()
+                .filter(p -> p.getReservation() != null)
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    @Override
+    public BigDecimal outstanding(Bill b) {
+        return b.getTotal().subtract(received(b)).max(BigDecimal.ZERO);
+    }
+
+    private Collection<Payment> counted(Bill b) {
+        Map<UUID, Payment> found = new LinkedHashMap<>();
+        db.query(
                         Payment.class,
                         "from Payment p where p.bill=?1 and p.status=?2",
                         b,
                         Payment.Status.COMPLETED)
-                .stream()
-                .map(Payment::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .forEach(p -> found.put(p.getId(), p));
+        Set<UUID> seen = new HashSet<>();
+        for (var s : b.getSessions()) {
+            var reservation = s.getReservation();
+            if (reservation == null || !seen.add(reservation.getId())) continue;
+            db
+                    .query(
+                            Payment.class,
+                            "from Payment p where p.reservation=?1 and p.status=?2",
+                            reservation,
+                            Payment.Status.COMPLETED)
+                    .stream()
+                    .filter(
+                            p ->
+                                    p.getBill() == null
+                                            || p.getBill().getId().equals(b.getId())
+                                            || p.getBill().getStatus() == Bill.Status.VOIDED)
+                    .forEach(p -> found.put(p.getId(), p));
+        }
+        return found.values();
     }
 
     @Override
@@ -142,6 +182,8 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         b.setDiscountReason(reason);
         b.setDiscountAppliedBy(user);
         b.setDiscountAppliedAt(Instant.now());
+        b.setDiscountCode(null);
+        b.setDiscountCustomer(null);
         recalculate(b);
     }
 
@@ -150,6 +192,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         if (received(b).compareTo(b.getTotal()) >= 0) {
             b.setStatus(Bill.Status.PAID);
             b.setPaidAt(Instant.now());
+            discountCodes.redeem(b);
             closeSessions(b);
         } else {
             b.setStatus(Bill.Status.OPEN);

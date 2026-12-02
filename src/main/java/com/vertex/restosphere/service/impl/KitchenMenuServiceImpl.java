@@ -54,7 +54,10 @@ public class KitchenMenuServiceImpl implements KitchenMenuService {
         restaurantLock.acquire();
         MenuItem menu = store.get(MenuItem.class, menuItemId);
         validate(menu, status);
+        MenuItemStatus previous = menu.getStatus();
         menu.setStatus(status);
+        workflow.audit(
+                user, "set-menu-status", menu.getId(), "MENU_ITEM", previous + " -> " + status);
         workflow.notify(
                 Role.WAITER,
                 "MENU_AVAILABILITY",

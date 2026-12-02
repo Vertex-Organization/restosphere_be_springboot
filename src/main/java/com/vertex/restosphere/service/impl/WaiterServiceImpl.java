@@ -53,6 +53,7 @@ public class WaiterServiceImpl implements WaiterService {
     private final ApprovalRequestRepository approvals;
     private final BillingWorkflow billing;
     private final ServiceWorkflow events;
+    private final PendingTableChanges pendingChanges;
 
     @Override
     public void handle(String type, Map<String, Object> command, Employee waiter) {
@@ -144,7 +145,7 @@ public class WaiterServiceImpl implements WaiterService {
         TableSession session = orderingSession(sessionId, waiter);
         OrderItem draft = ownDraft(session, waiter, draftId);
         String cleanNote = note == null ? "" : note.trim();
-        validateQuantity(draft.getMenuItem(), quantity);
+        validateQuantity(quantity);
         if (cleanNote.length() > MAX_NOTE) throw invalid("Note too long");
         draft.setQuantity(quantity);
         draft.setNote(cleanNote);
@@ -266,15 +267,21 @@ public class WaiterServiceImpl implements WaiterService {
         if (session.getStatus() != TableSession.Status.OPEN)
             throw ApiException.conflict("Payment already requested");
         Bill bill = billing.bill(session);
-        if (orderItems.existsByOrderSessionBillAndStatusIn(bill, NOT_SERVED_YET)) {
+        pendingChanges.requirePayable(
+                bill.getSessions().stream()
+                        .map(TableSession::getId)
+                        .collect(java.util.stream.Collectors.toSet()));
+        List<String> pendingTables =
+                bill.getSessions().stream()
+                        .filter(s -> orderItems.existsByOrderSessionAndStatusIn(s, NOT_SERVED_YET))
+                        .map(s -> s.getTable().getCode())
+                        .sorted()
+                        .toList();
+        if (!pendingTables.isEmpty()) {
             throw ApiException.conflict(
-                    "Mọi bàn trong hóa đơn phải gửi hết giỏ và phục vụ xong món trước khi"
-                            + " yêu cầu thanh toán.");
-        }
-        if (approvals.hasPendingTableChange(
-                bill.getSessions().stream().map(TableSession::getId).toList())) {
-            throw ApiException.conflict(
-                    "Bàn đang chờ duyệt ghép/tách nên chưa yêu cầu thanh toán được.");
+                    "Còn món chưa phục vụ ở bàn: "
+                            + String.join(", ", pendingTables)
+                            + ". Cần phục vụ hết món của mọi bàn trong hóa đơn.");
         }
         billing.recalculate(bill);
         if (bill.getTotal().signum() <= 0) throw ApiException.conflict("Bill has no payable items");

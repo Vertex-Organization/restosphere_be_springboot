@@ -49,6 +49,14 @@ public class Bill extends BaseEntity {
 
     private Instant discountAppliedAt;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "discount_code_id")
+    private DiscountCode discountCode;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "discount_customer_id")
+    private Customer discountCustomer;
+
     public enum Status {
         OPEN,
         PAID,

@@ -5,8 +5,6 @@ import com.vertex.restosphere.common.enums.MenuItemStatus;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.Setter;
@@ -84,27 +82,6 @@ public class ApprovalRequest extends BaseEntity {
 
     private Instant decidedAt;
 
-    /** Ghép/tách bàn: bàn gửi yêu cầu (ghép vào hoặc tách ra). */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "source_session_id")
-    private TableSession sourceSession;
-
-    /** Ghép bàn: bàn giữ hóa đơn sau khi ghép. */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "target_session_id")
-    private TableSession targetSession;
-
-    /** Tách bàn: bàn trống nhận khách. */
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "target_table_id")
-    private RestaurantTable targetTable;
-
-    private Integer guestCount;
-
-    @ManyToMany
-    @JoinTable(
-            name = "approval_request_items",
-            joinColumns = @JoinColumn(name = "approval_request_id"),
-            inverseJoinColumns = @JoinColumn(name = "order_item_id"))
-    private Set<OrderItem> selectedItems = new HashSet<>();
+    @Column(columnDefinition = "text")
+    private String payload;
 }
