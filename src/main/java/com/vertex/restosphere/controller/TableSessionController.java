@@ -20,11 +20,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** Phục vụ gửi yêu cầu ghép/tách bàn; Thu ngân hoặc Quản lý duyệt rồi mới thực hiện. */
 @Tag(name = "Table sessions")
 @RestController
 @RequestMapping("/api/v1/table-sessions/{sessionId}")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
-@PreAuthorize("hasAnyRole('ADMIN','MANAGER','RECEPTIONIST','WAITER','CASHIER')")
+@PreAuthorize("hasRole('WAITER')")
 @RequiredArgsConstructor
 public class TableSessionController {
 

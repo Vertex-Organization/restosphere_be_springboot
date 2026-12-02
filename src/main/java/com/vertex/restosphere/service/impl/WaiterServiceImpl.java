@@ -43,6 +43,8 @@ public class WaiterServiceImpl implements WaiterService {
             EnumSet.of(
                     OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING, OrderItem.Status.READY);
     private static final int MAX_NOTE = 1000;
+    private static final Map<String, String> PREORDER_REMOVAL_REASONS =
+            Map.of("CUSTOMER_DROPPED", "Khách bỏ", "SOLD_OUT", "Hết món");
 
     private final WorkspaceStore db;
     private final OrderRepository orders;
@@ -65,7 +67,8 @@ public class WaiterServiceImpl implements WaiterService {
                             number(command, "quantity"),
                             text(command, "note"),
                             waiter);
-            case "remove-draft" -> removeDraft(session, uuid(command, "draftId"), waiter);
+            case "remove-draft" ->
+                    removeDraft(session, uuid(command, "draftId"), text(command, "reason"), waiter);
             case "submit" -> submit(session, waiter);
             case "serve" -> serve(session, uuid(command, "itemId"), waiter);
             case "request-cancel" ->
@@ -98,19 +101,33 @@ public class WaiterServiceImpl implements WaiterService {
         if (area != null && !same(area, session.getTable().getArea())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Table is outside your assigned area");
         }
+        boolean firstOfReservation = isFirstAccepted(session);
         session.setWaiter(waiter);
         session.setAcceptedAt(Instant.now());
-        if (session.getReservation() != null) {
-            for (ReservationItem preorder :
-                    reservationItems.findByReservation(session.getReservation())) {
-                addToCart(
-                        session,
-                        waiter,
-                        preorder.getMenuItem(),
-                        preorder.getQuantity(),
-                        preorder.getNote());
-            }
+        if (!firstOfReservation) return;
+        for (ReservationItem preorder :
+                reservationItems.findByReservation(session.getReservation())) {
+            OrderItem line =
+                    addToCart(
+                            session,
+                            waiter,
+                            preorder.getMenuItem(),
+                            preorder.getQuantity(),
+                            preorder.getNote());
+            line.setPreorder(preorder);
+            line.setUnitPrice(preorder.getUnitPrice());
         }
+    }
+
+    // A group booking spans several tables; only the first accepted table carries the preorder.
+    private boolean isFirstAccepted(TableSession session) {
+        return session.getReservation() != null
+                && db.query(
+                                TableSession.class,
+                                "from TableSession s where s.reservation=?1 and s.acceptedAt is"
+                                        + " not null",
+                                session.getReservation())
+                        .isEmpty();
     }
 
     @Override
@@ -134,9 +151,23 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void removeDraft(UUID sessionId, UUID draftId, Employee waiter) {
+    public void removeDraft(UUID sessionId, UUID draftId, String reason, Employee waiter) {
         TableSession session = orderingSession(sessionId, waiter);
-        orderItems.delete(ownDraft(session, waiter, draftId));
+        OrderItem draft = ownDraft(session, waiter, draftId);
+        if (draft.getPreorder() != null) {
+            String label = PREORDER_REMOVAL_REASONS.get(reason == null ? "" : reason);
+            if (label == null) {
+                throw ApiException.badRequest(
+                        "reason", "Chọn lý do bỏ món đặt trước: khách bỏ hoặc hết món.");
+            }
+            events.audit(
+                    waiter,
+                    "remove-preorder",
+                    draft.getPreorder().getId(),
+                    "RESERVATION_ITEM",
+                    label + ": " + draft.getMenuItem().getName());
+        }
+        orderItems.delete(draft);
     }
 
     @Override
@@ -153,7 +184,10 @@ public class WaiterServiceImpl implements WaiterService {
             requireAvailable(menu);
             item.setItemName(menu.getName());
             item.setUnit(menu.getPriceUnit().getValue());
-            item.setUnitPrice(menu.getPrice());
+            item.setUnitPrice(
+                    item.getPreorder() == null
+                            ? menu.getPrice()
+                            : item.getPreorder().getUnitPrice());
             item.setStatus(OrderItem.Status.SUBMITTED);
         }
         order.setRoundNumber(orders.findLastRoundNumber(session) + 1);
@@ -184,6 +218,10 @@ public class WaiterServiceImpl implements WaiterService {
                 ApprovalRequest.Type.CANCEL_ITEM, item.getId(), ApprovalRequest.Status.PENDING)) {
             throw ApiException.conflict("A cancel request is already pending");
         }
+        if (item.getStatus() == OrderItem.Status.SUBMITTED) {
+            cancelNow(session, item, reason);
+            return;
+        }
         BigDecimal amount = Values.whole(item.getUnitPrice().multiply(item.getQuantity()));
         billing.request(
                 ApprovalRequest.Type.CANCEL_ITEM,
@@ -194,6 +232,18 @@ public class WaiterServiceImpl implements WaiterService {
                 waiter);
     }
 
+    private void cancelNow(TableSession session, OrderItem item, String reason) {
+        item.setStatus(OrderItem.Status.CANCELLED);
+        item.setRejectionReason(reason);
+        billing.recalculate(billing.bill(session));
+        events.notify(
+                Role.KITCHEN,
+                "ITEM_CANCELLED",
+                "Món đã bị hủy",
+                item.getItemName() + " · Bàn " + session.getTable().getCode(),
+                id(item.getOrder()));
+    }
+
     @Override
     public void requestPriority(UUID sessionId, UUID orderId, String reason, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
@@ -202,7 +252,12 @@ public class WaiterServiceImpl implements WaiterService {
         order.setPriorityAt(Instant.now());
         order.setPriorityBy(waiter);
         order.setPriorityReason(reason);
-        events.notify(Role.KITCHEN, "PRIORITY", "Priority requested", reason, id(order));
+        events.notify(
+                Role.KITCHEN,
+                "PRIORITY",
+                "Ưu tiên đơn · Bàn " + session.getTable().getCode(),
+                reason,
+                id(order));
     }
 
     @Override
@@ -210,10 +265,17 @@ public class WaiterServiceImpl implements WaiterService {
         TableSession session = ownSession(sessionId, waiter);
         if (session.getStatus() != TableSession.Status.OPEN)
             throw ApiException.conflict("Payment already requested");
-        if (orderItems.existsByOrderSessionAndStatusIn(session, NOT_SERVED_YET)) {
-            throw ApiException.conflict("Submit drafts and serve or resolve all items first");
-        }
         Bill bill = billing.bill(session);
+        if (orderItems.existsByOrderSessionBillAndStatusIn(bill, NOT_SERVED_YET)) {
+            throw ApiException.conflict(
+                    "Mọi bàn trong hóa đơn phải gửi hết giỏ và phục vụ xong món trước khi"
+                            + " yêu cầu thanh toán.");
+        }
+        if (approvals.hasPendingTableChange(
+                bill.getSessions().stream().map(TableSession::getId).toList())) {
+            throw ApiException.conflict(
+                    "Bàn đang chờ duyệt ghép/tách nên chưa yêu cầu thanh toán được.");
+        }
         billing.recalculate(bill);
         if (bill.getTotal().signum() <= 0) throw ApiException.conflict("Bill has no payable items");
 
@@ -309,7 +371,8 @@ public class WaiterServiceImpl implements WaiterService {
 
     private void requireAvailable(MenuItem menu) {
         if (menu.getStatus() != MenuItemStatus.AVAILABLE || !menu.getCategory().isVisible()) {
-            throw ApiException.conflict("Menu item unavailable");
+            throw ApiException.conflict(
+                    "Món " + menu.getName() + " đã hết hoặc ngừng bán. Xóa món khỏi giỏ để gửi.");
         }
     }
 
@@ -331,7 +394,7 @@ public class WaiterServiceImpl implements WaiterService {
         return item;
     }
 
-    private void addToCart(
+    private OrderItem addToCart(
             TableSession session,
             Employee waiter,
             MenuItem menu,
@@ -349,7 +412,7 @@ public class WaiterServiceImpl implements WaiterService {
         item.setQuantity(quantity);
         item.setNote(note);
         item.setStatus(OrderItem.Status.DRAFT);
-        orderItems.save(item);
+        return orderItems.save(item);
     }
 
     private Order newCart(TableSession session, Employee waiter) {

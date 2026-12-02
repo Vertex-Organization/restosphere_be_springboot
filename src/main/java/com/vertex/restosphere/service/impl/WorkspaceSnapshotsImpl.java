@@ -337,7 +337,9 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
 
     private static boolean isStaffRequest(ApprovalRequest r) {
         return r.getType() == ApprovalRequest.Type.CANCEL_ITEM
-                || r.getType() == ApprovalRequest.Type.RESERVATION;
+                || r.getType() == ApprovalRequest.Type.RESERVATION
+                || r.getType() == ApprovalRequest.Type.MERGE_TABLE
+                || r.getType() == ApprovalRequest.Type.SPLIT_TABLE;
     }
 
     private Map<String, Object> approval(SnapshotContext ctx, ApprovalRequest r) {

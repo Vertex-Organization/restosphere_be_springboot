@@ -38,7 +38,17 @@ public class ApprovalMapper {
                 "itemId",
                 item == null ? null : id(item),
                 "sessionId",
-                bill == null || bill.getSessions().isEmpty() ? null : id(bill.primarySession()),
+                r.getSourceSession() != null
+                        ? id(r.getSourceSession())
+                        : bill == null || bill.getSessions().isEmpty()
+                                ? null
+                                : id(bill.primarySession()),
+                "targetSessionId",
+                r.getTargetSession() == null ? null : id(r.getTargetSession()),
+                "targetTableId",
+                r.getTargetTable() == null ? null : id(r.getTargetTable()),
+                "guestCount",
+                r.getGuestCount(),
                 "amount",
                 r.getAmount(),
                 "menuStatus",

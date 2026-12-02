@@ -75,4 +75,8 @@ public class OrderItem extends BaseEntity {
 
     @Column(length = 1000)
     private String rejectionReason;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "preorder_item_id")
+    private ReservationItem preorder;
 }

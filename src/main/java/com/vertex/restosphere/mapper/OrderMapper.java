@@ -133,7 +133,9 @@ public class OrderMapper {
                 "quantity",
                 d.getQuantity(),
                 "note",
-                str(d.getNote()));
+                str(d.getNote()),
+                "preorder",
+                d.getPreorder() != null);
     }
 
     private static String historyStatus(AuditLog a, OrderItem i) {

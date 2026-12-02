@@ -1,13 +1,16 @@
 package com.vertex.restosphere.controller;
 
 import com.vertex.restosphere.config.OpenApiConfig;
+import com.vertex.restosphere.dto.request.ApprovalDecisionRequest;
 import com.vertex.restosphere.dto.request.CashierAdjustmentRequestRequest;
 import com.vertex.restosphere.dto.request.CashierReasonRequest;
 import com.vertex.restosphere.dto.request.CashierReturnPaymentRequest;
 import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
+import com.vertex.restosphere.dto.response.SessionChangeResponse;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.CashierRequestService;
+import com.vertex.restosphere.service.TableSessionService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -34,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class CashierRequestController {
     private final CashierRequestService service;
+    private final TableSessionService tableSessions;
 
     @GetMapping("/requests")
     public List<CashierRequestResponse> requests(@AuthenticationPrincipal Jwt jwt) {
@@ -62,6 +66,15 @@ public class CashierRequestController {
     public CashierRequestResponse withdraw(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return service.withdraw(CurrentUserService.idOf(jwt), id);
+    }
+
+    /** Duyệt hoặc từ chối yêu cầu ghép/tách bàn của Phục vụ. */
+    @PostMapping("/requests/{id}/decision")
+    public SessionChangeResponse decide(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @Valid @RequestBody ApprovalDecisionRequest req) {
+        return tableSessions.decide(CurrentUserService.idOf(jwt), id, req.approve(), req.reason());
     }
 
     @PostMapping("/bills/{id}/return-payment-request")
