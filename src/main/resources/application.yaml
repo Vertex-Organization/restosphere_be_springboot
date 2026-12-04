@@ -13,7 +13,7 @@ spring:
 
   sql:
     init:
-      # Seed di qua Flyway (db/seed, chi profile dev); khong dung dataset.sql nua.
+      # Khong co seed: du lieu nghiep vu nhap qua ung dung; khong dung dataset.sql.
       mode: never
 
   jpa:
