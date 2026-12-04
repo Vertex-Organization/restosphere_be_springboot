@@ -62,8 +62,6 @@ public class ReservationMapper {
                 r.getActualGuests(),
                 "arrivedAt",
                 r.getArrivedAt(),
-                "handedOverAt",
-                r.getHandedOverAt(),
                 "deposit",
                 deposit(r),
                 "preorder",

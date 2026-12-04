@@ -125,7 +125,7 @@ class MultiTableReservationTests {
     }
 
     @Test
-    void handoverOpensOneSessionPerTableAllSharingOneBillThatCarriesTheDeposit() {
+    void checkInOpensOneSessionPerTableAllSharingOneBillThatCarriesTheDeposit() {
         var r = seatedBooking(6);
         var deposit = deposit(r);
 
@@ -133,11 +133,11 @@ class MultiTableReservationTests {
 
         var sessions = sessionsOf(r);
         assertEquals(2, sessions.size());
-        run("type", "handover", "id", id(r));
-        run("type", "handover", "id", id(r));
-        assertEquals(
-                sessions.stream().map(TableSession::getId).toList(),
-                sessionsOf(r).stream().map(TableSession::getId).toList());
+        assertTrue(sessions.stream().allMatch(s -> s.getWaiter() == null));
+        assertThrows(
+                ApiException.class,
+                () -> run("type", "check-in", "id", id(r), "actualGuests", 6),
+                "a second check-in must not open the tables again");
         assertEquals(Reservation.Status.SEATED, r.getStatus());
         assertEquals(
                 List.of(first.getId(), second.getId()),
@@ -162,7 +162,7 @@ class MultiTableReservationTests {
     }
 
     @Test
-    void handoverNeedsEveryAssignedTableToBeFree() {
+    void checkInNeedsEveryAssignedTableToBeFree() {
         var r = seatedBooking(6);
         second.setStatus(TableStatus.CLEANING);
 
@@ -174,12 +174,8 @@ class MultiTableReservationTests {
     }
 
     @Test
-    void receptionCannotSeatGuestsAtATableThatIsStillBeingCleaned() {
+    void receptionCannotCreateWalkInGuestsAnymore() {
         var r = seatedBooking(6);
-        run("type", "check-in", "id", id(r), "actualGuests", r.getGuestCount());
-        pay(sessionsOf(r).get(0).getBill(), "100000");
-        assertEquals(TableStatus.CLEANING, first.getStatus());
-
         var walkIn =
                 map(
                         "customer",
@@ -196,7 +192,8 @@ class MultiTableReservationTests {
                 assertThrows(
                         ApiException.class,
                         () -> run("type", "create", "walkIn", true, "input", walkIn));
-        assertEquals(409, e.getStatus().value());
+        assertEquals(403, e.getStatus().value());
+        assertTrue(sessionsOf(r).isEmpty());
     }
 
     String pendingBooking(int guests) {

@@ -13,7 +13,7 @@ public interface ReservationWorkflow {
 
     Map<String, Object> createPublic(Map<String, Object> input);
 
-    Reservation create(Map<String, Object> input, Employee actor, boolean web, boolean walkIn);
+    Reservation create(Map<String, Object> input, Employee actor, boolean web);
 
     Map<String, Object> lookup(Map<String, Object> input);
 

@@ -36,7 +36,6 @@ public class Reservation extends BaseEntity {
 
     private Integer actualGuests;
     private Instant arrivedAt;
-    private Instant handedOverAt;
     private String specialRequests;
 
     public enum Source {

@@ -131,7 +131,7 @@ class ReservationRulesApiIntegrationTests {
     }
 
     Reservation book(int guests, String price, LocalDate day) {
-        return reservations.create(phoneBooking(guests, price, day), admin, false, false);
+        return reservations.create(phoneBooking(guests, price, day), admin, false);
     }
 
     String rules(int window, int rate, int threshold, long amount) {

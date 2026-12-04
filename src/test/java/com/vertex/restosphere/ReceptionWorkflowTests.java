@@ -280,7 +280,6 @@ class ReceptionWorkflowTests {
                                 "areaId",
                                 id(area)),
                         staff,
-                        false,
                         false);
         assertEquals(String.format("RS-%s-%03d", day, seq + 1), second.getCode());
         var later =
@@ -295,7 +294,6 @@ class ReceptionWorkflowTests {
                                 "areaId",
                                 id(area)),
                         staff,
-                        false,
                         false);
         assertEquals(
                 String.format("RS-%s-%03d", day, seq + 2),
@@ -327,7 +325,7 @@ class ReceptionWorkflowTests {
     }
 
     @Test
-    void receptionWalkInEditCheckInAndNotifications() {
+    void receptionEditAssignCheckInAndNotifications() {
         var reception = user(Role.RECEPTIONIST);
         var waiter = user(Role.WAITER);
         var area = area("Reception");
@@ -424,28 +422,38 @@ class ReceptionWorkflowTests {
                         id(area),
                         "tableId",
                         id(small));
-        String walkId =
-                run(reception, "type", "create", "walkIn", true, "input", walkIn)
-                        .get("reservationId")
-                        .toString();
-        var w = db.get(Reservation.class, walkId);
-        assertEquals(Reservation.Status.ARRIVED, w.getStatus());
-        assertEquals("Khách trực tiếp", w.getCustomerName());
-        assertEquals(Reservation.Source.WALK_IN, w.getSource());
+        var denied =
+                assertThrows(
+                        ApiException.class,
+                        () -> run(reception, "type", "create", "walkIn", true, "input", walkIn));
+        assertEquals(403, denied.getStatus().value());
+        assertTrue(denied.getMessage().contains("Phục vụ"));
+        var gone =
+                assertThrows(
+                        ApiException.class,
+                        () -> run(reception, "type", "handover", "id", id(web)),
+                        "handover no longer exists");
+        assertEquals(403, gone.getStatus().value());
+        var waiterGone =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                run(
+                                        waiter,
+                                        "type",
+                                        "handover",
+                                        "sessionId",
+                                        UUID.randomUUID().toString()));
+        assertEquals(400, waiterGone.getStatus().value());
         assertThrows(
                 ApiException.class,
-                () -> run(reception, "type", "create", "walkIn", true, "input", walkIn));
-        run(reception, "type", "handover", "id", walkId);
-        assertThrows(
-                ApiException.class,
-                () -> run(reception, "type", "check-in", "id", id(web), "actualGuests", 5));
+                () -> run(reception, "type", "check-in", "id", id(web), "actualGuests", 5),
+                "five guests do not fit the assigned table");
         run(reception, "type", "assign", "id", id(web), "tableId", id(table(other, 6)));
-        run(reception, "type", "handover", "id", id(web));
-        assertTrue(hasKind(waiter, "staff", "waiterNotifications", "HANDOVER"));
-        run(reception, "type", "assign", "id", walkId, "tableId", id(big));
-        assertEquals(TableStatus.OCCUPIED, big.getStatus());
-        assertEquals(TableStatus.AVAILABLE, small.getStatus());
-        assertTrue(hasKind(waiter, "staff", "waiterNotifications", "TABLE_REASSIGNED"));
+        run(reception, "type", "check-in", "id", id(web), "actualGuests", 5);
+        assertEquals(Reservation.Status.SEATED, web.getStatus());
+        assertTrue(hasKind(waiter, "staff", "waiterNotifications", "RESERVATION_ARRIVED"));
+        assertFalse(hasKind(waiter, "staff", "waiterNotifications", "HANDOVER"));
         publicInput.put("startsAt", Instant.now().plusSeconds(86400).toString());
         String second = reservations.createPublic(publicInput).get("code").toString();
         reservations.cancelPublic(
@@ -520,7 +528,6 @@ class ReceptionWorkflowTests {
                                 "areaId",
                                 id(area)),
                         reception,
-                        false,
                         false);
         late.setStatus(Reservation.Status.CONFIRMED);
         late.setStartsAt(Instant.now().minusSeconds(3600));
@@ -543,7 +550,6 @@ class ReceptionWorkflowTests {
                                 "tableId",
                                 id(table(area, 2))),
                         reception,
-                        false,
                         false);
         held.setStatus(Reservation.Status.CONFIRMED);
         held.setStartsAt(Instant.now().minusSeconds(20 * 60));
@@ -562,7 +568,6 @@ class ReceptionWorkflowTests {
                                 "areaId",
                                 id(area)),
                         reception,
-                        false,
                         false);
         assertThrows(
                 ApiException.class,
@@ -578,7 +583,7 @@ class ReceptionWorkflowTests {
     }
 
     @Test
-    void openingHoursEarlyCheckInAndHandoverConflicts() {
+    void openingHoursEarlyCheckInAndOverlapConflicts() {
         assertArrayEquals(
                 new int[] {600, 1320},
                 ReservationWorkflowImpl.openingMinutes("Mở cửa 10:00 - 22:00 hằng ngày"));
@@ -686,7 +691,7 @@ class ReceptionWorkflowTests {
     }
 
     @Test
-    void closureTodayRejectsWalkInWithoutMutatingBookingsOrSessions() {
+    void closureTodayRejectsStaffBookingWithoutMutatingBookingsOrSessions() {
         var area = area("Closed today");
         var t = table(area, 4);
         var reception = user(Role.RECEPTIONIST);
@@ -705,7 +710,7 @@ class ReceptionWorkflowTests {
                         "customer",
                         map("name", "Guest", "phone", "0906000099"),
                         "startsAt",
-                        Instant.now().toString(),
+                        Instant.now().plusSeconds(600).toString(),
                         "guests",
                         2,
                         "duration",
@@ -716,8 +721,7 @@ class ReceptionWorkflowTests {
                         id(t));
         var error =
                 assertThrows(
-                        ApiException.class,
-                        () -> run(reception, "type", "create", "walkIn", true, "input", input));
+                        ApiException.class, () -> run(reception, "type", "create", "input", input));
         assertEquals(400, error.getStatus().value());
         assertEquals("startsAt", error.getField());
         assertTrue(error.getMessage().contains("Nhà hàng nghỉ ngày"));
@@ -945,7 +949,6 @@ class ReceptionWorkflowTests {
                         "tableId",
                         id(t)),
                 actor,
-                false,
                 false);
     }
 
@@ -1232,7 +1235,6 @@ class ReceptionWorkflowTests {
                                 "tableId",
                                 id(only)),
                         reception,
-                        false,
                         false);
         var waiting =
                 reservations.create(
@@ -1246,7 +1248,6 @@ class ReceptionWorkflowTests {
                                 "areaId",
                                 id(area)),
                         reception,
-                        false,
                         false);
         broken.setStatus(TableStatus.OUT_OF_SERVICE);
 

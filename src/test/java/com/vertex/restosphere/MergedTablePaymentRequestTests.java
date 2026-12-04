@@ -109,7 +109,6 @@ class MergedTablePaymentRequestTests {
                         .toString();
         run(reception, "type", "confirm", "id", reservationId);
         run(reception, "type", "check-in", "id", reservationId, "actualGuests", 6);
-        run(reception, "type", "handover", "id", reservationId);
         var sessions =
                 db.query(
                         TableSession.class,
