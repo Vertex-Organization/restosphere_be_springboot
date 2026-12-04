@@ -103,7 +103,7 @@ class WorkspaceIntegrationTests {
         String reservation = created.get("reservationId").toString();
         run("staff", reception, "type", "confirm", "id", reservation);
         run("staff", reception, "type", "check-in", "id", reservation, "actualGuests", 2);
-        var state = data(run("staff", reception, "type", "handover", "id", reservation));
+        var state = data(run("staff", reception, "type", "read"));
         String session =
                 list(state, "tableSessions").stream()
                         .filter(s -> reservation.equals(s.get("reservationId")))
@@ -331,7 +331,6 @@ class WorkspaceIntegrationTests {
                                 "areaId",
                                 id(area)),
                         staff,
-                        false,
                         false);
         assertThrows(ApiException.class, () -> reservations.assign(second, id(table)));
         assertFalse(workspace.load("kitchen", id(user(Role.KITCHEN))).containsKey("reservations"));

@@ -37,6 +37,17 @@ public class ServiceWorkflowImpl implements ServiceWorkflow {
     }
 
     @Override
+    public void notify(Employee recipient, String kind, String title, String body, String target) {
+        var n = new Notification();
+        n.setRecipient(recipient);
+        n.setKind(kind);
+        n.setTitle(title);
+        n.setBody(body);
+        n.setPath(target);
+        db.save(n);
+    }
+
+    @Override
     public void audit(
             Employee actor, String action, UUID target, String entity, String description) {
         var a = new AuditLog();

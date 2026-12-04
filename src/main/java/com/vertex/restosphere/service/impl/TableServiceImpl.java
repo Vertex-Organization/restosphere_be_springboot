@@ -166,7 +166,7 @@ public class TableServiceImpl implements TableService {
         requireIdle(id);
         if (status == TableStatus.OCCUPIED) {
             throw ApiException.conflict(
-                    "Table becomes occupied only through reservation handover or walk-in");
+                    "Table becomes occupied only through reservation check-in or a waiter opening it");
         }
         RestaurantTable table = find(id);
         table.setStatus(status);

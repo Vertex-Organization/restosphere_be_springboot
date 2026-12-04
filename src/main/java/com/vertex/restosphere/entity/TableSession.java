@@ -20,6 +20,10 @@ public class TableSession extends BaseEntity {
     private Instant acceptedAt;
     private Instant guestLeftAt;
 
+    // Name of a walk-in guest opened by a waiter; null for reservations and anonymous guests.
+    @Column(length = 150)
+    private String guestName;
+
     public enum Status {
         OPEN,
         PAYMENT_REQUESTED,

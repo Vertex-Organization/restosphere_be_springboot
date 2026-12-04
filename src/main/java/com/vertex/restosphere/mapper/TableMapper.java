@@ -4,6 +4,8 @@ import static com.vertex.restosphere.common.util.Values.id;
 import static com.vertex.restosphere.common.util.Values.map;
 
 import com.vertex.restosphere.entity.Area;
+import com.vertex.restosphere.entity.Bill;
+import com.vertex.restosphere.entity.Reservation;
 import com.vertex.restosphere.entity.ReservationTable;
 import com.vertex.restosphere.entity.RestaurantTable;
 import com.vertex.restosphere.entity.TableSession;
@@ -46,6 +48,61 @@ public class TableMapper {
                 openSession == null ? null : id(openSession));
     }
 
+    /**
+     * Bàn cho Phục vụ: {@code upcoming} là đơn đặt đã xác nhận sắp tới; {@code blockCode} và {@code
+     * blockReason} chỉ có khi bàn không mở được.
+     */
+    public Map<String, Object> toWaiterMap(
+            RestaurantTable t,
+            TableSession openSession,
+            Reservation upcoming,
+            String blockCode,
+            String blockReason) {
+        var result = toMap(t, openSession);
+        result.put(
+                "reservation",
+                upcoming == null
+                        ? null
+                        : map(
+                                "id",
+                                id(upcoming),
+                                "code",
+                                upcoming.getCode(),
+                                "startsAt",
+                                upcoming.getStartsAt(),
+                                "endsAt",
+                                upcoming.getEndsAt(),
+                                "guests",
+                                upcoming.getGuestCount(),
+                                "status",
+                                upcoming.getStatus()));
+        result.put("openable", blockCode == null);
+        result.put("blockCode", blockCode);
+        result.put("blockReason", blockReason);
+        return result;
+    }
+
+    /** Kết quả mở bàn: hóa đơn chung và một phiên cho mỗi bàn. */
+    public Map<String, Object> toOpenedMap(Bill bill) {
+        return map(
+                "billId",
+                id(bill),
+                "billCode",
+                bill.getCode(),
+                "sessions",
+                bill.getSessions().stream()
+                        .map(
+                                s ->
+                                        map(
+                                                "id",
+                                                id(s),
+                                                "tableId",
+                                                id(s.getTable()),
+                                                "guests",
+                                                s.getGuestCount()))
+                        .toList());
+    }
+
     public Map<String, Object> toMap(TableSession t) {
         return map(
                 "id",
@@ -58,13 +115,13 @@ public class TableMapper {
                 id(t.getBill()),
                 "waiterId",
                 id(t.getWaiter()),
+                "guestName",
+                t.getGuestName(),
                 "guests",
                 t.getGuestCount(),
                 "startedAt",
                 t.getStartedAt(),
                 "openedAt",
-                t.getStartedAt(),
-                "handedOverAt",
                 t.getStartedAt(),
                 "acceptedAt",
                 t.getAcceptedAt(),

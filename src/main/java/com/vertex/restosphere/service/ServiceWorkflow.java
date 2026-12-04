@@ -9,6 +9,9 @@ public interface ServiceWorkflow {
 
     void notify(Role role, String kind, String title, String body, String target);
 
+    /** Thông báo riêng cho một nhân viên. */
+    void notify(Employee recipient, String kind, String title, String body, String target);
+
     void audit(Employee actor, String action, UUID target, String entity, String description);
 
     /** Đánh dấu đã đọc các thông báo theo {@code ids}/{@code id}; không có thì đọc tất cả. */

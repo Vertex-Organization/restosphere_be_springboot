@@ -44,7 +44,6 @@ public class WorkspaceServiceImpl implements WorkspaceService {
                     "no-show",
                     "assign",
                     "check-in",
-                    "handover",
                     "deposit-link",
                     "deposit-cash");
 
@@ -57,8 +56,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
                     Map.entry("cancel", "Đã hủy lịch đặt."),
                     Map.entry("no-show", "Đã đánh dấu khách không đến."),
                     Map.entry("assign", "Đã cập nhật bàn."),
-                    Map.entry("check-in", "Đã ghi nhận khách đến."),
-                    Map.entry("handover", "Đã bàn giao cho phục vụ."),
+                    Map.entry("check-in", "Đã ghi nhận khách đến, chờ phục vụ nhận bàn."),
                     Map.entry("deposit-link", "Đã tạo link thu cọc."),
                     Map.entry("deposit-cash", "Đã chuyển thu ngân thu cọc tiền mặt."),
                     Map.entry("cancel-item", "Đã hủy món."));
@@ -101,13 +99,11 @@ public class WorkspaceServiceImpl implements WorkspaceService {
             boolean reception = RECEPTION_COMMANDS.contains(type);
             requireStaffRole(user, reception);
             if (type.equals("create")) {
-                var r =
-                        reservations.create(
-                                object(c, "input"),
-                                user,
-                                false,
-                                Boolean.TRUE.equals(c.get("walkIn")));
-                reservationId = id(r);
+                if (Boolean.TRUE.equals(c.get("walkIn")))
+                    throw new ApiException(
+                            HttpStatus.FORBIDDEN,
+                            "Lễ tân không xếp bàn cho khách vãng lai. Hãy nhờ Phục vụ mở bàn.");
+                reservationId = id(reservations.create(object(c, "input"), user, false));
             } else if (reception) {
                 reservations.command(type, c, user);
             } else {
