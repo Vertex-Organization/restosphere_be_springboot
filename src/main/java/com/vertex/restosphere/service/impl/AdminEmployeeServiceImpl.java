@@ -4,7 +4,6 @@ import com.vertex.restosphere.common.enums.AccountStatus;
 import com.vertex.restosphere.common.enums.AdminAuditAction;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.util.EmailUtils;
-import com.vertex.restosphere.common.util.TemporaryPasswordGenerator;
 import com.vertex.restosphere.dto.request.CreateEmployeeRequest;
 import com.vertex.restosphere.dto.response.AdminEmployeeResponse;
 import com.vertex.restosphere.entity.AuditLog;
@@ -17,15 +16,12 @@ import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.repository.RefreshTokenRepository;
 import com.vertex.restosphere.repository.TableSessionRepository;
 import com.vertex.restosphere.security.CurrentUserService;
-import com.vertex.restosphere.service.AccountMailService;
 import com.vertex.restosphere.service.AdminEmployeeService;
 import com.vertex.restosphere.service.RestaurantLock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
-import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class AdminEmployeeServiceImpl implements AdminEmployeeService {
 
+    private static final String PHONE_PATTERN = "\\+?[0-9]{8,15}";
+
     private final EmployeeRepository users;
     private final RefreshTokenRepository refreshTokens;
     private final AuditLogRepository auditLogs;
@@ -43,7 +41,6 @@ public class AdminEmployeeServiceImpl implements AdminEmployeeService {
     private final CurrentUserService currentUser;
     private final RestaurantLock restaurantLock;
     private final PasswordEncoder passwordEncoder;
-    private final AccountMailService accountMailService;
 
     @Transactional(readOnly = true)
     @Override
@@ -127,21 +124,24 @@ public class AdminEmployeeServiceImpl implements AdminEmployeeService {
     public AdminEmployeeResponse create(UUID actorId, CreateEmployeeRequest req) {
         restaurantLock.acquire();
         Employee actor = currentUser.require(actorId, Role.ADMIN);
-        if (!accountMailService.isEnabled()) {
-            throw new ApiException(
-                    HttpStatus.SERVICE_UNAVAILABLE, "Email service is not configured");
-        }
         String email = EmailUtils.normalize(req.email());
         if (users.existsByEmail(email)) {
             throw ApiException.conflict("Email already exists");
         }
-        String password = TemporaryPasswordGenerator.generate();
+        String phone = req.phone();
+        if (phone == null ? req.role() != Role.ADMIN : !phone.matches(PHONE_PATTERN)) {
+            throw ApiException.badRequest("Số điện thoại không hợp lệ.");
+        }
+        if (phone != null && users.existsByPhone(phone)) {
+            throw ApiException.conflict("Số điện thoại đã tồn tại.");
+        }
         Employee user = new Employee();
         user.setEmail(email);
         user.setFullName(req.fullName().strip());
+        user.setPhone(phone);
         user.setRole(req.role());
         user.setEnabled(true);
-        user.setPasswordHash(passwordEncoder.encode(password));
+        user.setPasswordHash(passwordEncoder.encode(req.password()));
         users.saveAndFlush(user);
 
         AuditLog log = new AuditLog();
@@ -151,12 +151,6 @@ public class AdminEmployeeServiceImpl implements AdminEmployeeService {
         log.setTargetId(user.getId());
         log.setDescription(email + ": " + req.role());
         auditLogs.save(log);
-
-        try {
-            accountMailService.sendTemporaryPassword(user, password);
-        } catch (MailException e) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "Could not send email");
-        }
         return AdminEmployeeResponse.from(user);
     }
 }

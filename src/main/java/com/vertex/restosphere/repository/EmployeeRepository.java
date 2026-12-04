@@ -14,6 +14,8 @@ public interface EmployeeRepository extends JpaRepository<Employee, UUID> {
 
     boolean existsByEmail(String email);
 
+    boolean existsByPhone(String phone);
+
     List<Employee> findAllByOrderByCreatedAtDesc();
 
     long countByRoleAndEnabledTrue(Role role);

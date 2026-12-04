@@ -6,6 +6,7 @@ public class ApiException extends RuntimeException {
 
     private final HttpStatus status;
     private final String field;
+    private final String code;
 
     public ApiException(HttpStatus status, String message) {
         this(status, message, null);
@@ -13,9 +14,15 @@ public class ApiException extends RuntimeException {
 
     /** {@code field} names the request field at fault so clients can show the error beside it. */
     public ApiException(HttpStatus status, String message, String field) {
+        this(status, message, field, null);
+    }
+
+    /** {@code code} is a stable machine-readable reason clients can switch on. */
+    public ApiException(HttpStatus status, String message, String field, String code) {
         super(message);
         this.status = status;
         this.field = field;
+        this.code = code;
     }
 
     public HttpStatus getStatus() {
@@ -24,6 +31,10 @@ public class ApiException extends RuntimeException {
 
     public String getField() {
         return field;
+    }
+
+    public String getCode() {
+        return code;
     }
 
     public static ApiException notFound(String what) {
@@ -40,5 +51,9 @@ public class ApiException extends RuntimeException {
 
     public static ApiException conflict(String message) {
         return new ApiException(HttpStatus.CONFLICT, message);
+    }
+
+    public static ApiException conflict(String code, String message) {
+        return new ApiException(HttpStatus.CONFLICT, message, null, code);
     }
 }

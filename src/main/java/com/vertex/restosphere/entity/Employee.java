@@ -30,6 +30,9 @@ public class Employee extends BaseEntity {
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
+    @Column(length = 30)
+    private String phone;
+
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 

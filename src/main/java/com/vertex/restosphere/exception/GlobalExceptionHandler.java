@@ -30,6 +30,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail handleApi(ApiException ex) {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
         if (ex.getField() != null) body.setProperty("field", ex.getField());
+        if (ex.getCode() != null) body.setProperty("code", ex.getCode());
         return body;
     }
 
