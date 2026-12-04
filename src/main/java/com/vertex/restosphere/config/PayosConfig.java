@@ -13,6 +13,6 @@ public class PayosConfig {
 
     @Bean
     PayosGateway payosGateway(PayosProperties properties) {
-        return properties.fake() ? new FakePayosGateway() : new PayosGatewayImpl(properties);
+        return properties.useFake() ? new FakePayosGateway() : new PayosGatewayImpl(properties);
     }
 }

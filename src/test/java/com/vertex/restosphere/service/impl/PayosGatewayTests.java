@@ -36,6 +36,29 @@ class PayosGatewayTests {
     }
 
     @Test
+    void fakeFollowsKeysUnlessExplicitlySet() {
+        var withKeys = props("id", "k", "c");
+        var noKeys = props("not-configured", "not-configured", "not-configured");
+        assertFalse(withProps(null, withKeys).useFake());
+        assertTrue(withProps(null, noKeys).useFake());
+        assertFalse(withKeys.useFake());
+        assertTrue(withProps(true, withKeys).useFake());
+        assertFalse(withProps(false, noKeys).useFake());
+    }
+
+    private static PayosProperties withProps(Boolean fake, PayosProperties p) {
+        return new PayosProperties(
+                fake,
+                p.clientId(),
+                p.apiKey(),
+                p.checksumKey(),
+                p.returnUrl(),
+                p.cancelUrl(),
+                p.billLinkTtl(),
+                p.timeout());
+    }
+
+    @Test
     void placeholderOrBlankKeysMeanNotConfigured() {
         assertFalse(props("not-configured", "not-configured", "not-configured").configured());
         assertFalse(props("", "k", "c").configured());

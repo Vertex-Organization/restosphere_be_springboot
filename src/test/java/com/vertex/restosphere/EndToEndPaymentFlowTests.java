@@ -37,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 class EndToEndPaymentFlowTests {
     @Autowired WorkspaceStore db;
     @Autowired WorkspaceService workspace;
+    @Autowired com.vertex.restosphere.service.WaiterTableService waiterTables;
     @Autowired KitchenService kitchen;
     @Autowired CashierShiftService shifts;
     @Autowired CashierPaymentService payments;
@@ -131,7 +132,6 @@ class EndToEndPaymentFlowTests {
                         .toString();
         run(reception, "type", "confirm", "id", reservation);
         run(reception, "type", "check-in", "id", reservation, "actualGuests", 2);
-        run(reception, "type", "handover", "id", reservation);
         var session = sessionOf(db.get(Reservation.class, reservation));
         run(waiter, "type", "accept", "sessionId", id(session));
 
@@ -201,22 +201,10 @@ class EndToEndPaymentFlowTests {
                 Reservation.Status.COMPLETED, db.get(Reservation.class, reservation).getStatus());
         fakePaid(code, PayosPayments.Outcome.ALREADY_COMPLETED);
 
-        var walkIn =
-                map(
-                        "customer",
-                        map("name", "Khach 2", "phone", "0909100002"),
-                        "startsAt",
-                        Instant.now().toString(),
-                        "guests",
-                        2,
-                        "areaId",
-                        id(area),
-                        "tableId",
-                        id(table));
         assertThrows(
                 ApiException.class,
-                () -> run(reception, "type", "create", "walkIn", true, "input", walkIn),
-                "reception cannot seat anyone at a table still being cleaned");
+                () -> waiterTables.open(waiter, List.of(table.getId()), 2, null),
+                "nobody can open a table that is still being cleaned");
 
         run(waiter, "type", "clean", "sessionId", id(session), "confirmed", true);
         assertEquals(TableStatus.AVAILABLE, table.getStatus());
@@ -277,7 +265,6 @@ class EndToEndPaymentFlowTests {
         assertNull(link.getBill(), "until check-in the deposit belongs to the reservation");
 
         run(reception, "type", "check-in", "id", reservationId, "actualGuests", 6);
-        run(reception, "type", "handover", "id", reservationId);
 
         var sessions =
                 db.query(

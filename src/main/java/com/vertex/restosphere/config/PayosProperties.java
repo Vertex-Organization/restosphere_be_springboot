@@ -9,7 +9,7 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("app.payos")
 public record PayosProperties(
-        boolean fake,
+        Boolean fake,
         String clientId,
         String apiKey,
         String checksumKey,
@@ -19,6 +19,13 @@ public record PayosProperties(
         @NotNull Duration timeout) {
 
     private static final String PLACEHOLDER = "not-configured";
+
+    /**
+     * An explicit {@code fake} wins; when unset, fall back to the fake gateway only without keys.
+     */
+    public boolean useFake() {
+        return fake != null ? fake : !configured();
+    }
 
     /** True only when all three keys were really provided (blank or the placeholder is not). */
     public boolean configured() {
