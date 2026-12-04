@@ -114,7 +114,7 @@ Vai trò nhân viên gồm `ADMIN`, `MANAGER`, `RECEPTIONIST`, `WAITER`, `KITCHE
 | Biến | Ý nghĩa |
 | --- | --- |
 | `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` | Khóa server; mặc định `not-configured`, không gửi xuống FE hoặc commit |
-| `PAYOS_FAKE` | `true` mặc định trong profile dev, `false` ngoài dev |
+| `PAYOS_FAKE` | Để trống: đủ 3 key thì dùng payOS thật, thiếu key thì dùng link giả; đặt `true`/`false` để ép |
 | `PAYOS_RETURN_URL` | Mặc định `http://localhost:5173/payment/result` |
 | `PAYOS_CANCEL_URL` | Mặc định `http://localhost:5173/payment/result?cancelled=true` |
 | `PAYOS_BILL_LINK_TTL` | Hạn link bill, mặc định `30m` |

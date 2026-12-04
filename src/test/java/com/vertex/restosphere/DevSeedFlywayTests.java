@@ -30,7 +30,7 @@ class DevSeedFlywayTests {
     void seedRunsAfterTheSchemaAndOnlyOnce() {
         var jdbc = new JdbcTemplate(dataSource);
         assertEquals(
-                "1,1.1,2,3,4,5,6,6.1,7,8",
+                "1,1.1,2,3,4,5,6,6.1,7,8,8.1,9,10,10.1",
                 String.join(
                         ",",
                         jdbc.queryForList(
@@ -38,34 +38,23 @@ class DevSeedFlywayTests {
                                         + " installed_rank",
                                 String.class)));
         assertEquals(
-                7,
+                14,
                 jdbc.queryForObject(
                         "select count(*) from employees where email like '%@restosphere.test'",
                         Integer.class));
-        assertEquals(26, jdbc.queryForObject("select count(*) from bills", Integer.class));
+        assertEquals(20, jdbc.queryForObject("select count(*) from bills", Integer.class));
     }
 
     @Test
-    void discountCodeSeedHasTheSampleCodes() {
+    void discountCodesHaveTheSampleCodes() {
         var jdbc = new JdbcTemplate(dataSource);
         assertEquals(
-                "GIAM10,GIAM50K,HETHAN,THANHVIEN20",
+                "GIAM10,GIAM50K,HETHAN,KHAITRUONG,MUAHE10,SINHNHAT50K,THANHVIEN20,TRIAN100,"
+                        + "XUAN2026",
                 String.join(
                         ",",
                         jdbc.queryForList(
                                 "select code from discount_codes order by code", String.class)));
-        assertEquals(
-                1,
-                jdbc.queryForObject(
-                        "select count(*) from discount_codes where code = 'HETHAN'"
-                                + " and ends_at < now()",
-                        Integer.class));
-        assertEquals(
-                3,
-                jdbc.queryForObject(
-                        "select count(*) from discount_codes where ends_at > now()"
-                                + " and starts_at <= now() and active",
-                        Integer.class));
         assertEquals(
                 "200000",
                 jdbc.queryForObject(

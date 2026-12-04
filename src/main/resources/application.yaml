@@ -61,7 +61,6 @@ app:
   mail:
     enabled: ${MAIL_ENABLED:false}
     from: ${MAIL_FROM:}
-    login-url: ${STAFF_LOGIN_URL:http://localhost:5173/staff/login}
 
   security:
     jwt:
@@ -75,8 +74,8 @@ app:
       password: ${ADMIN_PASSWORD:}
 
   payos:
-    # Gia tri mac dinh la gia de app khoi dong duoc khi chua co key; payOS that chi chay khi du 3 key.
-    fake: ${PAYOS_FAKE:false}
+    # De trong: du 3 key thi dung payOS that, thieu key thi dung link gia. Dat true/false de ep.
+    fake: ${PAYOS_FAKE:}
     client-id: ${PAYOS_CLIENT_ID:not-configured}
     api-key: ${PAYOS_API_KEY:not-configured}
     checksum-key: ${PAYOS_CHECKSUM_KEY:not-configured}
