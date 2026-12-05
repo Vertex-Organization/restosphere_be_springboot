@@ -20,10 +20,18 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
     @Modifying
-    @Query("update RefreshToken t set t.revokedAt = :now where t.familyId = :familyId and t.revokedAt is null")
+    @Query(
+            "update RefreshToken t set t.revokedAt = :now where t.familyId = :familyId and"
+                    + " t.revokedAt is null")
     void revokeFamily(@Param("familyId") UUID familyId, @Param("now") Instant now);
 
     @Modifying
-    @Query("delete from RefreshToken t where t.user.id = :userId and t.expiresAt < :now")
+    @Query("delete from RefreshToken t where t.employee.id = :userId and t.expiresAt < :now")
     void deleteExpiredByUser(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    @Modifying
+    @Query(
+            "update RefreshToken t set t.revokedAt = :now where t.employee.id = :userId and t.revokedAt"
+                    + " is null")
+    void revokeAllByUser(@Param("userId") UUID userId, @Param("now") Instant now);
 }

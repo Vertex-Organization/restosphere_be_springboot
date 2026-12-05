@@ -2,6 +2,7 @@ package com.vertex.restosphere.exception;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -21,7 +22,24 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // Cung mot thong bao cho moi truong hop de khong lo email nao ton tai hoac bi khoa.
     @ExceptionHandler({BadCredentialsException.class, AccountStatusException.class})
     ProblemDetail handleLoginFailure() {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.UNAUTHORIZED, "Invalid email or password");
+    }
+
+    @ExceptionHandler(ApiException.class)
+    ProblemDetail handleApi(ApiException ex) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        if (ex.getField() != null) body.setProperty("field", ex.getField());
+        if (ex.getCode() != null) body.setProperty("code", ex.getCode());
+        return body;
+    }
+
+    // Lưới an toàn khi hai request cùng qua existsBy... rồi va unique constraint.
+    // shortcut: thông báo chung, không chỉ ra cột nào trùng; tách theo tên constraint khi UI cần.
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail handleIntegrity() {
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, "Data conflicts with an existing record");
     }
 
     @ExceptionHandler(InvalidRefreshTokenException.class)
@@ -31,9 +49,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
-            MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+            MethodArgumentNotValidException ex,
+            HttpHeaders headers,
+            HttpStatusCode status,
+            WebRequest request) {
         Map<String, String> errors = new LinkedHashMap<>();
-        ex.getBindingResult().getFieldErrors()
+        ex.getBindingResult()
+                .getFieldErrors()
                 .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
 
         ProblemDetail body = ex.getBody();
