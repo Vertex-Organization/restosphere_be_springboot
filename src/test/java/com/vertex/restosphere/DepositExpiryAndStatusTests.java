@@ -176,6 +176,21 @@ class DepositExpiryAndStatusTests {
     }
 
     @Test
+    void reconcileSettlesPaidLinksWithoutAWebhookAndLeavesUnpaidOnesWaiting() {
+        var paid = booking("0908100007");
+        var waiting = booking("0908100008");
+        var paidLink = paid.livePayosPayment();
+        var waitingLink = waiting.livePayosPayment();
+        ((FakePayosGateway) gateway).markPaid(paidLink.getPayosOrderCode());
+
+        assertTrue(payosPayments.reconcilePending() >= 1);
+
+        assertEquals(Payment.Status.COMPLETED, paidLink.getStatus());
+        assertEquals(Reservation.Status.CONFIRMED, paid.getStatus());
+        assertEquals(Payment.Status.PENDING, waitingLink.getStatus());
+        assertEquals(0, payosPayments.reconcilePending(), "nothing new to settle the second time");
+    }
+    @Test
     void refreshRejectsPaymentsThatAreNotPayos() {
         var r = booking("0908100006");
         var staff = user(Role.CASHIER);

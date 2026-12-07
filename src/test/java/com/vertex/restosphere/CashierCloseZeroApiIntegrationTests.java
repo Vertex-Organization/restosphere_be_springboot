@@ -96,7 +96,7 @@ class CashierCloseZeroApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void aBillNotAwaitingPaymentIsAConflict() throws Exception {
+    void aBillWithoutWaiterRequestCanBeClosed() throws Exception {
         Fixture f = zeroFixture();
         openShift(cashierToken, 0);
         tx.executeWithoutResult(
@@ -104,8 +104,8 @@ class CashierCloseZeroApiIntegrationTests extends CashierApiTestBase {
                         em.find(TableSession.class, f.session().getId())
                                 .setStatus(TableSession.Status.OPEN));
 
-        call(HttpMethod.POST, path(f), cashierToken, null).andExpect(status().isConflict());
-        assertThat(bill(f).getStatus()).isEqualTo(Bill.Status.OPEN);
+        call(HttpMethod.POST, path(f), cashierToken, null).andExpect(status().isOk());
+        assertThat(bill(f).getStatus()).isEqualTo(Bill.Status.PAID);
     }
 
     @Test

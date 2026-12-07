@@ -21,6 +21,7 @@ public record KitchenOrderItemResponse(
         Instant readyAt,
         UUID readyBy,
         Instant servedAt,
+        UUID servedBy,
         Instant rejectedAt,
         UUID rejectedBy,
         String rejectionReason,

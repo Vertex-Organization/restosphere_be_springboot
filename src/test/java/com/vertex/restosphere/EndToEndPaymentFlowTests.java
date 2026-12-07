@@ -160,7 +160,14 @@ class EndToEndPaymentFlowTests {
                 List.of(
                         new KitchenItemRef(
                                 id(item), db.get(OrderItem.class, id(item)).getVersion())));
-        run(waiter, "type", "serve", "sessionId", id(session), "itemId", id(item));
+        var cover = user(Role.WAITER);
+        run(cover, "type", "serve", "sessionId", id(session), "itemId", id(item));
+        var served = db.get(OrderItem.class, id(item));
+        assertEquals(OrderItem.Status.SERVED, served.getStatus());
+        assertEquals(cover.getId(), served.getServedBy().getId(), "who carried it out is recorded");
+        assertNotNull(served.getServedAt());
+        assertEquals(waiter.getId(), session.getWaiter().getId(), "the table keeps its own waiter");
+        assertEquals(waiter.getId(), served.getOrder().getWaiter().getId(), "sender is unchanged");
         run(waiter, "type", "request-payment", "sessionId", id(session));
 
         var bill = session.getBill();

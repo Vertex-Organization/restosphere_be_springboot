@@ -70,6 +70,11 @@ public class OrderItem extends BaseEntity {
     private Instant readyAt;
     private Instant servedAt;
 
+    /** Waiter who carried the dish out; differs from the table's waiter when covering for them. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "served_by")
+    private Employee servedBy;
+
     @Column(length = 1000)
     private String note;
 

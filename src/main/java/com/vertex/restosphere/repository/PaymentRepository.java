@@ -26,6 +26,10 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     boolean existsByPayosOrderCode(Long payosOrderCode);
 
+    boolean existsByMethodAndStatus(Payment.Method method, Payment.Status status);
+
+    List<Payment> findByMethodAndStatus(Payment.Method method, Payment.Status status);
+
     Optional<Payment> findByPayosOrderCode(Long payosOrderCode);
 
     List<Payment> findByBillIdAndMethodAndStatus(

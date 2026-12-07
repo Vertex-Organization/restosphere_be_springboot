@@ -16,9 +16,11 @@ import com.vertex.restosphere.service.ServiceWorkflow;
 import java.time.Instant;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -80,6 +82,25 @@ public class PayosPaymentsImpl implements PayosPayments {
             case CANCELLED, EXPIRED, FAILED -> close(payment, info.status());
             case PENDING -> Outcome.STILL_PENDING;
         };
+    }
+
+    @Override
+    public int reconcilePending() {
+        // Skip the lock and the gateway calls when nothing waits: this runs every few seconds.
+        if (!payments.existsByMethodAndStatus(Payment.Method.PAYOS, Payment.Status.PENDING))
+            return 0;
+        restaurantLock.acquire();
+        int settled = 0;
+        for (var payment :
+                payments.findByMethodAndStatus(Payment.Method.PAYOS, Payment.Status.PENDING)) {
+            try {
+                if (refresh(payment) == Outcome.COMPLETED) settled++;
+            } catch (RuntimeException e) {
+                // One unreachable link must not stop the others; the next round retries it.
+                log.warn("payOS reconcile failed for payment {}: {}", payment.getId(), e.getMessage());
+            }
+        }
+        return settled;
     }
 
     private Outcome complete(Payment payment, long amount, String reference) {

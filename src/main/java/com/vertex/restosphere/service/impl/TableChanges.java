@@ -246,6 +246,7 @@ public class TableChanges {
         copy.setStartedAt(item.getStartedAt());
         copy.setReadyAt(item.getReadyAt());
         copy.setServedAt(item.getServedAt());
+        copy.setServedBy(item.getServedBy());
         copy.setNote(item.getNote());
         copy.setRejectionReason(item.getRejectionReason());
         return copy;

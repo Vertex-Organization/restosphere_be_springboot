@@ -37,6 +37,13 @@ public interface PayosPayments {
     /** Ghi nhận payOS đã nhận {@code amount} cho {@code orderCode}. */
     Outcome markPaid(long orderCode, long amount, String reference);
 
+    /**
+     * Asks payOS about every link still waiting and settles the paid ones, so a missed webhook (or a
+     * server the webhook cannot reach) never leaves a paid bill showing money still due. Returns how
+     * many payments turned COMPLETED.
+     */
+    int reconcilePending();
+
     /** Hỏi payOS trạng thái đơn của payment và cập nhật như webhook. */
     Outcome refresh(Payment payment);
 }

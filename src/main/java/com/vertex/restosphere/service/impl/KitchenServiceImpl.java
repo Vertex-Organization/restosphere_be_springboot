@@ -245,6 +245,7 @@ public class KitchenServiceImpl implements KitchenService {
                 i.getReadyAt(),
                 chef,
                 i.getServedAt(),
+                i.getServedBy() == null ? null : i.getServedBy().getId(),
                 reject == null ? null : reject.getCreatedAt(),
                 reject == null || reject.getActor() == null ? null : reject.getActor().getId(),
                 i.getRejectionReason(),

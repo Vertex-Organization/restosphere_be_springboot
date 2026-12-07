@@ -201,12 +201,16 @@ public class WaiterServiceImpl implements WaiterService {
 
     @Override
     public void serve(UUID sessionId, UUID itemId, Employee waiter) {
-        TableSession session = ownSession(sessionId, waiter);
+        // Any waiter may carry a ready dish out; servedBy records who did, even for another's table.
+        TableSession session = db.get(TableSession.class, sessionId.toString());
+        if (session.getStatus() == TableSession.Status.CLOSED)
+            throw ApiException.conflict("Session is closed");
         OrderItem item = sessionItem(session, itemId);
         if (item.getStatus() != OrderItem.Status.READY)
             throw ApiException.conflict("Item is not ready");
         item.setStatus(OrderItem.Status.SERVED);
         item.setServedAt(Instant.now());
+        item.setServedBy(waiter);
     }
 
     @Override

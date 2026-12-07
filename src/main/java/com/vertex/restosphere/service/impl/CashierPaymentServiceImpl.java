@@ -422,8 +422,8 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         return new Outcome(CashierPaymentResponse.from(payment), true);
     }
 
-    // Loads the bill and checks it can take money now: current version, check requested, all
-    // served.
+    // Loads the bill and checks it can take money now: current version, open bill, all served.
+    // The cashier does not wait for a waiter request.
     private Bill payableBill(UUID billId, Long billVersion) {
         Bill bill = store.get(Bill.class, billId.toString());
         billing.requireVersion(bill, billVersion);
@@ -432,8 +432,8 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
 
     private Bill requirePayable(Bill bill) {
         billing.recalculate(bill);
-        if (bill.getStatus() != Bill.Status.OPEN || !bill.awaitingPayment()) {
-            throw ApiException.conflict("Bill is not awaiting payment");
+        if (bill.getStatus() != Bill.Status.OPEN || bill.getSessions().isEmpty()) {
+            throw ApiException.conflict("Bill is not open for payment");
         }
         if (billing.items(bill).stream().anyMatch(i -> UNSERVED.contains(i.getStatus()))) {
             throw ApiException.conflict("Unserved dishes remain");

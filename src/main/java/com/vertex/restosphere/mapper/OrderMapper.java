@@ -100,6 +100,8 @@ public class OrderMapper {
                 id(i.getChef()),
                 "servedAt",
                 i.getServedAt(),
+                "servedBy",
+                id(i.getServedBy()),
                 "rejectionReason",
                 i.getRejectionReason(),
                 "cancellationReason",
