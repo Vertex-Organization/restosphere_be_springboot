@@ -46,6 +46,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     static final int SITTING_MINUTES = 120;
     static final int EARLY_CHECK_IN_MINUTES = 60;
     static final int DEPOSIT_WINDOW_MINUTES = 15;
+    static final int PHONE_DEPOSIT_MAX_HOURS = 24;
+    static final int PHONE_DEPOSIT_BEFORE_ARRIVAL_HOURS = 2;
+    static final int CASH_HANDOVER_MINUTES = 30;
     static final int LARGE_GROUP_GUESTS = 20;
     static final int LARGE_GROUP_NOTICE_HOURS = 24;
     static final int NO_TABLE_WARNING_MINUTES = 30;
@@ -237,7 +240,19 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             deposit = deposit.max(BigDecimal.valueOf(s.getGroupDepositAmount()));
         if (deposit.signum() <= 0) return;
         r.setDepositAmount(deposit);
-        r.setDepositDueAt(Instant.now().plus(Duration.ofMinutes(DEPOSIT_WINDOW_MINUTES)));
+        r.setDepositDueAt(depositDueAt(r, Instant.now()));
+    }
+
+    // Web guests pay on the spot (15 min). Phone/counter guests may pay later: the earlier of
+    // created+24h and arrival-2h, but never less than the 15 min floor.
+    static Instant depositDueAt(Reservation r, Instant now) {
+        var floor = now.plus(Duration.ofMinutes(DEPOSIT_WINDOW_MINUTES));
+        if (r.getSource() == Reservation.Source.WEB) return floor;
+        var later = now.plus(Duration.ofHours(PHONE_DEPOSIT_MAX_HOURS));
+        var beforeArrival =
+                r.getStartsAt().minus(Duration.ofHours(PHONE_DEPOSIT_BEFORE_ARRIVAL_HOURS));
+        var due = later.isBefore(beforeArrival) ? later : beforeArrival;
+        return due.isAfter(floor) ? due : floor;
     }
 
     // Counted in calendar days of the restaurant: with 7 days, today 26/11 allows any time on
@@ -688,7 +703,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                             "id",
                             id(r),
                             "reason",
-                            "Quá hạn chuyển tiền cọc " + DEPOSIT_WINDOW_MINUTES + " phút"),
+                            "Quá hạn chuyển tiền cọc"),
                     null);
             service.notify(
                     Role.RECEPTIONIST,
@@ -968,7 +983,11 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 // Cash must reach the cashier, never the front desk; the link is dropped so the
                 // guest cannot also pay by transfer and pay twice.
                 links.cancelDepositLink(r, "Chuyển thu ngân thu tiền mặt");
-                r.setDepositCashRequestedAt(Instant.now());
+                var handedAt = Instant.now();
+                r.setDepositCashRequestedAt(handedAt);
+                var minDue = handedAt.plus(Duration.ofMinutes(CASH_HANDOVER_MINUTES));
+                if (r.getDepositDueAt() == null || r.getDepositDueAt().isBefore(minDue))
+                    r.setDepositDueAt(minDue);
             }
             default -> throw invalid("Thao tác không được hỗ trợ.");
         }

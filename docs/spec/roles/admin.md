@@ -85,4 +85,4 @@ Admin không gửi và không nhận thông báo nghiệp vụ.
 | A2 | Trang "Nội dung" (`AdminContentPage`) và trang "Banner" của quản lý lưu vào `localStorage` của trình duyệt (`api/storefront/store.ts`), **không lưu lên server**: máy khác không thấy, xóa cache là mất. Cần làm API hoặc bỏ khỏi phạm vi. |
 | A3 | Thêm ngày nghỉ không xử lý đơn đã đặt (mục 3.7). |
 | A4 | Giờ mở cửa nhập sai mẫu thì đặt bàn không bị giới hạn giờ, không có cảnh báo (mục 3.4). |
-| A5 | Một số con số vẫn cứng trong code: thời lượng ngồi 120 phút, hạn cọc 15 phút, check-in sớm 60 phút, đoàn lớn 20 khách / 24 giờ. Admin không chỉnh được. |
+| A5 | Một số con số vẫn cứng trong code: thời lượng ngồi 120 phút, hạn cọc (15 phút web; 24 giờ hoặc giờ hẹn − 2 giờ cho điện thoại/quầy), check-in sớm 60 phút, đoàn lớn 20 khách / 24 giờ. Admin không chỉnh được. |

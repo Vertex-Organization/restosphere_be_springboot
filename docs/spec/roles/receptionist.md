@@ -39,7 +39,6 @@ Giao diện: mobile `restosphere-fe-mobile/src/app/reception/`. Mọi lệnh g�
 - **Link payOS** (`deposit-link`): dùng lại link còn sống nếu có. Chỉ khi đơn PENDING, còn chờ cọc, chưa quá hạn.
 - **Tiền mặt** (`deposit-cash`): hủy link payOS (để khách không trả hai lần), đánh dấu "chờ thu ngân thu". Thu ngân thấy đơn trong danh sách "Cọc chờ thu".
 
-**⚠ CHƯA ĐÁP ỨNG (lỗi #5):** hạn cọc luôn là 15 phút kể từ lúc tạo đơn. Chuyển thu ngân không gia hạn, nên đơn bị hệ thống tự hủy nếu khách không trả kịp trong 15 phút. Với đơn qua điện thoại hẹn ngày khác, thực tế không dùng được. Đề xuất ở `03-business-rules.md` mục 2.
 
 ### 3.3 Xác nhận (`confirm`)
 **Điều kiện:** đơn PENDING, không còn chờ cọc.
@@ -121,7 +120,6 @@ Lễ tân đổi được trạng thái bàn (trừ sang OCCUPIED) khi bàn khô
 
 | # | Mô tả | Lỗi |
 | --- | --- | --- |
-| R1 | Hạn cọc 15 phút cho mọi nguồn, không gia hạn khi chuyển thu ngân | #5 |
 | R2 | Sửa đơn không tính lại cọc | #6 |
 | R3 | Đơn PENDING không bao giờ hết hạn | #7 |
 | R4 | Gán bàn / tự xếp không xét khách vãng lai đang ngồi | #8 |

@@ -36,7 +36,7 @@ Incident, Notification(+NotificationRead), AuditLog, Customer, DiscountCode(+Red
 
 **Reservation:** `PENDING → CONFIRMED → SEATED → COMPLETED`; nhánh: `PENDING → REJECTED`, `PENDING/CONFIRMED → CANCELLED`, `CONFIRMED → NO_SHOW`. `ARRIVED` có trong enum nhưng **không có chỗ nào gán** (check-in đi thẳng CONFIRMED → SEATED).
 - Cần cọc khi: tiền món đặt trước × `depositRatePercent` (mặc định 50%) > 0, hoặc số khách ≥ `groupGuestThreshold` (mặc định 20, cọc tối thiểu `groupDepositAmount`).
-- Hạn cọc: **15 phút kể từ lúc tạo**, cho mọi nguồn (web, điện thoại, tại quầy). Hết hạn mà chưa trả thì scheduler (mỗi 60 giây) hủy.
+- Hạn cọc: web 15 phút kể từ lúc tạo; điện thoại/tại quầy sớm hơn trong "tạo + 24 giờ" và "giờ hẹn − 2 giờ" (ít nhất 15 phút); chuyển thu ngân thì gia hạn tới ít nhất lúc bấm + 30 phút (lỗi #5, đã sửa ở T1). Hết hạn mà chưa trả thì scheduler (mỗi 60 giây) hủy.
 - Trả cọc xong: tự xếp bàn rồi CONFIRMED. Cọc không hoàn trong mọi trường hợp.
 - Giữ bàn: trễ quá `holdMinutes` (15) thì nhả bàn; trễ quá `noShowMinutes` (30) thì NO_SHOW (chỉ áp cho CONFIRMED).
 - Tự xếp bàn 30 phút trước giờ hẹn nếu chưa có bàn. Check-in sớm tối đa 60 phút.
@@ -107,7 +107,6 @@ Với #2: không cần làm hết. Chọn 1 hoặc 2 luồng có giá trị demo
 
 | # | Vấn đề | Bằng chứng | Mức | Độ dễ |
 | --- | --- | --- | --- | --- |
-| 5 | **Cọc tiền mặt bị tự hủy sau 15 phút.** Hạn cọc luôn là "tạo + 15 phút" cho mọi nguồn. Lễ tân bấm "chuyển thu ngân thu cọc" chỉ ghi `depositCashRequestedAt`, không gia hạn; scheduler hủy không loại trừ trường hợp này; danh sách chờ của thu ngân cũng ẩn khi quá hạn. Hệ quả: khách gọi điện đặt bàn tuần sau, hẹn mai qua đóng cọc, thì 15 phút sau đơn tự hủy. | `ReservationWorkflowImpl.java` `requireDepositForPreorder` (~dòng 240), `cancelUnpaidDeposits` (~675), case `deposit-cash` (~971); `ReservationRepository.findAwaitingCashDeposit` | Cao | Dễ–Vừa |
 | 6 | **Sửa đặt bàn không tính lại cọc.** Lệnh `edit` gọi `fill` và `replaceItems` nhưng không gọi `requireDepositForPreorder`. Thêm món đặt trước hoặc tăng khách vượt ngưỡng đoàn sau khi tạo thì không phải cọc; bớt món thì cọc vẫn giữ số cũ. | case `edit` trong `ReservationWorkflowImpl.command` | TB | Dễ |
 | 7 | **Đơn PENDING không bao giờ hết hạn.** Đơn không cần cọc mà lễ tân quên xác nhận sẽ nằm PENDING mãi sau giờ hẹn (scheduler chỉ xử lý CONFIRMED). Đơn PENDING còn tính là "đang giữ bàn", nên `TableServiceImpl.requireIdle` chặn sửa, xóa, đổi trạng thái bàn đó vĩnh viễn. | `expireNoShows` chỉ lọc `CONFIRMED`; `TableServiceImpl.ACTIVE_RESERVATION` | TB | Dễ |
 | 8 | Tự xếp bàn và kiểm tra trùng chỉ xét các đặt bàn khác, **không xét khách vãng lai đang ngồi**. Bàn đang có khách vẫn có thể được tự gán cho đơn sắp đến; tới lúc check-in mới báo "Bàn đang có khách". Kiểm tra sức chứa theo khu cũng bỏ sót các đơn không chọn khu và chưa có bàn. | `autoAssign`, `clashes`, `fill` (phần capacity) | TB | Vừa |
@@ -154,7 +153,7 @@ Nguyên tắc: backend đã chắc. Rủi ro lớn nhất là **chức năng có
 ## Phần D. Kịch bản kiểm thử đầu-cuối (thay cho việc đọc lại toàn bộ SRS)
 
 1. Khách đặt bàn web có món đặt trước → trả cọc payOS (fake) → lễ tân thấy CONFIRMED và bàn đã gán → check-in → waiter nhận bàn, món đặt trước vào giỏ → gửi bếp → bếp làm xong → phục vụ → thu ngân thu phần còn lại → bàn CLEANING → dọn → AVAILABLE.
-2. Lễ tân tạo đặt bàn qua điện thoại có cọc → chuyển thu ngân thu tiền mặt → đợi qua 15 phút → kiểm tra đơn còn sống không (đang lỗi #5).
+2. Lễ tân tạo đặt bàn qua điện thoại có cọc → chuyển thu ngân thu tiền mặt → đợi qua 15 phút → kiểm tra đơn còn sống và còn trong danh sách cọc chờ thu của thu ngân (lỗi #5 đã sửa ở T1).
 3. Khách vãng lai 2 bàn → gọi món 2 đợt → bếp từ chối 1 món → tách 1 bàn → mỗi bill thanh toán riêng.
 4. Bill có mã giảm giá thành viên → thanh toán 2 lần (tiền mặt một phần + QR payOS) → báo cáo quản lý khớp số.
 5. Bếp yêu cầu đổi món sang "hết" → quản lý duyệt → waiter không gọi được món đó (đang lỗi #1).

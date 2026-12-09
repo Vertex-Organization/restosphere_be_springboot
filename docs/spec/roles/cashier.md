@@ -64,7 +64,6 @@ Waiter **không** gửi yêu cầu thanh toán. Khách muốn trả tiền thì 
 **Điều kiện:** lễ tân đã chuyển đơn sang thu ngân; đơn PENDING, còn chờ cọc, chưa quá hạn; ca đang mở; tiền khách đưa ≥ số cọc.
 **Thao tác:** số tiền cọc do hệ thống quyết định, thu ngân không nhập.
 **Kết quả:** link payOS (nếu có) bị hủy; giao dịch `COMPLETED` gắn với đơn đặt; hệ thống tự xếp bàn và chuyển đơn sang `CONFIRMED`.
-**⚠ CHƯA ĐÁP ỨNG (lỗi #5):** đơn quá 15 phút kể từ lúc tạo biến khỏi danh sách và bị hệ thống hủy.
 
 ### 3.7 Không nhận chuyển khoản thủ công [ĐÃ CHỐT]
 Nhà hàng chỉ nhận **tiền mặt** và **QR payOS** (cả hóa đơn lẫn cọc). Khách tự chuyển khoản theo số tài khoản thì không ghi nhận trên hệ thống.
@@ -119,7 +118,6 @@ Thu ngân xem yêu cầu của waiter (mô tả bàn, món, số khách) và duy
 | C1 | Chưa có UI: xin duyệt giảm giá, xin hủy giao dịch (điều chỉnh bill: không làm) | #2 |
 | C2 | Mã thành viên dùng ở hai hóa đơn mở gây lỗi khi thanh toán | #11 |
 | C3 | API tự giảm giá vẫn mở, trái quy tắc đã chốt "thu ngân không tự giảm" | #12 |
-| C4 | Cọc tiền mặt bị hủy sau 15 phút | #5 |
 | C5 | Code thừa của luồng "yêu cầu thanh toán" (đã chốt không có tính năng này) cần dọn | mục 3.5 |
 | C6 | Đóng ca lệch tiền không bắt ghi chú, không báo quản lý | |
 | C7 | Đối soát payOS giữ khóa toàn hệ thống khi gọi payOS, payOS chậm thì quầy bị treo | #15 |

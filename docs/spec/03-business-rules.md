@@ -30,13 +30,13 @@ Mọi con số có thể chỉnh được đều nằm trong bảng `restaurant_
 | Ngưỡng đoàn phải cọc | ≥ 20 khách | `groupGuestThreshold` (2–200) | Admin |
 | Cọc tối thiểu cho đoàn | 0đ | `groupDepositAmount` (0–50.000.000) | Admin |
 | Công thức | `cọc = max(round(tiền món đặt trước × rate%), cọc đoàn nếu đủ ngưỡng)`; bằng 0 thì không cần cọc | `requireDepositForPreorder` | |
-| Hạn trả cọc | 15 phút kể từ lúc tạo, mọi nguồn | `DEPOSIT_WINDOW_MINUTES` (cứng) | Code |
+| Hạn trả cọc | Web: 15 phút kể từ lúc tạo. Điện thoại / tại quầy: sớm hơn trong "tạo + 24 giờ" và "giờ hẹn − 2 giờ", nhưng ít nhất 15 phút từ lúc tạo. Xem bên dưới | `ReservationWorkflowImpl.depositDueAt` (cứng) | Code |
 | Cọc gắn vào bill | Gắn vào bill đầu tiên khi check-in; các bàn khác của cùng đơn không mang cọc | `attachDepositToBill` | |
 
-**[QUYẾT ĐỊNH CẦN SỬA CODE] Hạn cọc theo nguồn đặt.** 15 phút hợp lý cho khách web đang ở trang thanh toán, nhưng không hợp lý cho đơn qua điện thoại hẹn tuần sau mới đến đóng tiền. Đề xuất **[CHỜ CHỐT]**:
-- Web: giữ 15 phút.
-- Điện thoại / tại quầy: hạn = sớm hơn trong hai mốc "tạo + 24 giờ" và "giờ hẹn − 2 giờ".
-- Khi lễ tân bấm "chuyển thu ngân thu cọc tiền mặt": gia hạn thêm 30 phút tính từ lúc bấm.
+**Hạn cọc theo nguồn đặt [ĐÃ CHỐT, đã làm ở phiếu T1].** 15 phút hợp lý cho khách web đang ở trang thanh toán, nhưng không hợp lý cho đơn qua điện thoại hẹn tuần sau mới đến đóng tiền:
+- Web: 15 phút kể từ lúc tạo.
+- Điện thoại / tại quầy: hạn = sớm hơn trong hai mốc "tạo + 24 giờ" và "giờ hẹn − 2 giờ", nhưng ít nhất 15 phút kể từ lúc tạo.
+- Khi lễ tân bấm "chuyển thu ngân thu cọc tiền mặt": hạn mới = muộn hơn trong (hạn hiện tại) và (lúc bấm + 30 phút). Không bao giờ rút ngắn hạn đang có.
 
 **[QUYẾT ĐỊNH CẦN SỬA CODE] Sửa đặt bàn phải tính lại cọc** nếu đơn còn PENDING và chưa trả cọc. Đơn đã trả cọc thì giữ nguyên số cọc.
 
