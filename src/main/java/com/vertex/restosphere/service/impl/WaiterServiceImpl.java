@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -39,9 +40,9 @@ public class WaiterServiceImpl implements WaiterService {
                     OrderItem.Status.SUBMITTED,
                     OrderItem.Status.PREPARING,
                     OrderItem.Status.READY);
+    // Once the kitchen starts a dish only the kitchen can drop it (reject).
     private static final Set<OrderItem.Status> CANCELLABLE =
-            EnumSet.of(
-                    OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING, OrderItem.Status.READY);
+            EnumSet.of(OrderItem.Status.SUBMITTED);
     private static final int MAX_NOTE = 1000;
     private static final Map<String, String> PREORDER_REMOVAL_REASONS =
             Map.of("CUSTOMER_DROPPED", "Khách bỏ", "SOLD_OUT", "Hết món");
@@ -50,13 +51,13 @@ public class WaiterServiceImpl implements WaiterService {
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final ReservationItemRepository reservationItems;
-    private final ApprovalRequestRepository approvals;
     private final BillingWorkflow billing;
     private final ServiceWorkflow events;
     private final PendingTableChanges pendingChanges;
 
     @Override
     public void handle(String type, Map<String, Object> command, Employee waiter) {
+        if (handleGroup(type, command, waiter)) return;
         UUID session = uuid(command, "sessionId");
         switch (type) {
             case "accept" -> accept(session, waiter);
@@ -86,10 +87,37 @@ public class WaiterServiceImpl implements WaiterService {
                             waiter);
             case "request-payment" -> requestPayment(session, waiter);
             case "withdraw-payment-request" -> withdrawPaymentRequest(session, waiter);
-            case "guest-left" -> guestLeft(session, isConfirmed(command), waiter);
             case "clean" -> clean(session, isConfirmed(command), waiter);
             default -> throw invalid("Unsupported waiter command");
         }
+    }
+
+    private boolean handleGroup(String type, Map<String, Object> command, Employee waiter) {
+        switch (type) {
+            case "accept-tables" -> acceptTables(uuids(command, "sessionIds"), waiter);
+            case "serve-items" -> serveItems(uuids(command, "itemIds"), waiter);
+            case "clean-tables" ->
+                    cleanTables(uuids(command, "sessionIds"), isConfirmed(command), waiter);
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public void acceptTables(List<UUID> sessionIds, Employee waiter) {
+        each(sessionIds, sessionId -> accept(sessionId, waiter));
+    }
+
+    @Override
+    public void serveItems(List<UUID> itemIds, Employee waiter) {
+        each(
+                itemIds,
+                itemId -> {
+                    OrderItem item = db.get(OrderItem.class, itemId.toString());
+                    serve(item.getOrder().getSession().getId(), itemId, waiter);
+                });
     }
 
     @Override
@@ -133,7 +161,7 @@ public class WaiterServiceImpl implements WaiterService {
 
     @Override
     public void addDraft(UUID sessionId, UUID menuItemId, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = orderingSession(sessionId);
         MenuItem menu = db.get(MenuItem.class, menuItemId.toString());
         requireAvailable(menu);
         addToCart(session, waiter, menu, BigDecimal.ONE, "");
@@ -142,7 +170,7 @@ public class WaiterServiceImpl implements WaiterService {
     @Override
     public void editDraft(
             UUID sessionId, UUID draftId, BigDecimal quantity, String note, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = orderingSession(sessionId);
         OrderItem draft = ownDraft(session, waiter, draftId);
         String cleanNote = note == null ? "" : note.trim();
         validateQuantity(quantity);
@@ -153,7 +181,7 @@ public class WaiterServiceImpl implements WaiterService {
 
     @Override
     public void removeDraft(UUID sessionId, UUID draftId, String reason, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = orderingSession(sessionId);
         OrderItem draft = ownDraft(session, waiter, draftId);
         if (draft.getPreorder() != null) {
             String label = PREORDER_REMOVAL_REASONS.get(reason == null ? "" : reason);
@@ -173,7 +201,7 @@ public class WaiterServiceImpl implements WaiterService {
 
     @Override
     public void submit(UUID sessionId, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = orderingSession(sessionId);
         Order order =
                 orders.findBySessionAndWaiterAndStatus(session, waiter, Order.Status.DRAFT)
                         .orElseThrow(() -> invalid("No draft items"));
@@ -197,6 +225,7 @@ public class WaiterServiceImpl implements WaiterService {
         billing.recalculate(billing.bill(session));
         events.notify(
                 Role.KITCHEN, "NEW_ORDER", "New order", session.getTable().getCode(), id(order));
+        recordAssist(session, waiter, "assist-submit", "đã gọi thêm món");
     }
 
     @Override
@@ -215,29 +244,10 @@ public class WaiterServiceImpl implements WaiterService {
 
     @Override
     public void requestCancel(UUID sessionId, UUID itemId, String reason, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = requireOrderingOpen(ownSession(sessionId, waiter));
         OrderItem item = sessionItem(session, itemId);
         if (!CANCELLABLE.contains(item.getStatus()))
-            throw ApiException.conflict("Item cannot be cancelled");
-        if (approvals.existsByTypeAndTargetIdAndStatus(
-                ApprovalRequest.Type.CANCEL_ITEM, item.getId(), ApprovalRequest.Status.PENDING)) {
-            throw ApiException.conflict("A cancel request is already pending");
-        }
-        if (item.getStatus() == OrderItem.Status.SUBMITTED) {
-            cancelNow(session, item, reason);
-            return;
-        }
-        BigDecimal amount = Values.whole(item.getUnitPrice().multiply(item.getQuantity()));
-        billing.request(
-                ApprovalRequest.Type.CANCEL_ITEM,
-                "ORDER_ITEM",
-                item.getId(),
-                amount,
-                reason,
-                waiter);
-    }
-
-    private void cancelNow(TableSession session, OrderItem item, String reason) {
+            throw ApiException.conflict("Chỉ hủy được món bếp chưa làm.");
         item.setStatus(OrderItem.Status.CANCELLED);
         item.setRejectionReason(reason);
         billing.recalculate(billing.bill(session));
@@ -271,6 +281,7 @@ public class WaiterServiceImpl implements WaiterService {
         if (session.getStatus() != TableSession.Status.OPEN)
             throw ApiException.conflict("Payment already requested");
         Bill bill = billing.bill(session);
+        requireNoHelperCart(bill, waiter);
         pendingChanges.requirePayable(
                 bill.getSessions().stream()
                         .map(TableSession::getId)
@@ -318,21 +329,9 @@ public class WaiterServiceImpl implements WaiterService {
                 id(bill));
     }
 
-    // Optional bookkeeping: payment already closed the session and put the table in CLEANING.
-    @Override
-    public void guestLeft(UUID sessionId, boolean confirmed, Employee waiter) {
-        TableSession session = ownedSession(sessionId, waiter);
-        if (!confirmed
-                || session.getGuestLeftAt() != null
-                || billing.bill(session).getStatus() != Bill.Status.PAID) {
-            throw ApiException.conflict("Confirm departure after payment");
-        }
-        session.setGuestLeftAt(Instant.now());
-    }
-
     @Override
     public void clean(UUID sessionId, boolean confirmed, Employee waiter) {
-        TableSession session = ownedSession(sessionId, waiter);
+        TableSession session = staffedSession(sessionId);
         if (!confirmed
                 || session.getStatus() != TableSession.Status.CLOSED
                 || session.getTable().getStatus() != TableStatus.CLEANING
@@ -347,6 +346,7 @@ public class WaiterServiceImpl implements WaiterService {
                         .isEmpty()) {
             throw ApiException.conflict("Table is not waiting to be cleaned");
         }
+        if (session.getGuestLeftAt() == null) session.setGuestLeftAt(Instant.now());
         session.getTable().setStatus(TableStatus.AVAILABLE);
         events.notify(
                 Role.RECEPTIONIST,
@@ -354,6 +354,50 @@ public class WaiterServiceImpl implements WaiterService {
                 "Bàn " + session.getTable().getCode() + " đã sẵn sàng",
                 "Đã dọn xong",
                 id(session.getTable()));
+        recordAssist(session, waiter, "assist-clean", "đã dọn bàn");
+    }
+
+    @Override
+    public void cleanTables(List<UUID> sessionIds, boolean confirmed, Employee waiter) {
+        each(sessionIds, sessionId -> clean(sessionId, confirmed, waiter));
+    }
+
+    // Any waiter may help a table that has an owner; the owner stays in charge of it.
+    private TableSession staffedSession(UUID sessionId) {
+        TableSession session = db.get(TableSession.class, sessionId.toString());
+        if (session.getWaiter() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Bàn chưa có người phụ trách.");
+        }
+        return session;
+    }
+
+    private void recordAssist(TableSession session, Employee helper, String action, String what) {
+        Employee owner = session.getWaiter();
+        if (same(owner, helper)) return;
+        String text =
+                "Bàn " + session.getTable().getCode() + " · " + helper.getFullName() + " " + what;
+        events.audit(helper, action, session.getId(), "TABLE_SESSION", text);
+        events.notify(owner, "TABLE", "Có người hỗ trợ bàn của bạn", text, id(session));
+    }
+
+    // A helper's unsent cart is invisible to the owner, so name it instead of a vague refusal.
+    private void requireNoHelperCart(Bill bill, Employee waiter) {
+        for (TableSession session : bill.getSessions()) {
+            for (Order cart :
+                    db.query(
+                            Order.class,
+                            "from Order o where o.session=?1 and o.status=?2 and o.waiter<>?3",
+                            session,
+                            Order.Status.DRAFT,
+                            waiter)) {
+                if (orderItems.findByOrderIdIn(List.of(cart.getId())).isEmpty()) continue;
+                throw ApiException.conflict(
+                        cart.getWaiter().getFullName()
+                                + " còn món trong giỏ chưa gửi ở bàn "
+                                + session.getTable().getCode()
+                                + ".");
+            }
+        }
     }
 
     private TableSession ownedSession(UUID sessionId, Employee waiter) {
@@ -371,8 +415,11 @@ public class WaiterServiceImpl implements WaiterService {
         return session;
     }
 
-    private TableSession orderingSession(UUID sessionId, Employee waiter) {
-        TableSession session = ownSession(sessionId, waiter);
+    private TableSession orderingSession(UUID sessionId) {
+        return requireOrderingOpen(staffedSession(sessionId));
+    }
+
+    private TableSession requireOrderingOpen(TableSession session) {
         if (session.getStatus() != TableSession.Status.OPEN || session.getGuestLeftAt() != null) {
             throw ApiException.conflict("Ordering is closed");
         }
@@ -436,6 +483,20 @@ public class WaiterServiceImpl implements WaiterService {
     private static UUID uuid(Map<String, Object> command, String key) {
         try {
             return UUID.fromString(required(command, key, 100));
+        } catch (IllegalArgumentException e) {
+            throw invalid("Invalid " + key);
+        }
+    }
+
+    private static void each(List<UUID> ids, Consumer<UUID> action) {
+        if (ids.isEmpty()) throw invalid("Nothing selected");
+        ids.stream().distinct().forEach(action);
+    }
+
+    private static List<UUID> uuids(Map<String, Object> command, String key) {
+        if (!(command.get(key) instanceof List<?> values)) throw invalid("Invalid " + key);
+        try {
+            return values.stream().map(value -> UUID.fromString(String.valueOf(value))).toList();
         } catch (IllegalArgumentException e) {
             throw invalid("Invalid " + key);
         }

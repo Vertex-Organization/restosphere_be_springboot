@@ -56,6 +56,15 @@ public class TableController {
         return service.update(CurrentUserService.idOf(jwt), id, req);
     }
 
+    @PatchMapping("/{id}/position")
+    @PreAuthorize("hasRole('MANAGER')")
+    public TableResponse move(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @Valid @RequestBody com.vertex.restosphere.dto.request.TablePositionRequest req) {
+        return service.move(CurrentUserService.idOf(jwt), id, req);
+    }
+
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasAnyRole('MANAGER','RECEPTIONIST','WAITER')")
     public TableResponse updateStatus(

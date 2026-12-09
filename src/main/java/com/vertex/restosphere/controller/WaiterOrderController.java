@@ -123,13 +123,6 @@ public class WaiterOrderController {
                 u -> waiter.withdrawPaymentRequest(sessionId, u));
     }
 
-    @PostMapping("/guest-left")
-    public Map<String, Object> guestLeft(
-            @PathVariable UUID sessionId, @AuthenticationPrincipal Jwt jwt) {
-        return workspace.waiter(
-                jwt.getSubject(), "guest-left", u -> waiter.guestLeft(sessionId, true, u));
-    }
-
     @PostMapping("/clean")
     public Map<String, Object> clean(
             @PathVariable UUID sessionId, @AuthenticationPrincipal Jwt jwt) {

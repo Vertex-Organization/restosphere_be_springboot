@@ -34,6 +34,8 @@ public class RestaurantTable extends BaseEntity {
     @Column(nullable = false)
     private int capacity;
 
+    private Integer floorSlot;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private TableStatus status = TableStatus.AVAILABLE;

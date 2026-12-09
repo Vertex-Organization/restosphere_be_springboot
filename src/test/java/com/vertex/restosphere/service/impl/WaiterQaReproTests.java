@@ -38,7 +38,6 @@ class WaiterQaReproTests {
                     orders,
                     orderItems,
                     reservationItems,
-                    approvals,
                     billingMock,
                     events,
                     new PendingTableChanges(approvals));
@@ -159,23 +158,58 @@ class WaiterQaReproTests {
     }
 
     @Test
-    @DisplayName("Q&A 37: món đang làm phải gửi Quản lý duyệt, chưa hủy ngay")
-    void cancelPreparingItemNeedsApproval() {
+    @DisplayName("Món bếp đã làm thì phục vụ không hủy được nữa")
+    void startedItemCannotBeCancelledByWaiter() {
         var session = openSession(waiter);
-        var item = orderItem(session, OrderItem.Status.PREPARING);
+        for (var status : List.of(OrderItem.Status.PREPARING, OrderItem.Status.READY)) {
+            var item = orderItem(session, status);
+            when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
+
+            assertThrows(
+                    ApiException.class,
+                    () ->
+                            waiterService.requestCancel(
+                                    session.getId(), item.getId(), "Khách đổi ý", waiter));
+            assertEquals(status, item.getStatus());
+        }
+        verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Người hỗ trợ gửi món: ghi nhật ký và báo người phụ trách")
+    void helperSubmitIsAuditedAndOwnerNotified() {
+        var owner = withId(new Employee());
+        var session = openSession(owner);
+        var line = cartLine(session, null);
+        when(orderItems.findByOrderIdIn(List.of(line.getOrder().getId())))
+                .thenReturn(List.of(line));
+
+        waiterService.submit(session.getId(), waiter);
+
+        assertEquals(OrderItem.Status.SUBMITTED, line.getStatus());
+        assertSame(owner, session.getWaiter());
+        verify(events).audit(eq(waiter), eq("assist-submit"), eq(session.getId()), any(), any());
+        verify(events).notify(eq(owner), eq("TABLE"), any(), contains("A01"), any());
+    }
+
+    @Test
+    @DisplayName("Người hỗ trợ không hủy món, bàn chưa ai nhận thì không gọi món được")
+    void helperCannotCancelOrTouchUnacceptedTable() {
+        var session = openSession(withId(new Employee()));
+        var item = orderItem(session, OrderItem.Status.SUBMITTED);
         when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
 
-        waiterService.requestCancel(session.getId(), item.getId(), "Khách đổi ý", waiter);
+        assertThrows(
+                ApiException.class,
+                () ->
+                        waiterService.requestCancel(
+                                session.getId(), item.getId(), "Khách đổi ý", waiter));
+        assertEquals(OrderItem.Status.SUBMITTED, item.getStatus());
 
-        assertEquals(OrderItem.Status.PREPARING, item.getStatus());
-        verify(billingMock)
-                .request(
-                        eq(ApprovalRequest.Type.CANCEL_ITEM),
-                        any(),
-                        eq(item.getId()),
-                        any(),
-                        eq("Khách đổi ý"),
-                        eq(waiter));
+        var unaccepted = unacceptedSession();
+        assertThrows(
+                ApiException.class,
+                () -> waiterService.addDraft(unaccepted.getId(), menu.getId(), waiter));
     }
 
     @Test

@@ -82,7 +82,8 @@ public class TableServiceImpl implements TableService {
                                         t.getCapacity(),
                                         t.getStatus(),
                                         sessionByTable.get(t.getId()),
-                                        reserved.contains(t.getId())))
+                                        reserved.contains(t.getId()),
+                                        t.getFloorSlot()))
                 .toList();
     }
 
@@ -106,6 +107,7 @@ public class TableServiceImpl implements TableService {
 
     @Override
     public TableResponse create(TableRequest req) {
+        restaurantLock.acquire();
         String code = req.code().trim();
         if (tables.existsByCode(code)) {
             throw ApiException.conflict("Table code already exists");
@@ -139,6 +141,9 @@ public class TableServiceImpl implements TableService {
                 && req.capacity() == table.getCapacity()
                 && status == table.getStatus()) {
             return TableResponse.from(table);
+        }
+        if (!area.getId().equals(table.getArea().getId())) {
+            table.setFloorSlot(firstFreeSlot(area));
         }
         table.setCode(code);
         table.setArea(area);
@@ -182,8 +187,64 @@ public class TableServiceImpl implements TableService {
     private void apply(RestaurantTable table, String code, TableRequest req) {
         table.setCode(code);
         table.setCapacity(req.capacity());
-        table.setArea(
-                areas.findById(req.areaId()).orElseThrow(() -> ApiException.notFound("Area")));
+        Area area = areas.findById(req.areaId()).orElseThrow(() -> ApiException.notFound("Area"));
+        table.setArea(area);
+        table.setFloorSlot(firstFreeSlot(area));
+    }
+
+    private int slotLimit(Area area) {
+        if (area.getFloorZone() == null)
+            throw ApiException.conflict("Area has no physical zone; align the floor plan first");
+        return area.getFloorZone() == 3 ? 12 : 4;
+    }
+
+    private int firstFreeSlot(Area area) {
+        List<RestaurantTable> existing = tables.findByAreaId(area.getId());
+        int limit = slotLimit(area);
+        if (existing.size() >= limit) throw ApiException.conflict("Physical zone is full");
+        return java.util.stream.IntStream.range(0, limit)
+                .filter(
+                        slot ->
+                                existing.stream()
+                                        .noneMatch(
+                                                t ->
+                                                        Integer.valueOf(slot)
+                                                                .equals(t.getFloorSlot())))
+                .findFirst()
+                .orElseThrow(() -> ApiException.conflict("Physical zone is full"));
+    }
+
+    @Override
+    public TableResponse move(
+            UUID actorId, UUID id, com.vertex.restosphere.dto.request.TablePositionRequest req) {
+        restaurantLock.acquire();
+        currentUser.require(actorId, Role.MANAGER);
+        RestaurantTable table = find(id);
+        Area area = areas.findById(req.areaId()).orElseThrow(() -> ApiException.notFound("Area"));
+        if (req.floorSlot() < 0 || req.floorSlot() >= slotLimit(area)) {
+            throw ApiException.conflict("Position is outside the physical zone");
+        }
+        List<RestaurantTable> destination = tables.findByAreaId(area.getId());
+        RestaurantTable occupant =
+                destination.stream()
+                        .filter(
+                                t ->
+                                        !t.getId().equals(id)
+                                                && req.floorSlot().equals(t.getFloorSlot()))
+                        .findFirst()
+                        .orElse(null);
+        if (occupant != null) {
+            if (table.getFloorSlot() == null)
+                throw ApiException.conflict("Source table has no position");
+            occupant.setArea(table.getArea());
+            occupant.setFloorSlot(table.getFloorSlot());
+        } else if (!area.getId().equals(table.getArea().getId())
+                && destination.size() >= slotLimit(area)) {
+            throw ApiException.conflict("Physical zone is full");
+        }
+        table.setArea(area);
+        table.setFloorSlot(req.floorSlot());
+        return TableResponse.from(table);
     }
 
     private RestaurantTable find(UUID id) {

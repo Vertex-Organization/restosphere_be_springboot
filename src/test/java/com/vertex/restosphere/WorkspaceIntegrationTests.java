@@ -118,16 +118,7 @@ class WorkspaceIntegrationTests {
         var other = user(Role.WAITER);
         assertThrows(
                 ApiException.class,
-                () ->
-                        run(
-                                "staff",
-                                other,
-                                "type",
-                                "add-draft",
-                                "sessionId",
-                                session,
-                                "menuItemId",
-                                id(menu)));
+                () -> run("staff", other, "type", "request-payment", "sessionId", session));
         run("staff", waiter, "type", "add-draft", "sessionId", session, "menuItemId", id(menu));
         state = data(run("staff", waiter, "type", "submit", "sessionId", session));
         var item = list(state, "orderItems").getFirst();
@@ -188,11 +179,10 @@ class WorkspaceIntegrationTests {
                                 session,
                                 "confirmed",
                                 false));
-        run("staff", waiter, "type", "guest-left", "sessionId", session, "confirmed", true);
-        assertNotNull(db.get(TableSession.class, session).getGuestLeftAt());
-        assertEquals(TableStatus.CLEANING, table.getStatus(), "guest-left alone frees nothing");
+        assertNull(db.get(TableSession.class, session).getGuestLeftAt());
         run("staff", waiter, "type", "clean", "sessionId", session, "confirmed", true);
         assertEquals(TableStatus.AVAILABLE, table.getStatus());
+        assertNotNull(db.get(TableSession.class, session).getGuestLeftAt());
         assertThrows(
                 ApiException.class,
                 () ->

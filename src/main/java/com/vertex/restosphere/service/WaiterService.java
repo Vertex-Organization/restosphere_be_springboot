@@ -2,6 +2,7 @@ package com.vertex.restosphere.service;
 
 import com.vertex.restosphere.entity.Employee;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -30,7 +31,11 @@ public interface WaiterService {
 
     void withdrawPaymentRequest(UUID sessionId, Employee waiter);
 
-    void guestLeft(UUID sessionId, boolean confirmed, Employee waiter);
-
     void clean(UUID sessionId, boolean confirmed, Employee waiter);
+
+    void cleanTables(List<UUID> sessionIds, boolean confirmed, Employee waiter);
+
+    void acceptTables(List<UUID> sessionIds, Employee waiter);
+
+    void serveItems(List<UUID> itemIds, Employee waiter);
 }

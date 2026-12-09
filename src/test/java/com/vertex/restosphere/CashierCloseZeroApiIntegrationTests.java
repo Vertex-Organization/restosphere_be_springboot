@@ -75,7 +75,7 @@ class CashierCloseZeroApiIntegrationTests extends CashierApiTestBase {
                         count(
                                 "select count(n) from Notification n where n.kind = 'PAYMENT' and"
                                         + " n.body = :p0",
-                                bill.getCode()))
+                                "Bàn " + f.table().getCode() + " · " + bill.getCode()))
                 .isEqualTo(1);
     }
 

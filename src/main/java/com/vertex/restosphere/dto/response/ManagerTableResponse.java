@@ -11,4 +11,5 @@ public record ManagerTableResponse(
         int seats,
         TableStatus status,
         UUID sessionId,
-        boolean hasActiveReservation) {}
+        boolean hasActiveReservation,
+        Integer floorSlot) {}

@@ -127,7 +127,8 @@ class ManagerTableApiIntegrationTests {
                                                 "seats",
                                                 "status",
                                                 "sessionId",
-                                                "hasActiveReservation"));
+                                                "hasActiveReservation",
+                                                "floorSlot"));
 
         // Sap theo ten khu roi ma ban.
         List<String> codes = list.stream().map(t -> (String) t.get("code")).toList();
@@ -262,6 +263,120 @@ class ManagerTableApiIntegrationTests {
         assertThat(tables.findById(t.getId()).orElseThrow().getCapacity()).isEqualTo(4);
     }
 
+    @Test
+    void positionsSwapBusyTablesAndSurviveAreaRename() throws Exception {
+        RestaurantTable first = table("POS-1", areaA, TableStatus.OCCUPIED);
+        first.setFloorSlot(0);
+        persist(first);
+        openSession(first, TableSession.Status.OPEN);
+        RestaurantTable second = table("POS-2", areaB, TableStatus.CLEANING);
+        second.setFloorSlot(3);
+        persist(second);
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+                                        "/api/v1/tables/" + first.getId() + "/position")
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"areaId\":\"%s\",\"floorSlot\":3}"
+                                                .formatted(areaB.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.floorSlot").value(3))
+                .andExpect(jsonPath("$.status").value("OCCUPIED"));
+        assertThat(tables.findById(second.getId()).orElseThrow().getFloorSlot()).isZero();
+        mockMvc.perform(
+                        put("/api/v1/areas/" + areaB.getId())
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"name\":\"Renamed room\",\"sortOrder\":99}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.floorZone").value(2));
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+                                        "/api/v1/tables/" + first.getId() + "/position")
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"areaId\":\"%s\",\"floorSlot\":4}"
+                                                .formatted(areaB.getId())))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void fullZonesRejectCreationAndBusinessMoves() throws Exception {
+        for (int slot = 0; slot < 4; slot++) {
+            RestaurantTable table = table("FULL-" + slot, areaA, TableStatus.AVAILABLE);
+            table.setFloorSlot(slot);
+            persist(table);
+        }
+        mockMvc.perform(
+                        post("/api/v1/tables")
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body("OVERFLOW", areaA, 4, null)))
+                .andExpect(status().isConflict());
+        RestaurantTable other = persist(table("OTHER", areaB, TableStatus.AVAILABLE));
+        update(other, body("OTHER", areaA, 4, null)).andExpect(status().isConflict());
+        mockMvc.perform(
+                        post("/api/v1/areas")
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"name\":\"Third\"}"))
+                .andExpect(status().isCreated());
+        try {
+            mockMvc.perform(
+                            post("/api/v1/areas")
+                                    .header(HttpHeaders.AUTHORIZATION, token)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"name\":\"Fourth\"}"))
+                    .andExpect(status().isConflict());
+        } finally {
+            tx.executeWithoutResult(
+                    s -> em.createQuery("delete from Area where name = 'Third'").executeUpdate());
+        }
+    }
+
+    @Test
+    void concurrentCreatesCannotTakeTheLastSlotTwice() throws Exception {
+        for (int slot = 0; slot < 3; slot++) {
+            RestaurantTable table = table("RACE-" + slot, areaA, TableStatus.AVAILABLE);
+            table.setFloorSlot(slot);
+            persist(table);
+        }
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var results = new ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int i = 0; i < 2; i++) {
+                String code = "RACE-NEW-" + i;
+                results.add(
+                        executor.submit(
+                                () -> {
+                                    start.await();
+                                    return mockMvc.perform(
+                                                    post("/api/v1/tables")
+                                                            .header(
+                                                                    HttpHeaders.AUTHORIZATION,
+                                                                    token)
+                                                            .contentType(MediaType.APPLICATION_JSON)
+                                                            .content(body(code, areaA, 4, null)))
+                                            .andReturn()
+                                            .getResponse()
+                                            .getStatus();
+                                }));
+            }
+            start.countDown();
+            assertThat(List.of(results.get(0).get(), results.get(1).get()))
+                    .containsExactlyInAnyOrder(201, 409);
+            assertThat(tables.findByAreaId(areaA.getId())).hasSize(4);
+        } finally {
+            tx.executeWithoutResult(
+                    s ->
+                            em.createQuery(
+                                            "delete from RestaurantTable where code like 'RACE-NEW-%'")
+                                    .executeUpdate());
+        }
+    }
+
     private static Map<String, Object> byCode(List<Map<String, Object>> list, String code) {
         return list.stream().filter(t -> code.equals(t.get("code"))).findFirst().orElseThrow();
     }
@@ -275,6 +390,7 @@ class ManagerTableApiIntegrationTests {
     private static Area area(String name) {
         Area a = new Area();
         a.setName(name);
+        a.setFloorZone(name.endsWith("A") ? 1 : 2);
         return a;
     }
 

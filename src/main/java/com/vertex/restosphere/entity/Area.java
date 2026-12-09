@@ -25,4 +25,7 @@ public class Area extends BaseEntity {
     @ColumnDefault("0")
     @Column(nullable = false)
     private int sortOrder = 0;
+
+    @Column(unique = true)
+    private Integer floorZone;
 }

@@ -166,11 +166,16 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     @Override
     public void notifyPaid(Bill b) {
         if (b.getStatus() != Bill.Status.PAID) return;
+        String tables =
+                b.getSessions().stream()
+                        .map(s -> s.getTable().getCode())
+                        .sorted()
+                        .collect(java.util.stream.Collectors.joining(" + "));
         events.notify(
                 Role.WAITER,
                 "PAYMENT",
-                "Payment received",
-                b.getCode(),
+                "Đã nhận thanh toán",
+                "Bàn " + tables + " · " + b.getCode(),
                 b.primarySession().getId().toString());
     }
 

@@ -148,6 +148,7 @@ public class KitchenServiceImpl implements KitchenService {
         }
         for (OrderItem item : items) {
             String session = item.getOrder().getSession().getId().toString();
+            String table = "Bàn " + item.getOrder().getSession().getTable().getCode();
             switch (type) {
                 case "start" -> {
                     item.setStatus(OrderItem.Status.PREPARING);
@@ -158,7 +159,11 @@ public class KitchenServiceImpl implements KitchenService {
                     item.setStatus(OrderItem.Status.READY);
                     item.setReadyAt(Instant.now());
                     workflow.notify(
-                            Role.WAITER, "READY", "Dish ready", item.getItemName(), session);
+                            Role.WAITER,
+                            "READY",
+                            "Món đã xong",
+                            table + " · " + item.getItemName(),
+                            session);
                 }
                 default -> {
                     item.setStatus(OrderItem.Status.REJECTED);
@@ -166,9 +171,10 @@ public class KitchenServiceImpl implements KitchenService {
                     Bill bill = billing.bill(item.getOrder().getSession());
                     billing.cancelPayosLinks(bill, "Món bị bếp từ chối");
                     billing.recalculate(bill);
-                    workflow.notify(Role.WAITER, "ITEM_REJECTED", "Dish rejected", reason, session);
-                    workflow.notify(
-                            Role.MANAGER, "ITEM_REJECTED", "Dish rejected", reason, session);
+                    String body = table + " · " + item.getItemName() + ": " + reason;
+                    for (Role role : List.of(Role.WAITER, Role.MANAGER)) {
+                        workflow.notify(role, "ITEM_REJECTED", "Bếp từ chối món", body, session);
+                    }
                 }
             }
             workflow.audit(user, type, item.getId(), "ORDER_ITEM", type);
