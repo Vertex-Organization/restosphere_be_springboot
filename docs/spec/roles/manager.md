@@ -1,0 +1,125 @@
+# MANAGER (quản lý nhà hàng)
+
+## 1. Mục tiêu và phạm vi
+
+Quản lý điều hành nhà hàng hằng ngày: thiết lập khu, bàn, sơ đồ tầng, thực đơn; xếp ca và gán khu cho nhân viên; quản lý khách thành viên và mã giảm giá; **duyệt các yêu cầu vượt quyền** của thu ngân, bếp, waiter; xử lý sự cố và tiền lệch; theo dõi hoạt động và báo cáo doanh thu.
+
+Ngoài phạm vi: tạo tài khoản, đổi vai trò, cài đặt thuế/phí (việc của Admin). Quản lý không trực tiếp thu tiền, gọi món hay đón khách.
+
+## 2. Màn hình và API
+
+Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua `api/manager/service.ts`.
+
+| Màn hình | File | API |
+| --- | --- | --- |
+| Tổng quan | `ManagerDashboardPage.tsx` | `GET /manager/me`, `/manager/sessions`, `/manager/payments`, `/manager/activity` |
+| Bàn và sơ đồ tầng | `TablesPage.tsx` | `GET /manager/tables`, `POST/PUT/DELETE /tables`, `PATCH /tables/{id}/position`, `PATCH /tables/{id}/status`, `GET/POST/PUT/DELETE /areas` |
+| Đặt bàn | `ReservationsPage.tsx` | `GET /manager/reservations`, `PATCH /manager/reservations/{id}/table` |
+| Đơn gọi món | `OrdersPage.tsx` | `GET /manager/orders` |
+| Theo dõi bếp | `KitchenMonitorPage.tsx` | Dùng dữ liệu `manager/orders` |
+| Thực đơn | `MenuPage.tsx`, `MenuItemPage.tsx`, `MenuCategoriesPage.tsx` | `GET /menu/categories?all=true`, `GET /menu/items?all=true`, `POST/PUT/DELETE /menu/categories`, `POST/PUT/DELETE /menu/items`, `PATCH /menu/items/{id}/status`, `POST /menu/images` |
+| Banner | `BannersPage.tsx` | Upload ảnh qua `POST /menu/images`, danh sách banner lưu `localStorage` (xem mục 7) |
+| Nhân viên | `EmployeesPage.tsx` | `GET /manager/employees`, `PATCH /manager/employees/{id}/area` |
+| Ca làm | `ShiftsPage.tsx` | `GET/POST /manager/shifts`, `PUT /manager/shifts/{id}` |
+| Khách hàng | `CustomersPage.tsx` | `GET/POST /manager/customers`, `GET/PUT /manager/customers/{id}`, `PATCH .../status` |
+| Mã giảm giá | `DiscountCodesPage.tsx` | `GET/POST /manager/discount-codes`, `PUT/DELETE .../{id}`, `PATCH .../{id}/active` |
+| Duyệt yêu cầu | `ApprovalsPage.tsx` | `GET /manager/approvals?type=CANCEL_ITEM`, `POST /manager/approvals/{id}/decision`, `GET /table-change-requests`, `POST /table-change-requests/{id}/decision` |
+| Báo cáo | `ReportsPage.tsx` | `GET /manager/reports?from&to&shift&method` |
+| Thông báo | `NotificationsPage.tsx` | `GET /manager/notifications`, `POST /manager/notifications/read` |
+| Hồ sơ | `ProfilePage.tsx` | `GET /manager/me` |
+| Sự cố | **Chưa có màn hình** | API có sẵn: `GET /manager/incidents`, `PATCH /manager/incidents/{id}` |
+
+## 3. Luồng nghiệp vụ
+
+### 3.1 Khu vực và bàn
+1. Tạo khu: tên duy nhất. Hệ thống tự gán vùng vật lý trống (`floorZone` 1–3). Hết 3 vùng thì không tạo thêm khu được.
+2. Tạo bàn: mã duy nhất, số ghế, khu. Hệ thống đặt vào vị trí trống đầu tiên của vùng (vùng 1, 2: 4 vị trí; vùng 3: 12 vị trí).
+3. Kéo thả bàn trên sơ đồ: đổi vị trí; thả vào ô đã có bàn thì hai bàn đổi chỗ.
+4. Sửa bàn: chỉ khi bàn không có khách, không đang dọn, không có đơn đặt đang hoạt động. Có thể đánh dấu tạm ngưng (`OUT_OF_SERVICE`).
+5. Xóa bàn: cùng điều kiện như sửa. Xóa khu: khu phải không còn bàn.
+
+### 3.2 Thực đơn
+- Danh mục: tên duy nhất, thứ tự, nhóm (đồ ăn / đồ uống), ẩn/hiện. Không xóa được danh mục còn món.
+- Món: tên, giá (đồng nguyên), đơn vị (phần, ly, chai), mô tả, ảnh, trạng thái (`AVAILABLE`, `SOLD_OUT`, `DISCONTINUED`).
+- Món đã có trong đơn thì **không xóa được**, phải chuyển `DISCONTINUED`.
+- Đổi giá chỉ ảnh hưởng món gửi bếp sau đó; món đặt trước giữ giá lúc khách đặt.
+- Đổi trạng thái món: waiter nhận `MENU_AVAILABILITY`.
+
+### 3.3 Nhân viên và ca làm
+- Gán khu cho waiter: waiter có khu chỉ mở và nhận bàn trong khu đó; waiter không có khu làm "nổi" mọi bàn.
+- Tạo ca: tên, giờ bắt đầu, giờ kết thúc, số người tối thiểu, danh sách nhân viên. Không xếp người vào hai ca trùng giờ; không quá 12 giờ mỗi ngày; không xếp người đã bị khóa.
+- Thu ngân mở ca thu ngân có thể gắn với ca đã xếp (được mở sớm tối đa 30 phút).
+
+### 3.4 Đổi bàn cho đặt bàn
+Quản lý chọn bàn khác cho một đơn PENDING/CONFIRMED, bắt buộc ghi lý do. Cùng kiểm tra như lễ tân gán bàn (đúng khu nếu khách đã chọn khu, đủ chỗ, không trùng lịch, bàn không tạm ngưng). Ghi lịch sử `reservation.move`.
+
+### 3.5 Duyệt yêu cầu
+Điều kiện chung: không tự duyệt yêu cầu của mình; từ chối phải có lý do; yêu cầu có số tiền > `managerApprovalLimit` thì quản lý không duyệt được.
+
+| Loại | Người gửi | Khi duyệt | Trạng thái UI |
+| --- | --- | --- | --- |
+| MERGE_TABLE, SPLIT_TABLE | Waiter | Thực hiện ghép/tách | ✓ Có |
+| MENU_STATUS | Bếp | Đổi trạng thái món | ⚠ Chưa có UI |
+| DISCOUNT | Thu ngân | Áp giảm giá vào bill | ⚠ Chưa có UI |
+| BILL_ADJUSTMENT | Thu ngân | Bỏ món khỏi bill (VOIDED) | Không làm giai đoạn này [ĐÃ CHỐT] |
+| PAYMENT_VOID | Thu ngân | Hủy giao dịch, mở lại bill và bàn | ⚠ Chưa có UI (đã chốt có làm, T12 và T21) |
+| CANCEL_ITEM | (không ai gửi) | | UI đang tải đúng loại này nên luôn trống |
+
+Duyệt ghép/tách: thu ngân hoặc quản lý, ai bấm trước thì người kia thấy yêu cầu đã xử lý.
+
+### 3.6 Sự cố
+Bếp báo sự cố (loại, mức độ LOW/MEDIUM/HIGH/CRITICAL, mô tả, món liên quan). Quản lý nhận `INCIDENT`, chuyển trạng thái `OPEN → ACKNOWLEDGED → RESOLVED → CLOSED`, ghi cách xử lý; bếp nhận `INCIDENT_REPLY`. **⚠ Chưa có màn hình.**
+
+### 3.7 Mã giảm giá
+Mã viết hoa 3–30 ký tự; loại phần trăm (≤ 100, có thể đặt giảm tối đa) hoặc số tiền; đơn tối thiểu; thời gian hiệu lực; giới hạn lượt; chỉ cho thành viên. Bật/tắt bất kỳ lúc nào. Xem quy tắc dùng ở `03-business-rules.md` mục 5.
+
+### 3.8 Báo cáo
+Chọn khoảng ngày (tối đa 366 ngày, mặc định 7 ngày gần nhất), ca (trưa: thanh toán trước 16h; tối: từ 16h), phương thức. Gồm: doanh thu, số giao dịch, số bill đã thanh toán, trung bình mỗi bill, số khách, cọc không hoàn, doanh thu theo ngày, món bán chạy, số liệu vận hành.
+
+**⚠ CHƯA ĐÁP ỨNG (lỗi #13):** doanh thu cộng cả tiền trả một phần của bill chưa xong, nhưng trung bình chỉ chia cho bill đã PAID; cọc tính theo ngày trả cọc chứ không theo ngày ăn.
+
+### 3.9 Xử lý tiền lệch
+Quản lý nhận và xử lý tay (đối soát sao kê, liên hệ khách):
+
+| Thông báo | Tình huống |
+| --- | --- |
+| `PAYOS_AMOUNT_MISMATCH` | payOS báo số tiền khác số cần thu |
+| `LATE_PAYMENT` | Tiền về cho QR bill đã hủy |
+| `LATE_DEPOSIT` | Tiền cọc về cho đơn đã đóng |
+| `PAYOS_CANCEL_FAILED` | Không hủy được link payOS, link có thể vẫn trả được |
+
+## 4. Quy tắc và ràng buộc
+- Mọi thao tác ghi lấy khóa toàn nhà hàng, nên hai quản lý thao tác cùng lúc sẽ được xử lý lần lượt.
+
+## 5. Thông báo
+
+| Nhận | Từ |
+| --- | --- |
+| `APPROVAL` | Thu ngân / bếp gửi yêu cầu duyệt |
+| `TABLE_CHANGE_REQUEST` | Waiter xin ghép/tách |
+| `ITEM_REJECTED` | Bếp từ chối món |
+| `INCIDENT` | Bếp báo sự cố |
+| `PAYOS_AMOUNT_MISMATCH`, `LATE_PAYMENT`, `LATE_DEPOSIT`, `PAYOS_CANCEL_FAILED` | Hệ thống |
+
+| Gửi | Đến |
+| --- | --- |
+| `TABLE_CHANGE_DECIDED`, `REQUEST_DECIDED` | Người gửi yêu cầu |
+| `INCIDENT_REPLY` | Bếp |
+| `MENU_AVAILABILITY` | Waiter (khi đổi trạng thái món) |
+
+## 6. Tương tác với vai trò khác
+- **Admin** tạo tài khoản; **Quản lý** gán khu, xếp ca.
+- **Thu ngân, Bếp, Waiter** gửi yêu cầu lên; Quản lý duyệt hoặc từ chối.
+- **Lễ tân** xử lý đặt bàn hằng ngày; Quản lý chỉ can thiệp đổi bàn.
+
+## 7. Chỗ code chưa đáp ứng
+
+| # | Mô tả | Lỗi |
+| --- | --- | --- |
+| M1 | Màn duyệt chỉ tải `CANCEL_ITEM` (loại không ai tạo). Cần tải mọi loại và hiển thị nút duyệt tương ứng | #1 |
+| M2 | Không có màn sự cố | #3 |
+| M3 | Banner lưu `localStorage`, không lưu server | A2 |
+| M4 | Báo cáo: trung bình/bill lệch, cọc tính theo ngày trả | #13 |
+| M5 | Sơ đồ tầng tối đa 3 khu, 20 bàn | #17 |
+| M6 | Xóa bàn đã có lịch sử phiên có thể lỗi khóa ngoại; nên chỉ cho tạm ngưng | #18 |
+| M7 | Đơn PENDING cũ không bao giờ hết hạn nên chặn sửa/xóa bàn vĩnh viễn | #7 |

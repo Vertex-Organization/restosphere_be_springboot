@@ -1,0 +1,128 @@
+# WAITER (phục vụ)
+
+## 1. Mục tiêu và phạm vi
+
+Waiter phụ trách bàn từ lúc khách ngồi đến lúc dọn xong: mở bàn cho khách vãng lai, nhận bàn khách đặt, gọi món, bưng món, hủy món chưa làm, đổi/ghép/tách bàn, báo thu ngân khi khách muốn thanh toán, dọn bàn.
+
+Ngoài phạm vi: thu tiền, áp giảm giá, đặt bàn trước.
+
+## 2. Màn hình và API
+
+Giao diện: mobile `restosphere-fe-mobile/src/app/waiter/`. Phần lớn lệnh gửi qua `POST /workspaces/staff/commands`; một số có REST riêng.
+
+| Màn hình | File | Lệnh / API |
+| --- | --- | --- |
+| Tổng quan | `(tabs)/overview.tsx` | `GET /workspaces/staff` |
+| Bàn | `(tabs)/tables.tsx`, `tables/[id].tsx` | `GET /waiter/tables`, `accept`, `accept-tables` |
+| Mở bàn vãng lai | `open-table.tsx` | `POST /waiter/tables/open` |
+| Thực đơn, giỏ | `menu.tsx`, `catalog.tsx`, `cart.tsx` | `add-draft`, `edit-draft`, `remove-draft`, `submit` |
+| Món đã xong | `(tabs)/ready.tsx` | `serve`, `serve-items` |
+| Kết thúc bàn | `payment.tsx` (chỉ chuyển sang `finish.tsx`) | |
+| Kết thúc / dọn bàn | `finish.tsx` | `clean`, `clean-tables` |
+| Lịch sử | `history.tsx` | `GET /workspaces/staff` |
+| Ghép / tách / đổi bàn | (trong chi tiết bàn) | `POST /table-sessions/{id}/merge-requests`, `/split-requests`, `/move`, `.../change-requests/{rid}/withdraw` |
+| Thông báo | `notifications.tsx` | `read` |
+
+Các lệnh khác: `request-cancel` (hủy món), `request-priority` (ưu tiên đơn).
+
+## 3. Luồng nghiệp vụ
+
+### 3.1 Mở bàn khách vãng lai
+**Điều kiện cho mỗi bàn chọn:** cùng khu với waiter (hoặc waiter không gán khu); bàn không tạm ngưng; bàn AVAILABLE, không có phiên mở; không có đơn CONFIRMED bắt đầu trong 120 + `bufferMinutes` phút tới. Tổng ghế ≥ số khách; số khách ≥ số bàn; không chọn trùng bàn.
+**Thao tác:** chọn bàn, nhập số khách, tên khách (không bắt buộc).
+**Kết quả:** một hóa đơn mới chung cho các bàn; mỗi bàn một phiên `OPEN` do chính waiter này phụ trách; bàn `OCCUPIED`.
+**⚠ CHƯA ĐÁP ỨNG (lỗi #9):** đơn đặt PENDING đã gán bàn không chặn mở bàn vãng lai.
+
+### 3.2 Nhận bàn khách đặt (`accept`)
+**Điều kiện:** phiên OPEN, chưa có người phụ trách; bàn trong khu của waiter (hoặc waiter không gán khu).
+**Kết quả:** waiter thành người phụ trách.
+
+**Một nhóm ghép = một hóa đơn = một waiter [ĐÃ CHỐT]:** bàn ghép là nhiều bàn kéo lại thành một bàn, nên không chia người phụ trách trong cùng nhóm. Đơn đặt nhiều bàn (ví dụ 20 khách, 5 bàn) chỉ có **một hóa đơn**, waiter bấm **một nút** "Nhận bàn" là nhận **tất cả bàn của hóa đơn đó**: một người phụ trách, mọi phiên cùng được gán. Kiểm tra khu chỉ áp cho **bàn đầu tiên** của đơn; các bàn còn lại đi theo. Muốn người khác phụ giúp thì dùng "Hỗ trợ bàn" (đã có), không đổi người phụ trách.
+**⚠ CHƯA ĐÁP ỨNG:** backend đã có lệnh `accept-tables` và mobile có nút "Tiếp nhận cả N bàn", nhưng nút chỉ hiện ở màn tổng quan hoặc tab "Tất cả"; chọn một bàn là quay về nhận lẻ. Lệnh `accept` một bàn vẫn nhận lẻ được, nên hai waiter có thể nhận hai bàn khác nhau của cùng một hóa đơn. Xem phiếu T17.
+
+**Món đặt trước [QUY TẮC ĐÃ CHỐT, THIẾT KẾ CHỜ CHỐT]:** khi check-in, món đặt trước đã được bếp làm sẵn và được chuyển thẳng thành đợt gọi 1 trên bàn đầu tiên, ở trạng thái READY (hoặc PREPARING nếu bếp chưa xong). Waiter bất kỳ bưng ngay, kể cả trước khi có người nhận bàn. Waiter **không sửa số lượng** món đặt trước; khách muốn thêm thì gọi đợt mới, tính giá hiện tại. Chi tiết: `../05-preorder-design.md` mục 3.4.
+**⚠ CHƯA ĐÁP ỨNG:** hiện code bỏ món đặt trước vào **giỏ nháp** của waiter khi nhận bàn; waiter phải gửi bếp nên khách chờ như khách vãng lai; tăng số lượng vẫn giữ giá cũ.
+
+### 3.3 Gọi món
+1. Thêm món vào **giỏ riêng** (`add-draft`): món phải AVAILABLE và danh mục đang hiện; số lượng mặc định 1.
+2. Sửa số lượng (1–999, số nguyên) và ghi chú (`edit-draft`); chỉ sửa giỏ của mình.
+3. Bỏ món khỏi giỏ (`remove-draft`). Món đặt trước phải chọn lý do: "Khách bỏ" hoặc "Hết món".
+4. Gửi bếp (`submit`): mọi món trong giỏ phải còn bán; giá chốt theo thực đơn tại thời điểm gửi; tạo một **đợt gọi** có số thứ tự. Bếp nhận `NEW_ORDER`.
+
+**Điều kiện chung để gọi món:** phiên OPEN, khách chưa rời, bàn đã có người phụ trách, hóa đơn chưa có thanh toán nào (ngoài cọc).
+**Waiter khác hỗ trợ:** waiter bất kỳ gọi món được cho bàn đã có người phụ trách; người phụ trách nhận thông báo "Có người hỗ trợ bàn của bạn".
+
+### 3.4 Hủy món (`request-cancel`)
+**Quyết định của nhóm: không cần duyệt.** Chỉ hủy được món `SUBMITTED` (bếp chưa bắt đầu), chỉ trên bàn của mình, bắt buộc có lý do. Món sang `CANCELLED`, hóa đơn tính lại, bếp nhận `ITEM_CANCELLED`. Món bếp đã bắt đầu thì chỉ bếp mới từ chối được.
+**[ĐÃ CHỐT]** món đã vào `PREPARING` hoặc `READY` thì **không hủy được**, waiter báo khách là nhà hàng đã làm nên không hủy. Code backend đã đúng (chỉ nhận `SUBMITTED`); cần kiểm tra giao diện mobile có ẩn hoặc khóa nút hủy và hiện lời báo này (phiếu T20).
+
+### 3.5 Ưu tiên đơn (`request-priority`)
+Đánh dấu một đợt gọi là ưu tiên kèm lý do; bếp nhận `PRIORITY`.
+
+### 3.6 Bưng món (`serve`, `serve-items`)
+Waiter **bất kỳ** bưng được món `READY` của bàn chưa đóng. Hệ thống ghi người bưng (`servedBy`). Món sang `SERVED`.
+
+### 3.7 Thanh toán: waiter không gửi yêu cầu **[ĐÃ CHỐT]**
+Waiter **không có** tính năng yêu cầu thanh toán. Khi khách muốn trả, khách ra quầy hoặc waiter báo miệng thu ngân. Thu ngân thu được ngay khi mọi món của hóa đơn đã bưng. Waiter chỉ cần bảo đảm đã bưng hết món (món còn chờ bếp thì thu ngân chưa thu được).
+**⚠ CODE THỪA:** backend còn lệnh `request-payment`, `withdraw-payment-request` và trạng thái `PAYMENT_REQUESTED`; mobile không gọi tới. Xem phiếu dọn dẹp trong `06-agent-tasks.md`.
+
+### 3.8 Dọn bàn (`clean`, `clean-tables`)
+**Điều kiện:** phải xác nhận (`confirmed = true`); phiên đã CLOSED (hóa đơn đã thanh toán); bàn đang `CLEANING`; không có phiên mới hơn trên bàn.
+**Kết quả:** bàn `AVAILABLE`; lễ tân nhận `TABLE_READY`.
+**Bàn ghép sau khi khách về [ĐÃ CHỐT]:** thanh toán xong thì **mọi bàn của nhóm** cùng sang `CLEANING`; waiter dọn xong thì từng bàn về `AVAILABLE` ở đúng vị trí ban đầu (ghép chỉ là gộp hóa đơn, không đổi vị trí bàn). Code đã đúng: thanh toán đóng mọi phiên cùng lúc, và mobile có nút dọn cả nhóm `clean-tables` (`components/group-cleaning.tsx`). Chỗ cần lưu ý: (1) `clean-tables` chạy `clean` cho từng bàn, mỗi bàn tự kiểm tra, nên chưa có kiểm tra chung cho cả nhóm; (2) sau khi bàn về AVAILABLE, không còn dấu vết ghép trên giao diện (đúng ý), chỉ còn trong lịch sử hóa đơn.
+
+### 3.9 Đổi bàn (`move`)
+Không cần duyệt. Phiên chưa đóng, bàn của mình, bàn mới AVAILABLE và trống, không có yêu cầu ghép/tách đang chờ. Bàn cũ sang `CLEANING`.
+**⚠ CHƯA ĐÁP ỨNG:** không kiểm tra bàn mới có đơn đặt sắp đến.
+
+### 3.10 Ghép bàn
+**Quy tắc đã chốt:** cả hai bàn đã gọi món → gửi yêu cầu, chờ thu ngân hoặc quản lý duyệt. Các trường hợp khác → ghép ngay. **[CHỜ CHỐT]** chỉ một bàn đã gọi món: đề xuất ghép ngay.
+**Điều kiện chung:** hai phiên đều OPEN, đều do waiter này phụ trách, khác hóa đơn; cả hai hóa đơn chưa giảm giá, chưa có thanh toán (ngoài cọc), không có QR chờ, không có yêu cầu giảm giá chờ duyệt.
+**Kết quả:** các bàn của hóa đơn nguồn chuyển sang hóa đơn đích; hóa đơn nguồn `VOIDED`; cọc vẫn được tính.
+**⚠ CHƯA ĐÁP ỨNG:** hiện waiter **luôn** phải gửi yêu cầu (API ghép trực tiếp chỉ cho ADMIN).
+
+### 3.11 Tách bàn
+**Quy tắc đã chốt:** bàn gốc đã gọi món → gửi yêu cầu chờ duyệt; chưa gọi món → tách ngay.
+**Điều kiện:** phiên OPEN của mình; bàn đích khác bàn gốc, AVAILABLE và trống; số khách chuyển sang từ 1 đến ít hơn số khách hiện tại; món chuyển phải đã gửi bếp và chưa bị hủy; số lượng tách ≤ số lượng món. Cùng điều kiện hóa đơn như ghép.
+**Kết quả:** bàn mới có phiên và hóa đơn riêng; món được chuyển (hoặc tách số lượng); hai hóa đơn tính lại.
+**⚠ CHƯA ĐÁP ỨNG:** như ghép, hiện luôn phải gửi yêu cầu.
+
+## 4. Quy tắc và ràng buộc
+- Mỗi waiter có tối đa một giỏ nháp trên mỗi phiên (ràng buộc DB).
+- Một bàn chỉ có một phiên mở (ràng buộc DB).
+- Hành động trên bàn của người khác: chỉ gọi món, bưng món, dọn bàn; không hủy món, không ghép/tách/đổi.
+
+## 5. Thông báo
+
+| Nhận | Khi nào |
+| --- | --- |
+| `RESERVATION_ARRIVED` | Lễ tân check-in, chờ nhận bàn |
+| `READY` | Bếp làm xong món |
+| `ITEM_REJECTED` | Bếp từ chối món |
+| `MENU_AVAILABILITY` | Món đổi trạng thái (hết / có lại) |
+| `PAYMENT` | Hóa đơn đã thanh toán, bàn chờ dọn |
+| `TABLE` | Có người hỗ trợ bàn của mình |
+| `TABLE_CHANGE_DECIDED` | Yêu cầu ghép/tách được duyệt hoặc từ chối |
+
+| Gửi | Đến |
+| --- | --- |
+| `NEW_ORDER`, `ITEM_CANCELLED`, `PRIORITY` | Bếp |
+| `TABLE_CHANGE_REQUEST` | Thu ngân, Quản lý |
+| `TABLE_READY` | Lễ tân |
+
+## 6. Tương tác với vai trò khác
+- **Lễ tân** check-in → Waiter nhận bàn.
+- Waiter gửi món → **Bếp** làm → Waiter bưng.
+- Waiter bưng hết món → **Thu ngân** thu tiền → Waiter dọn bàn → **Lễ tân** biết bàn trống.
+- Waiter xin ghép/tách → **Thu ngân** hoặc **Quản lý** duyệt.
+
+## 7. Chỗ code chưa đáp ứng
+
+| # | Mô tả | Lỗi |
+| --- | --- | --- |
+| W1 | Ghép/tách luôn phải chờ duyệt; cần áp quy tắc "chỉ duyệt khi đã gọi món" | Quyết định mới |
+| W2 | Đơn đặt PENDING có bàn không chặn mở bàn vãng lai | #9 |
+| W3 | Đổi bàn không kiểm tra đơn đặt sắp đến của bàn mới | |
+| W4 | Ưu tiên đơn không kiểm tra phiên còn mở | Thấp |
+| W6 | Món đặt trước vào giỏ nháp thay vì sẵn sàng khi khách đến | `05-preorder-design.md` |
+| W5 | `WaiterOrderController` cho ADMIN nhưng service từ chối | #4 |
