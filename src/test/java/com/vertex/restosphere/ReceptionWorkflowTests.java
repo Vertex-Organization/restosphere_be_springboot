@@ -1061,6 +1061,7 @@ class ReceptionWorkflowTests {
         var area = area("Deposit");
         table(area, 4);
         db.lock().setBankAccountNumber("0123456789");
+        db.lock().setDepositRatePercent(50);
         var crab = dish("300001");
         var view =
                 reservations.createPublic(

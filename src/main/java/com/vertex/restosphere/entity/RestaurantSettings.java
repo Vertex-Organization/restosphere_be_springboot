@@ -76,7 +76,11 @@ public class RestaurantSettings extends BaseEntity {
     private int bookingWindowDays = 7;
 
     @Column(nullable = false)
-    private int depositRatePercent = 50;
+    private int depositRatePercent = 100;
+
+    @ColumnDefault("30")
+    @Column(nullable = false)
+    private int preorderLeadMinutes = 30;
 
     @Column(nullable = false)
     private int groupGuestThreshold = 20;

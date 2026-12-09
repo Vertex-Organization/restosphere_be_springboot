@@ -44,11 +44,11 @@ Mọi con số có thể chỉnh được đều nằm trong bảng `restaurant_
 
 **Quy tắc đã chốt:** món đặt trước **không** được xử lý như món gọi tại chỗ. Khách đặt trước thì **khi đến nơi, món đã sẵn sàng**.
 
-Đề xuất triển khai **[CHỜ CHỐT]**, chi tiết ở `05-preorder-design.md`:
+Chi tiết ở `05-preorder-design.md`. Các dòng ghi **đã chốt** là đã được duyệt; dòng còn lại là đề xuất:
 
 | Quy tắc | Giá trị đề xuất | Key |
 | --- | --- | --- |
-| Bếp bắt đầu làm trước giờ hẹn | 30 phút, **Admin cấu hình được** (đã chốt), 10–180 | `preorderLeadMinutes` (mới) |
+| Bếp bắt đầu làm trước giờ hẹn | **Đã chốt:** thời gian làm món cấu hình được, áp chung cho mọi món (`preorderLeadMinutes`, mặc định 30, từ 10 đến 180) | `preorderLeadMinutes` |
 | Bếp thấy đơn đặt trước | Đơn CONFIRMED trong 3 giờ tới | |
 | Cọc món đặt trước | 100% tiền món (**đã chốt**) | `depositRatePercent` (đổi mặc định) |
 | Giá món đặt trước | Giá lúc đặt; không sửa số lượng tại bàn, gọi thêm thì tính giá hiện tại | |

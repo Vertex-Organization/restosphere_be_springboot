@@ -1,6 +1,6 @@
 # 05. Thiết kế: món đặt trước
 
-Trạng thái: **quy tắc đã chốt; thiết kế đã chốt gần hết (còn câu 1 mục 5: thời gian làm món chung hay riêng từng món); làm bản đầy đủ**. Chưa sửa code.
+Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Chưa sửa code.
 
 ## 1. Quy tắc đã chốt
 
@@ -97,7 +97,7 @@ Toàn bộ món đặt trước đi vào bàn đầu tiên (giữ như hiện t�
 
 ## 5. Cần nhóm chốt
 
-1. ~~`preorderLeadMinutes` mặc định 30 phút?~~ **Đã chốt:** cấu hình được (Admin), mặc định 30 phút. Còn chốt: áp chung cho mọi món, hay mỗi món một thời gian chế biến riêng?
+1. ~~`preorderLeadMinutes` mặc định 30 phút?~~ **Đã chốt:** thời gian làm món cấu hình được, áp chung cho mọi món (`preorderLeadMinutes`, mặc định 30, từ 10 đến 180).
 2. ~~Cọc món đặt trước mặc định 100%?~~ **Đã chốt:** 100%, Admin vẫn chỉnh được qua `depositRatePercent`.
 3. ~~Sau khi CONFIRMED thì không cho bớt món đặt trước?~~ **Đã chốt:** không cho bớt.
 4. ~~Món đặt trước bị từ chối thì hoàn phần cọc tương ứng?~~ **Đã chốt:** có, trừ vào hóa đơn trước, phần dư hoàn cho khách.

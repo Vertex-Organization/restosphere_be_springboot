@@ -104,6 +104,7 @@ class AdminSettingsApiIntegrationTests {
         s.setTimezone(original.getTimezone());
         s.setCurrency(original.getCurrency());
         s.setEmailNotifications(original.isEmailNotifications());
+        s.setPreorderLeadMinutes(original.getPreorderLeadMinutes());
         settingsRepo.save(s);
         // Hoa don -> phien -> ban/khu tu tao, theo thu tu khoa ngoai.
         if (createdBill != null) {
@@ -148,7 +149,8 @@ class AdminSettingsApiIntegrationTests {
                         "billing",
                         "timezone",
                         "currency",
-                        "emailNotifications");
+                        "emailNotifications",
+                        "preorderLeadMinutes");
         Map<String, Object> billing = JsonPath.read(body, "$.billing");
         assertThat(billing)
                 .containsOnlyKeys(
@@ -195,6 +197,51 @@ class AdminSettingsApiIntegrationTests {
         // Gui lai cung du lieu (5 trong khi DB luu 5.00): khong ghi them log.
         putSettings(token, body).andExpect(status().isOk());
         assertThat(auditLogs.count()).isEqualTo(1);
+    }
+
+    @Test
+    void preorderLeadMinutesDefaultsToThirtyAndMissingFieldKeepsValue() throws Exception {
+        String token = bearer(ADMIN_EMAIL);
+        Map<String, Object> body = settings();
+        assertThat(body).doesNotContainKey("preorderLeadMinutes");
+        putSettings(token, body)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.preorderLeadMinutes").value(30));
+
+        body.put("preorderLeadMinutes", 45);
+        putSettings(token, body)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.preorderLeadMinutes").value(45));
+        mockMvc.perform(get(URL).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(jsonPath("$.preorderLeadMinutes").value(45));
+
+        body.remove("preorderLeadMinutes");
+        body.put("bufferMinutes", 20);
+        putSettings(token, body)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.preorderLeadMinutes").value(45))
+                .andExpect(jsonPath("$.bufferMinutes").value(20));
+        assertThat(settingsRepo.findBySingletonKey(1).orElseThrow().getPreorderLeadMinutes())
+                .isEqualTo(45);
+    }
+
+    @Test
+    void preorderLeadMinutesMustBeBetween10And180() throws Exception {
+        String token = bearer(ADMIN_EMAIL);
+        for (int ok : new int[] {10, 180}) {
+            Map<String, Object> body = settings();
+            body.put("preorderLeadMinutes", ok);
+            putSettings(token, body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.preorderLeadMinutes").value(ok));
+        }
+        for (int bad : new int[] {9, 181, 0, -1}) {
+            Map<String, Object> body = settings();
+            body.put("preorderLeadMinutes", bad);
+            putSettings(token, body).andExpect(status().isBadRequest());
+        }
+        assertThat(settingsRepo.findBySingletonKey(1).orElseThrow().getPreorderLeadMinutes())
+                .isEqualTo(180);
     }
 
     @Test
