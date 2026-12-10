@@ -29,6 +29,7 @@
 | T20 | Xong | `6ed1845` | | `1d1c9bd` |
 | T21 | Xong | `d043033` | `0e01077` | |
 | T22 | Xong (giao diện khách chưa nối) | `e834984` (migration V50) | `b961d24` | |
+| Ghép bàn: bàn đại diện | Xong | `fbe2dc7` (migration V15) | `b8b0535` | `b5c60c9` |
 
 Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restophere-fe-web`, mobile là `restosphere-fe-mobile`; cả ba commit thẳng `develop`.
 
@@ -56,6 +57,7 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 - T22: `SecurityConfig` mở `GET /storefront/banners|pages|pages/*|menu-meta` công khai (file chung, cần Thiện duyệt cùng migration V50). Giao diện khách `components/sites/sea-crown` vẫn dùng ảnh tĩnh, chưa gọi `loadPublicBanners`/`loadPublicPages`/`loadMenuMeta`; trang `/pages/{slug}` chưa có route. Web `workspace-api.test.mjs` đã xanh.
 - T18: cửa sổ chặn bàn vãng lai giữ 120 + `bufferMinutes` (đã chốt), đơn PENDING đã gán bàn cũng chặn; không dùng `holdMinutes` như phiếu 06 ghi ban đầu. Phần "sức chứa theo khu bỏ sót đơn chưa có bàn" (lỗi #8) chưa đổi.`n- T16 chưa làm phần ưu tiên thấp: chặn/xóa 2 API chuyển khoản thủ công (.../payments/manual-transfer, .../deposit/manual-transfer) và test liên quan.
 - Mobile còn giá trị `PAYMENT_REQUESTED` trong kiểu `PaymentStatus` và nhãn (`features/billing/types.ts`, `features/orders/labels.ts`) vì backend vẫn có trong enum phiên; web thu ngân đã bỏ.
+- Ghép bàn (bàn đại diện): migration V15 (`bills.representative_session_id`, FK `on delete set null`) cần Thiện duyệt. Endpoint mới `POST /table-sessions/{id}/representative`. Món đã gọi trước khi ghép vẫn nằm ở phiên cũ (hiển thị chung theo hóa đơn); món gọi sau ghép vào bàn đại diện. Thông báo và nhãn bếp dùng mã bàn đại diện. Màn waiter mobile chưa kiểm trên thiết bị thật; nhãn "Lượt 1" và màn "0 món" giữ nguyên (đã xác nhận không phải lỗi).
 ## 4. Quy trình mỗi phiếu
 
 1. Đọc docs trong phiếu, nêu kế hoạch ngắn.
