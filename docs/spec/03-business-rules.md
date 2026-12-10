@@ -117,7 +117,7 @@ Làm tròn: `HALF_UP` về đồng nguyên (`Values.whole`). DB có CHECK bắt 
 | Một bill chỉ một giảm giá; muốn đổi thì gỡ trước | `requireNoDiscount` |
 | Lượt dùng chỉ tính khi bill PAID | `DiscountCodes.redeem` |
 
-**Lỗi đã biết:** cùng một thành viên áp mã vào 2 bill đang mở thì bill thứ hai lỗi lúc thanh toán; `usageLimit` có thể bị vượt. Sửa: kiểm tra lại lúc thanh toán, hoặc chặn áp mã khi mã đang nằm trên một bill mở khác.
+**[ĐÃ LÀM, T9]** Chặn ngay lúc áp mã: mã đang nằm trên một bill OPEN khác của cùng thành viên thì từ chối; (số lượt đã dùng + số bill OPEN đang mang mã) ≥ `usageLimit` thì từ chối "đã hết lượt sử dụng". Nhờ vậy thanh toán không còn lỗi sau khi thu ngân đã cầm tiền. Lưu ý: bill đầu thanh toán xong rồi thì thành viên không áp lại được ở bill sau (đã dùng).
 
 ## 6. Bàn và sơ đồ tầng
 

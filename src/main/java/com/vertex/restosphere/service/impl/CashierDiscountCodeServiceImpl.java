@@ -10,6 +10,7 @@ import com.vertex.restosphere.entity.DiscountCode;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.exception.ApiException;
+import com.vertex.restosphere.repository.BillRepository;
 import com.vertex.restosphere.repository.CustomerRepository;
 import com.vertex.restosphere.repository.DiscountCodeRedemptionRepository;
 import com.vertex.restosphere.repository.DiscountCodeRepository;
@@ -38,6 +39,7 @@ public class CashierDiscountCodeServiceImpl implements CashierDiscountCodeServic
     private final WorkspaceCommit writes;
     private final CashierBillService billViews;
     private final DiscountCodeRepository codes;
+    private final BillRepository bills;
     private final DiscountCodeRedemptionRepository redemptions;
     private final CustomerRepository customers;
     private final PaymentRepository payments;
@@ -99,7 +101,10 @@ public class CashierDiscountCodeServiceImpl implements CashierDiscountCodeServic
         if (!now.isBefore(code.getEndsAt())) {
             throw ApiException.conflict("Mã giảm giá đã hết hạn.");
         }
-        if (code.getUsageLimit() != null && code.getUsedCount() >= code.getUsageLimit()) {
+        // A code is only counted as used once its bill is paid, so codes sitting on other open
+        // bills count too; otherwise the limit is exceeded and payment fails after the cash is taken.
+        long onOpenBills = bills.countByDiscountCodeIdAndStatus(code.getId(), Bill.Status.OPEN);
+        if (code.getUsageLimit() != null && code.getUsedCount() + onOpenBills >= code.getUsageLimit()) {
             throw ApiException.conflict("Mã giảm giá đã hết lượt sử dụng.");
         }
         if (bill.getSubtotal().compareTo(code.getMinSubtotal()) < 0) {
@@ -126,6 +131,12 @@ public class CashierDiscountCodeServiceImpl implements CashierDiscountCodeServic
                                                         + " động."));
         if (redemptions.existsByDiscountCodeIdAndCustomerId(code.getId(), member.getId())) {
             throw ApiException.conflict("Thành viên này đã dùng mã giảm giá này rồi.");
+        }
+        if (bills.existsByDiscountCodeIdAndDiscountCustomerIdAndStatus(
+                code.getId(), member.getId(), Bill.Status.OPEN)) {
+            throw ApiException.conflict(
+                    "Mã này đang nằm trên một hóa đơn khác của thành viên này. Hãy gỡ hoặc thanh"
+                            + " toán hóa đơn đó trước.");
         }
         return member;
     }

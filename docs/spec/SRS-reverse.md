@@ -115,7 +115,7 @@ Với #2: không cần làm hết. Chọn 1 hoặc 2 luồng có giá trị demo
 
 | # | Vấn đề | Bằng chứng | Mức | Độ dễ |
 | --- | --- | --- | --- | --- |
-| 11 | **Mã giảm giá dành cho thành viên áp được vào 2 bill đang mở của cùng một người.** Lượt dùng chỉ được ghi khi bill PAID, nên bill thứ hai trả tiền sẽ đụng unique index `(discount_code_id, customer_id)` và giao dịch lỗi sau khi thu ngân đã cầm tiền. `usageLimit` cũng có thể bị vượt vì chỉ kiểm tra lúc áp mã. | `CashierDiscountCodeServiceImpl.requireUsable/findMember`, `DiscountCodes.redeem`, `V6__discount_codes.sql` | TB | Dễ |
+| 11 | ~~Mã giảm giá thành viên áp được vào 2 bill đang mở của cùng một người; `usageLimit` có thể bị vượt.~~ **Đã sửa, T9:** từ chối ngay lúc áp mã khi mã đang nằm trên bill OPEN khác của thành viên, hoặc (đã dùng + đang nằm trên bill OPEN) ≥ `usageLimit`. | `CashierDiscountCodeServiceImpl.requireUsable/findMember`, `BillRepository` | TB | Xong |
 | 12 | Thu ngân tự giảm giá sẽ **ghi đè** mã giảm giá hoặc giảm giá đã được quản lý duyệt mà không báo (luồng áp mã có `requireNoDiscount`, luồng này không có). Hiện chưa có UI nên chưa xảy ra, nhưng sẽ xảy ra khi làm #2. | `CashierDiscountServiceImpl.apply` | Thấp | Dễ |
 | 13 | Báo cáo: doanh thu cộng cả tiền trả một phần của bill chưa PAID, nhưng "số bill" và "trung bình/bill" chỉ đếm bill PAID, nên trung bình bị lệch. Cọc tính vào ngày trả cọc, không phải ngày ăn. | `ManagerReportServiceImpl.summary` | Thấp | Dễ |
 | 14 | Cọc lớn hơn tổng bill (khách bỏ bớt món đặt trước) thì phần dư không hiện ở đâu trên hóa đơn. Cần ghi rõ chính sách vào SRS và hiển thị dòng "cọc không hoàn". | `BillingWorkflowImpl.outstanding` | Thấp | Dễ |

@@ -114,7 +114,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T9. Mã thành viên dùng hai lần (Nghề) — lỗi #11
 - **Code:** `CashierDiscountCodeServiceImpl`, `DiscountCodes`, `BillingWorkflowImpl.settle`.
 - **Việc:** khi áp mã, chặn nếu mã đang nằm trên một bill OPEN khác của cùng thành viên; chặn nếu (đã dùng + đang nằm trên bill OPEN) ≥ `usageLimit`.
-- **Xong khi:** test hai bill cùng thành viên: bill thứ hai bị từ chối lúc áp mã, không lỗi lúc thanh toán.
+- **Xong khi:** test hai bill cùng thành viên: bill thứ hai bị từ chối lúc áp mã, không lỗi lúc thanh toán. **[ĐÃ LÀM, T9]**
 
 ### T10. UI thu ngân: xin duyệt giảm giá; chặn tự giảm (Nghề) — lỗi #2, #12
 - **Đã chốt:** thu ngân **không tự giảm giá**. **Code BE:** chặn `PUT /cashier/bills/{id}/discount` (trả 403 hoặc xóa endpoint, sửa test cũ tương ứng); `request` (xin duyệt) từ chối khi bill đang có mã giảm giá. Bỏ ô hạn mức thu ngân trong `DiscountLimitsCard.tsx` (Công). **Web:** `api/billing/service.ts`, `pages/internal/billing/CashierBillPage.tsx`, `CashierTransactionPage.tsx`, `components/billing/`.
