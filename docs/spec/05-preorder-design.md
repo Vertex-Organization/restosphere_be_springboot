@@ -1,6 +1,6 @@
 # 05. Thiết kế: món đặt trước
 
-Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Chưa sửa code.
+Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Đã làm: P1 (T0), P2 và phần `PREORDER_FIRE`/`PREORDER_WAITING` của P5 (T4), P6 (T2). Chưa làm: P3, P4, phần hủy của P5, P7–P9.
 
 ## 1. Quy tắc đã chốt
 
@@ -26,7 +26,7 @@ Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; 
 - Thêm cài đặt **`preorderLeadMinutes`** (mặc định **30 phút**, **Admin cấu hình được** ở trang Cài đặt hệ thống, đề xuất khoảng 10–180 phút): thời gian bếp cần để làm xong món đặt trước. **[ĐÃ CHỐT: cấu hình được]**
 - **Giờ bắt đầu làm** = giờ hẹn − `preorderLeadMinutes`.
 - Màn bếp có thêm cột **"Đặt trước"**: hiện các đơn CONFIRMED có giờ hẹn trong **3 giờ tới**, sắp theo giờ bắt đầu làm. Mỗi đơn ghi mã đơn, tên khách, số khách, bàn đã gán, giờ hẹn, giờ bắt đầu làm, danh sách món.
-- Đến giờ bắt đầu làm: bếp nhận thông báo `PREORDER_FIRE` ("Đến giờ làm món đặt trước: RS-...-005, bàn B5, 19:00").
+- **[ĐÃ LÀM, T4: API và thông báo; màn bếp web là T8]** Đến giờ bắt đầu làm: bếp nhận thông báo `PREORDER_FIRE` ("Đến giờ làm món đặt trước: RS-...-005, bàn B5, 19:00").
 - Bếp có thể bắt đầu sớm hơn nếu muốn. Không có nút tự đẩy món khi khách check-in, vì như vậy lại thành "khách đến mới làm".
 - Đề xuất phụ (không bắt buộc cho 7 ngày): lễ tân bấm **"Khách báo đến trễ X phút"** để dời giờ bắt đầu làm, bếp nhận thông báo.
 

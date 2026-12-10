@@ -61,7 +61,9 @@ WAITING ──► PREPARING ──► READY ──(check-in)──► OrderItem 
 ```
 Bếp thấy đơn CONFIRMED trong 3 giờ tới; giờ bắt đầu làm = giờ hẹn − `preorderLeadMinutes` (30).
 
-**⚠ CHƯA ĐÁP ỨNG:** hiện `reservation_items` không có trạng thái; món chỉ vào giỏ nháp của waiter khi waiter nhận bàn, waiter phải bấm gửi bếp.
+**[ĐÃ LÀM, T4]** `reservation_items` có trạng thái; bếp bắt đầu, xong, từ chối qua API `/kitchen/preorders/...`; scheduler gửi `PREORDER_FIRE` và `PREORDER_WAITING`.
+
+**⚠ CHƯA ĐÁP ỨNG:** check-in chưa chuyển món sang Order trên bàn (món vẫn vào giỏ nháp của waiter khi nhận bàn, phiếu T5); đơn hủy/không đến chưa tự chuyển món WAITING sang CANCELLED (T5); màn bếp chưa có cột "Đặt trước" (T8).
 
 ---
 

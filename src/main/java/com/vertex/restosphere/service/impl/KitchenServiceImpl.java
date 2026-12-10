@@ -5,11 +5,15 @@ import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.dto.request.KitchenItemRef;
 import com.vertex.restosphere.dto.response.KitchenOrderItemResponse;
 import com.vertex.restosphere.dto.response.KitchenOrderResponse;
+import com.vertex.restosphere.dto.response.KitchenPreorderResponse;
 import com.vertex.restosphere.entity.AuditLog;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Order;
 import com.vertex.restosphere.entity.OrderItem;
+import com.vertex.restosphere.entity.Reservation;
+import com.vertex.restosphere.entity.ReservationItem;
+import com.vertex.restosphere.entity.ReservationTable;
 import com.vertex.restosphere.entity.RestaurantSettings;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.AuditLogRepository;
@@ -187,6 +191,186 @@ public class KitchenServiceImpl implements KitchenService {
         return items.stream()
                 .map(i -> toResponse(i, logs.getOrDefault(i.getId(), List.of())))
                 .toList();
+    }
+
+    private static final int PREORDER_WINDOW_HOURS = 3;
+
+    // Confirmed bookings due soon (or already late but not yet no-show) that have a preorder.
+    @Transactional(readOnly = true)
+    @Override
+    public List<KitchenPreorderResponse> listPreorders(UUID actorId) {
+        currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
+        Instant now = Instant.now();
+        List<Reservation> due =
+                store.query(
+                        Reservation.class,
+                        "from Reservation r where r.status=?1 and r.startsAt<=?2 and exists"
+                                + " (select 1 from ReservationItem i where i.reservation=r)"
+                                + " order by r.startsAt, r.createdAt",
+                        Reservation.Status.CONFIRMED,
+                        now.plusSeconds(PREORDER_WINDOW_HOURS * 3600L));
+        if (due.isEmpty()) {
+            return List.of();
+        }
+        long lead = settings.findBySingletonKey(1).orElseGet(store::lock).getPreorderLeadMinutes();
+        Map<UUID, List<ReservationItem>> items =
+                store
+                        .query(
+                                ReservationItem.class,
+                                "from ReservationItem i join fetch i.menuItem where i.reservation"
+                                        + " in ?1 order by i.createdAt, i.id",
+                                due)
+                        .stream()
+                        .collect(Collectors.groupingBy(i -> i.getReservation().getId()));
+        Map<UUID, List<String>> tables =
+                store
+                        .query(
+                                ReservationTable.class,
+                                "from ReservationTable a join fetch a.table where a.reservation"
+                                        + " in ?1",
+                                due)
+                        .stream()
+                        .collect(
+                                Collectors.groupingBy(
+                                        a -> a.getReservation().getId(),
+                                        Collectors.mapping(
+                                                a -> a.getTable().getCode(), Collectors.toList())));
+        return due.stream()
+                .map(
+                        r ->
+                                new KitchenPreorderResponse(
+                                        r.getId(),
+                                        r.getCode(),
+                                        r.getCustomerName(),
+                                        r.getGuestCount(),
+                                        tables.getOrDefault(r.getId(), List.of()),
+                                        r.getStartsAt(),
+                                        r.getStartsAt().minusSeconds(lead * 60),
+                                        items.get(r.getId()).stream()
+                                                .map(KitchenServiceImpl::preorderItem)
+                                                .toList()))
+                .toList();
+    }
+
+    @Transactional
+    @Override
+    public List<KitchenPreorderResponse.Item> startPreorder(
+            UUID actorId, List<KitchenItemRef> refs) {
+        return preorderTransition(actorId, "start", refs, null);
+    }
+
+    @Transactional
+    @Override
+    public List<KitchenPreorderResponse.Item> completePreorder(
+            UUID actorId, List<KitchenItemRef> refs) {
+        return preorderTransition(actorId, "complete", refs, null);
+    }
+
+    @Transactional
+    @Override
+    public List<KitchenPreorderResponse.Item> rejectPreorder(
+            UUID actorId, UUID itemId, long version, String reason) {
+        String trimmed = reason == null ? "" : reason.trim();
+        if (trimmed.length() < MIN_REASON_LENGTH || trimmed.length() > MAX_REASON_LENGTH) {
+            throw Values.invalid("reason", "Lý do từ chối phải từ 5 đến 200 ký tự.");
+        }
+        return preorderTransition(
+                actorId,
+                "reject",
+                List.of(new KitchenItemRef(itemId.toString(), version)),
+                trimmed);
+    }
+
+    private List<KitchenPreorderResponse.Item> preorderTransition(
+            UUID actorId, String type, List<KitchenItemRef> refs, String reason) {
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
+        if (refs == null || refs.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Select at least one item");
+        }
+        restaurantLock.acquire();
+        Set<UUID> seen = new HashSet<>();
+        List<ReservationItem> items = new ArrayList<>();
+        for (KitchenItemRef ref : refs) {
+            ReservationItem item = store.get(ReservationItem.class, ref.id());
+            if (!seen.add(item.getId())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Duplicate item");
+            }
+            if (ref.version() != item.getVersion()) {
+                throw ApiException.conflict("Item changed; refresh");
+            }
+            if (item.getReservation().getStatus() != Reservation.Status.CONFIRMED) {
+                throw ApiException.conflict("Chỉ làm món đặt trước của đơn đã xác nhận.");
+            }
+            boolean allowed =
+                    switch (type) {
+                        case "start" -> item.getStatus() == ReservationItem.Status.WAITING;
+                        case "complete" -> item.getStatus() == ReservationItem.Status.PREPARING;
+                        default ->
+                                item.getStatus() == ReservationItem.Status.WAITING
+                                        || item.getStatus() == ReservationItem.Status.PREPARING;
+                    };
+            if (!allowed) {
+                throw ApiException.conflict(
+                        type.equals("reject")
+                                ? "Không từ chối được món đã xong hoặc đã hủy."
+                                : "Invalid item transition");
+            }
+            items.add(item);
+        }
+        Instant now = Instant.now();
+        for (ReservationItem item : items) {
+            Reservation r = item.getReservation();
+            String body = r.getCode() + " · " + item.getMenuItem().getName();
+            switch (type) {
+                case "start" -> {
+                    item.setStatus(ReservationItem.Status.PREPARING);
+                    item.setChef(user);
+                    item.setStartedAt(now);
+                }
+                case "complete" -> {
+                    item.setStatus(ReservationItem.Status.READY);
+                    item.setReadyAt(now);
+                    workflow.notify(
+                            Role.RECEPTIONIST,
+                            "PREORDER_READY",
+                            "Món đặt trước đã xong",
+                            body,
+                            r.getId().toString());
+                }
+                default -> {
+                    item.setStatus(ReservationItem.Status.REJECTED);
+                    item.setRejectionReason(reason);
+                    for (Role role : List.of(Role.RECEPTIONIST, Role.MANAGER)) {
+                        workflow.notify(
+                                role,
+                                "PREORDER_REJECTED",
+                                "Bếp từ chối món đặt trước",
+                                body + ": " + reason + " · " + r.getCustomerName() + " " + r.getPhone(),
+                                r.getId().toString());
+                    }
+                }
+            }
+            workflow.audit(user, type, item.getId(), "RESERVATION_ITEM", type);
+        }
+        RestaurantSettings s = settings.findBySingletonKey(1).orElseGet(() -> store.lock());
+        s.setRevision(s.getRevision() + 1);
+        store.flush();
+        return items.stream().map(KitchenServiceImpl::preorderItem).toList();
+    }
+
+    private static KitchenPreorderResponse.Item preorderItem(ReservationItem i) {
+        return new KitchenPreorderResponse.Item(
+                i.getId(),
+                i.getMenuItem().getId(),
+                i.getMenuItem().getName(),
+                i.getQuantity(),
+                i.getNote() == null ? "" : i.getNote(),
+                i.getStatus(),
+                i.getVersion(),
+                i.getStartedAt(),
+                i.getChef() == null ? null : i.getChef().getId(),
+                i.getReadyAt(),
+                i.getRejectionReason());
     }
 
     private Map<UUID, List<AuditLog>> history(List<UUID> itemIds) {

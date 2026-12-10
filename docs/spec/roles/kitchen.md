@@ -49,7 +49,13 @@ Quy tắc: khách đặt trước đến nơi là món đã sẵn sàng. Thiết
 - Đến giờ bắt đầu làm, bếp nhận `PREORDER_FIRE`. Bếp bấm bắt đầu → xong (lễ tân nhận `PREORDER_READY`) hoặc từ chối có lý do (lễ tân và quản lý nhận `PREORDER_REJECTED`).
 - Khách trễ quá giờ hẹn + 15 phút mà món đã xong: bếp nhận `PREORDER_WAITING`, tự quyết hâm lại khi khách đến.
 - Khách không đến: món chưa làm tự hủy; món đã làm bỏ.
-- **⚠ CHƯA ĐÁP ỨNG:** hiện bếp không thấy món đặt trước cho tới khi waiter gửi sau khi khách đã ngồi.
+- **[ĐÃ LÀM, T4] API:**
+  - `GET /kitchen/preorders`: đơn CONFIRMED có món đặt trước, giờ hẹn trong 3 giờ tới (đơn đã trễ mà chưa NO_SHOW vẫn hiện), sắp theo giờ hẹn. Mỗi đơn: `code`, `customer`, `guests`, `tables`, `startsAt`, `cookFrom` (= giờ hẹn − `preorderLeadMinutes`), `items[]` (`id`, `name`, `quantity`, `note`, `status`, `version`, `startedAt`, `readyAt`, `rejectionReason`).
+  - `POST /kitchen/preorders/items/start` và `/complete`: body `{items:[{id, version}]}`. `POST /kitchen/preorders/items/{id}/reject`: body `{version, reason}`, lý do 5–200 ký tự.
+  - Chỉ món của đơn CONFIRMED; sai trạng thái hoặc sai `version` trả 409. Từ chối được món WAITING hoặc PREPARING, món READY thì không.
+  - Thông báo: bắt đầu làm không báo ai; xong → `PREORDER_READY` cho lễ tân; từ chối → `PREORDER_REJECTED` cho lễ tân và quản lý. Scheduler (mỗi phút) gửi `PREORDER_FIRE` cho bếp một lần khi đến giờ bắt đầu làm mà còn món WAITING; gửi `PREORDER_WAITING` cho bếp và lễ tân một lần khi có món READY mà đơn trễ quá `holdMinutes`. Mốc "đã gửi" lưu ở nhật ký đơn (`preorder-fire`, `preorder-waiting`).
+  - Thông báo mang `path` là id đơn đặt bàn.
+- **⚠ CHƯA ĐÁP ỨNG:** màn bếp web chưa có cột "Đặt trước" (phiếu T8); check-in chưa chuyển món sang bàn (phiếu T5).
 
 ### 3.6 Báo sự cố
 **Đầu vào:** loại, mức độ (LOW, MEDIUM, HIGH, CRITICAL), mô tả, có thể gắn đơn hoặc món.
@@ -70,11 +76,15 @@ Quy tắc: khách đặt trước đến nơi là món đã sẵn sàng. Thiết
 | `PRIORITY` | Waiter đánh dấu ưu tiên |
 | `INCIDENT_REPLY` | Quản lý phản hồi sự cố |
 | `REQUEST_DECIDED` | Quản lý quyết định yêu cầu đổi trạng thái món |
+| `PREORDER_FIRE` | Đến giờ bắt đầu làm món đặt trước (một lần mỗi đơn) |
+| `PREORDER_WAITING` | Món đặt trước đã xong mà khách trễ quá `holdMinutes` |
 
 | Gửi | Đến |
 | --- | --- |
 | `READY` | Waiter |
 | `ITEM_REJECTED` | Waiter, Quản lý |
+| `PREORDER_READY` | Lễ tân |
+| `PREORDER_REJECTED` | Lễ tân, Quản lý |
 | `MENU_AVAILABILITY` | Waiter |
 | `INCIDENT`, `APPROVAL` | Quản lý |
 
@@ -90,5 +100,5 @@ Quy tắc: khách đặt trước đến nơi là món đã sẵn sàng. Thiết
 | --- | --- | --- |
 | K1 | Yêu cầu MENU_STATUS không có người duyệt trên UI | #1 |
 | K2 | Sự cố không có màn xử lý của quản lý | #3 |
-| K4 | Không thấy và không làm trước món đặt trước (quy tắc đã chốt) | `05-preorder-design.md` |
+| K4 | API xem và làm trước món đặt trước đã có (T4); còn thiếu cột "Đặt trước" trên màn bếp web (T8) và check-in chuyển món sang bàn (T5) | `05-preorder-design.md` |
 | K3 | Màn bếp tải **mọi** đợt gọi từ trước tới nay (cả phiên đã đóng), càng dùng lâu càng chậm | #16 |

@@ -664,9 +664,82 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         }
         int unpaid = cancelUnpaidDeposits(now);
         int seated = assignTablesBeforeArrival(now);
-        if (!late.isEmpty() || !stale.isEmpty() || released > 0 || unpaid > 0 || seated > 0)
-            s.setRevision(s.getRevision() + 1);
-        return late.size() + stale.size() + released + unpaid + seated;
+        int preorders = preorderNotices(now, s);
+        if (!late.isEmpty()
+                || !stale.isEmpty()
+                || released > 0
+                || unpaid > 0
+                || seated > 0
+                || preorders > 0) s.setRevision(s.getRevision() + 1);
+        return late.size() + stale.size() + released + unpaid + seated + preorders;
+    }
+
+    static final String PREORDER_FIRE = "preorder-fire";
+    static final String PREORDER_WAITING = "preorder-waiting";
+
+    // Each notice goes out once per booking; the audit row is the "already sent" mark.
+    private List<Reservation> notYetNoticed(String action, String extra, Object... params) {
+        var all = new Object[params.length + 1];
+        System.arraycopy(params, 0, all, 0, params.length);
+        all[params.length] = action;
+        return db.query(
+                Reservation.class,
+                "from Reservation r where r.status=?1 and "
+                        + extra
+                        + " and not exists (select 1 from AuditLog h where h.targetType='RESERVATION'"
+                        + " and h.targetId=r.id and h.action=?"
+                        + (params.length + 1)
+                        + ") order by r.startsAt",
+                all);
+    }
+
+    // Kitchen is told when to start cooking a preorder; a dish that is ready for a guest who is
+    // late is flagged to kitchen and reception.
+    int preorderNotices(Instant now, RestaurantSettings s) {
+        int sent = 0;
+        var fire =
+                notYetNoticed(
+                        PREORDER_FIRE,
+                        "r.startsAt<=?3 and exists (select 1 from ReservationItem i where"
+                                + " i.reservation=r and i.status=?2)",
+                        Reservation.Status.CONFIRMED,
+                        ReservationItem.Status.WAITING,
+                        now.plusSeconds(s.getPreorderLeadMinutes() * 60L));
+        for (var r : fire) {
+            var codes = assignments(r).stream().map(a -> a.getTable().getCode()).toList();
+            var local = r.getStartsAt().atZone(ZoneId.of(s.getTimezone()));
+            history(r, null, PREORDER_FIRE, "Đến giờ làm món đặt trước.");
+            service.notify(
+                    Role.KITCHEN,
+                    "PREORDER_FIRE",
+                    "Đến giờ làm món đặt trước",
+                    r.getCode()
+                            + (codes.isEmpty() ? "" : " · bàn " + String.join(", ", codes))
+                            + " · "
+                            + local.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                    id(r));
+            sent++;
+        }
+        var waiting =
+                notYetNoticed(
+                        PREORDER_WAITING,
+                        "r.startsAt<=?3 and exists (select 1 from ReservationItem i where"
+                                + " i.reservation=r and i.status=?2)",
+                        Reservation.Status.CONFIRMED,
+                        ReservationItem.Status.READY,
+                        now.minusSeconds(s.getHoldMinutes() * 60L));
+        for (var r : waiting) {
+            history(r, null, PREORDER_WAITING, "Món đặt trước đang chờ khách trễ.");
+            for (var role : List.of(Role.KITCHEN, Role.RECEPTIONIST))
+                service.notify(
+                        role,
+                        "PREORDER_WAITING",
+                        "Món đặt trước đang chờ khách trễ",
+                        r.getCode() + " · " + r.getCustomerName(),
+                        id(r));
+            sent++;
+        }
+        return sent;
     }
 
     // Runs every minute: a booking still without a table gets the first table that frees up, and

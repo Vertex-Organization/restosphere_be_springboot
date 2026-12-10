@@ -5,6 +5,7 @@ import com.vertex.restosphere.dto.request.KitchenItemsRequest;
 import com.vertex.restosphere.dto.request.KitchenRejectItemRequest;
 import com.vertex.restosphere.dto.response.KitchenOrderItemResponse;
 import com.vertex.restosphere.dto.response.KitchenOrderResponse;
+import com.vertex.restosphere.dto.response.KitchenPreorderResponse;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.KitchenService;
@@ -51,6 +52,32 @@ public class KitchenController {
     public List<KitchenOrderItemResponse> complete(
             @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody KitchenItemsRequest req) {
         return service.complete(CurrentUserService.idOf(jwt), req.items());
+    }
+
+    @GetMapping("/preorders")
+    public List<KitchenPreorderResponse> preorders(@AuthenticationPrincipal Jwt jwt) {
+        return service.listPreorders(CurrentUserService.idOf(jwt));
+    }
+
+    @PostMapping("/preorders/items/start")
+    public List<KitchenPreorderResponse.Item> startPreorder(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody KitchenItemsRequest req) {
+        return service.startPreorder(CurrentUserService.idOf(jwt), req.items());
+    }
+
+    @PostMapping("/preorders/items/complete")
+    public List<KitchenPreorderResponse.Item> completePreorder(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody KitchenItemsRequest req) {
+        return service.completePreorder(CurrentUserService.idOf(jwt), req.items());
+    }
+
+    @PostMapping("/preorders/items/{id}/reject")
+    public List<KitchenPreorderResponse.Item> rejectPreorder(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @Valid @RequestBody KitchenRejectItemRequest req) {
+        return service.rejectPreorder(
+                CurrentUserService.idOf(jwt), id, req.version(), req.reason());
     }
 
     @PostMapping("/items/{id}/reject")
