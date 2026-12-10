@@ -40,8 +40,8 @@ Các lệnh khác: `request-cancel` (hủy món), `request-priority` (ưu tiên 
 **Một nhóm ghép = một hóa đơn = một waiter [ĐÃ CHỐT]:** bàn ghép là nhiều bàn kéo lại thành một bàn, nên không chia người phụ trách trong cùng nhóm. Đơn đặt nhiều bàn (ví dụ 20 khách, 5 bàn) chỉ có **một hóa đơn**, waiter bấm **một nút** "Nhận bàn" là nhận **tất cả bàn của hóa đơn đó**: một người phụ trách, mọi phiên cùng được gán. Kiểm tra khu chỉ áp cho **bàn đầu tiên** của đơn; các bàn còn lại đi theo. Muốn người khác phụ giúp thì dùng "Hỗ trợ bàn" (đã có), không đổi người phụ trách.
 **⚠ CHƯA ĐÁP ỨNG:** backend đã có lệnh `accept-tables` và mobile có nút "Tiếp nhận cả N bàn", nhưng nút chỉ hiện ở màn tổng quan hoặc tab "Tất cả"; chọn một bàn là quay về nhận lẻ. Lệnh `accept` một bàn vẫn nhận lẻ được, nên hai waiter có thể nhận hai bàn khác nhau của cùng một hóa đơn. Xem phiếu T17.
 
-**Món đặt trước [QUY TẮC ĐÃ CHỐT, THIẾT KẾ CHỜ CHỐT]:** khi check-in, món đặt trước đã được bếp làm sẵn và được chuyển thẳng thành đợt gọi 1 trên bàn đầu tiên, ở trạng thái READY (hoặc PREPARING nếu bếp chưa xong). Waiter bất kỳ bưng ngay, kể cả trước khi có người nhận bàn. Waiter **không sửa số lượng** món đặt trước; khách muốn thêm thì gọi đợt mới, tính giá hiện tại. Chi tiết: `../05-preorder-design.md` mục 3.4.
-**⚠ CHƯA ĐÁP ỨNG:** hiện code bỏ món đặt trước vào **giỏ nháp** của waiter khi nhận bàn; waiter phải gửi bếp nên khách chờ như khách vãng lai; tăng số lượng vẫn giữ giá cũ.
+**Món đặt trước [ĐÃ CHỐT]:** khi check-in, món đặt trước đã được bếp làm sẵn và được chuyển thẳng thành đợt gọi 1 trên bàn đầu tiên, ở trạng thái READY (hoặc PREPARING nếu bếp chưa xong). Waiter bất kỳ bưng ngay, kể cả trước khi có người nhận bàn. Waiter **không sửa số lượng** món đặt trước; khách muốn thêm thì gọi đợt mới, tính giá hiện tại. Chi tiết: `../05-preorder-design.md` mục 3.4.
+**[ĐÃ LÀM, T5]** Món đặt trước không còn vào giỏ nháp. Check-in tạo sẵn đợt 1 trên bàn đầu tiên, món giữ trạng thái bếp (READY, PREPARING, hoặc SUBMITTED nếu bếp chưa làm) và giá lúc đặt; thông báo `RESERVATION_ARRIVED` ghi số món sẵn sàng. Waiter nào cũng bưng được món READY, kể cả trước khi có người nhận bàn. Nhận bàn không tạo thêm gì; đợt 1 chuyển sang tên waiter nhận bàn. Waiter không sửa số lượng món đặt trước (món đã gửi không sửa được); khách muốn thêm thì gọi đợt mới.
 
 ### 3.3 Gọi món
 1. Thêm món vào **giỏ riêng** (`add-draft`): món phải AVAILABLE và danh mục đang hiện; số lượng mặc định 1.
@@ -124,5 +124,4 @@ Không cần duyệt. Phiên chưa đóng, bàn của mình, bàn mới AVAILABL
 | W2 | Đơn đặt PENDING có bàn không chặn mở bàn vãng lai | #9 |
 | W3 | Đổi bàn không kiểm tra đơn đặt sắp đến của bàn mới | |
 | W4 | Ưu tiên đơn không kiểm tra phiên còn mở | Thấp |
-| W6 | Món đặt trước vào giỏ nháp thay vì sẵn sàng khi khách đến | `05-preorder-design.md` |
 | W5 | `WaiterOrderController` cho ADMIN nhưng service từ chối | #4 |

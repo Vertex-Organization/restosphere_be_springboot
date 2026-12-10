@@ -193,7 +193,7 @@ public class KitchenServiceImpl implements KitchenService {
                 .toList();
     }
 
-    private static final int PREORDER_WINDOW_HOURS = 3;
+    static final int PREORDER_WINDOW_HOURS = 3;
 
     // Confirmed bookings due soon (or already late but not yet no-show) that have a preorder.
     @Transactional(readOnly = true)

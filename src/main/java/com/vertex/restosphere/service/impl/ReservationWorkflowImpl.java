@@ -29,6 +29,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     private final PayosLinks links;
     private final ClosedDayService closedDays;
     private final TableOpener opener;
+    private final com.vertex.restosphere.service.BillingWorkflow billing;
     // Lazy: PayosPayments confirms reservations through this class, so a direct reference loops.
     private final org.springframework.beans.factory.ObjectProvider<PayosPayments> payosPayments;
     static final Map<String, String> HISTORY_LABELS =
@@ -1083,6 +1084,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                             "Đơn đã nhận cọc, không thể từ chối. Hãy xếp bàn hoặc nhờ quản lý"
                                     + " duyệt.");
                 required(c, "reason", 1000);
+                dropPreorder(r);
                 r.setStatus(Reservation.Status.REJECTED);
                 mailer.send(
                         r,
@@ -1094,6 +1096,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             case "cancel" -> {
                 require(r, Reservation.Status.PENDING, Reservation.Status.CONFIRMED);
                 required(c, "reason", 1000);
+                dropPreorder(r);
                 r.setStatus(Reservation.Status.CANCELLED);
                 if (actor == null)
                     service.notify(
@@ -1116,6 +1119,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         .isBefore(r.getStartsAt().plusSeconds(db.lock().getNoShowMinutes() * 60L)))
                     throw ApiException.conflict(
                             "Chưa hết thời gian chờ khách, chưa thể đánh dấu không đến.");
+                dropPreorder(r);
                 r.setStatus(Reservation.Status.NO_SHOW);
             }
             case "check-in" -> {
@@ -1127,7 +1131,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                                     + EARLY_CHECK_IN_MINUTES
                                     + " phút trước giờ hẹn.");
                 int guests = integer(c, "actualGuests", 1, 200);
-                openSessionsOnAssignedTables(r, guests);
+                openSessionsOnAssignedTables(r, guests, actor);
                 r.setActualGuests(guests);
                 r.setArrivedAt(Instant.now());
                 r.setStatus(Reservation.Status.SEATED);
@@ -1160,7 +1164,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     // Check-in: one session per assigned table, all sharing ONE bill; the deposit rides on that
     // bill. Guests are split by capacity, at least one per table. Sessions have no waiter until
     // the area waiter accepts them.
-    private void openSessionsOnAssignedTables(Reservation r, int guests) {
+    private void openSessionsOnAssignedTables(Reservation r, int guests, Employee actor) {
         var tables = assignments(r).stream().map(ReservationTable::getTable).toList();
         if (tables.isEmpty())
             throw ApiException.conflict("Lịch đặt chưa có bàn. Hãy gán bàn trước khi đón khách.");
@@ -1176,14 +1180,112 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             ensureFree(r, table, now, now.plus(Duration.between(r.getStartsAt(), r.getEndsAt())));
         }
         var bill = opener.open(tables, guests, r, null, null);
+        var firstSession = bill.getSessions().iterator().next();
+        int ready = sendPreorder(r, firstSession, actor);
         for (var session : bill.getSessions())
-            notifyAreaWaiters(session.getTable(), r, session.getGuestCount(), session);
+            notifyAreaWaiters(
+                    session.getTable(),
+                    r,
+                    session.getGuestCount(),
+                    session,
+                    session == firstSession ? ready : 0);
         attachDepositToBill(r, bill);
+        billing.recalculate(bill);
+    }
+
+    // The preorder becomes round 1 on the first table, each dish keeping the kitchen's state, so
+    // dishes are already cooking or ready when the guest sits. A multi-table booking carries it
+    // on the first table only. Returns how many dishes are ready to carry.
+    // shortcut: orders.waiter is NOT NULL, so the receptionist stands in until a waiter accepts
+    // the table (WaiterServiceImpl.accept); drop that once the column may be null.
+    private int sendPreorder(Reservation r, TableSession session, Employee actor) {
+        var items =
+                db.query(
+                        ReservationItem.class,
+                        "from ReservationItem i where i.reservation=?1 and i.status in ?2 order by"
+                                + " i.createdAt, i.id",
+                        r,
+                        List.of(
+                                ReservationItem.Status.WAITING,
+                                ReservationItem.Status.PREPARING,
+                                ReservationItem.Status.READY));
+        if (items.isEmpty()) return 0;
+        var now = Instant.now();
+        var order = new Order();
+        order.setSession(session);
+        order.setWaiter(actor);
+        order.setStatus(Order.Status.SUBMITTED);
+        order.setRoundNumber(1);
+        order.setSubmittedAt(now);
+        db.save(order);
+        int ready = 0;
+        for (var p : items) {
+            var line = new OrderItem();
+            line.setOrder(order);
+            line.setMenuItem(p.getMenuItem());
+            line.setItemName(p.getMenuItem().getName());
+            line.setUnit(p.getMenuItem().getPriceUnit().getValue());
+            line.setQuantity(p.getQuantity());
+            line.setUnitPrice(p.getUnitPrice());
+            line.setNote(p.getNote() == null ? "" : p.getNote());
+            line.setPreorder(p);
+            line.setChef(p.getChef());
+            line.setStartedAt(p.getStartedAt());
+            line.setReadyAt(p.getReadyAt());
+            line.setStatus(
+                    switch (p.getStatus()) {
+                        case READY -> OrderItem.Status.READY;
+                        case PREPARING -> OrderItem.Status.PREPARING;
+                        default -> OrderItem.Status.SUBMITTED;
+                    });
+            if (line.getStatus() == OrderItem.Status.READY) ready++;
+            db.save(line);
+        }
+        return ready;
+    }
+
+    // A booking that is cancelled, rejected or no-show drops the dishes the kitchen has not
+    // started; cooked ones stay (policy: the deposit is not refunded). The kitchen is told only if
+    // the booking was already on its board (confirmed, due within the kitchen window).
+    private void dropPreorder(Reservation r) {
+        int dropped = 0;
+        boolean cooking = false;
+        for (var i :
+                db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r)) {
+            if (i.getStatus() == ReservationItem.Status.WAITING) {
+                i.setStatus(ReservationItem.Status.CANCELLED);
+                dropped++;
+            } else if (i.getStatus() == ReservationItem.Status.PREPARING
+                    || i.getStatus() == ReservationItem.Status.READY) cooking = true;
+        }
+        boolean onBoard =
+                r.getStatus() == Reservation.Status.CONFIRMED
+                        && !r.getStartsAt()
+                                .isAfter(
+                                        Instant.now()
+                                                .plusSeconds(
+                                                        KitchenServiceImpl.PREORDER_WINDOW_HOURS
+                                                                * 3600L));
+        if (!onBoard || (dropped == 0 && !cooking)) return;
+        service.notify(
+                Role.KITCHEN,
+                "PREORDER_CANCELLED",
+                "Đơn đặt trước không còn",
+                r.getCode()
+                        + " · "
+                        + r.getCustomerName()
+                        + (dropped > 0 ? " · hủy " + dropped + " món chưa làm" : "")
+                        + (cooking ? " · món đang làm hoặc đã xong giữ nguyên" : ""),
+                id(r));
     }
 
     // Waiters of the table's area, plus floating waiters (no area) who may accept any table.
     private void notifyAreaWaiters(
-            RestaurantTable table, Reservation r, int guests, TableSession session) {
+            RestaurantTable table,
+            Reservation r,
+            int guests,
+            TableSession session,
+            int readyDishes) {
         var waiters =
                 db.query(
                         Employee.class,
@@ -1196,7 +1298,13 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     waiter,
                     "RESERVATION_ARRIVED",
                     "Khách đặt đã đến, chờ nhận bàn " + table.getCode(),
-                    r.getCode() + " · " + guests + " khách",
+                    r.getCode()
+                            + " · "
+                            + guests
+                            + " khách"
+                            + (readyDishes > 0
+                                    ? " · " + readyDishes + " món đặt trước sẵn sàng, bưng ngay"
+                                    : ""),
                     id(session));
     }
 

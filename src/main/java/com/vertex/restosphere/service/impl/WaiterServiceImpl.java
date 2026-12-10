@@ -50,7 +50,6 @@ public class WaiterServiceImpl implements WaiterService {
     private final WorkspaceStore db;
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
-    private final ReservationItemRepository reservationItems;
     private final BillingWorkflow billing;
     private final ServiceWorkflow events;
     private final PendingTableChanges pendingChanges;
@@ -130,33 +129,16 @@ public class WaiterServiceImpl implements WaiterService {
         if (area != null && !same(area, session.getTable().getArea())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Table is outside your assigned area");
         }
-        boolean firstOfReservation = isFirstAccepted(session);
         session.setWaiter(waiter);
         session.setAcceptedAt(Instant.now());
-        if (!firstOfReservation) return;
-        for (ReservationItem preorder :
-                reservationItems.findByReservation(session.getReservation())) {
-            OrderItem line =
-                    addToCart(
-                            session,
-                            waiter,
-                            preorder.getMenuItem(),
-                            preorder.getQuantity(),
-                            preorder.getNote());
-            line.setPreorder(preorder);
-            line.setUnitPrice(preorder.getUnitPrice());
-        }
-    }
-
-    // A group booking spans several tables; only the first accepted table carries the preorder.
-    private boolean isFirstAccepted(TableSession session) {
-        return session.getReservation() != null
-                && db.query(
-                                TableSession.class,
-                                "from TableSession s where s.reservation=?1 and s.acceptedAt is"
-                                        + " not null",
-                                session.getReservation())
-                        .isEmpty();
+        // Check-in already sent the preorder as round 1, filed under the receptionist because an
+        // order needs a waiter; the waiter who takes the table now owns it.
+        for (Order preorder :
+                db.query(
+                        Order.class,
+                        "from Order o where o.session=?1 and o.waiter.role=?2",
+                        session,
+                        Role.RECEPTIONIST)) preorder.setWaiter(waiter);
     }
 
     @Override

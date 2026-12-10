@@ -63,7 +63,9 @@ Bếp thấy đơn CONFIRMED trong 3 giờ tới; giờ bắt đầu làm = gi�
 
 **[ĐÃ LÀM, T4]** `reservation_items` có trạng thái; bếp bắt đầu, xong, từ chối qua API `/kitchen/preorders/...`; scheduler gửi `PREORDER_FIRE` và `PREORDER_WAITING`.
 
-**⚠ CHƯA ĐÁP ỨNG:** check-in chưa chuyển món sang Order trên bàn (món vẫn vào giỏ nháp của waiter khi nhận bàn, phiếu T5); đơn hủy/không đến chưa tự chuyển món WAITING sang CANCELLED (T5); màn bếp chưa có cột "Đặt trước" (T8).
+**[ĐÃ LÀM, T5]** Check-in tạo Order đợt 1 trên bàn đầu tiên với món READY/PREPARING/WAITING (REJECTED/CANCELLED không chuyển). Đơn bị hủy, từ chối hoặc NO_SHOW: món WAITING → CANCELLED; món PREPARING/READY giữ nguyên (đã làm, cọc không hoàn). Bếp nhận `PREORDER_CANCELLED` nếu đơn đã nằm trên màn bếp (CONFIRMED, giờ hẹn trong 3 giờ).
+
+**⚠ CHƯA ĐÁP ỨNG:** màn bếp chưa có cột "Đặt trước" (T8).
 
 ---
 
@@ -99,8 +101,8 @@ Entity: `entity/OrderItem.java`. Mỗi lần waiter "gửi bếp" tạo một `O
 
 | Từ → Đến | Ai kích hoạt | Điều kiện | Thông báo |
 | --- | --- | --- | --- |
-| (mới) → SUBMITTED / PREPARING / READY **[THIẾT KẾ CHỜ CHỐT]** | Hệ thống khi check-in | Món đặt trước chuyển thẳng thành Order đợt 1, giữ trạng thái bếp, không qua giỏ nháp (`05-preorder-design.md` mục 3.4) | Waiter của khu |
-| (mới) → DRAFT | Waiter (thêm vào giỏ riêng của mình). ⚠ Hiện code còn đưa món đặt trước vào giỏ khi nhận bàn, trái quy tắc đã chốt | Phiên OPEN, chưa rời bàn, bill chưa có thanh toán; món AVAILABLE và danh mục đang hiện | (không có) |
+| (mới) → SUBMITTED / PREPARING / READY **[ĐÃ LÀM, T5]** | Hệ thống khi check-in | Món đặt trước chuyển thẳng thành Order đợt 1 trên bàn đầu tiên, giữ trạng thái bếp, giá lúc đặt, không qua giỏ nháp (`05-preorder-design.md` mục 3.4). Order tạm đứng tên lễ tân thực hiện check-in, waiter nhận bàn thì thành của waiter đó | Waiter của khu (`RESERVATION_ARRIVED`, kèm số món sẵn sàng) |
+| (mới) → DRAFT | Waiter (thêm vào giỏ riêng của mình). Món đặt trước không còn qua giỏ (T5) | Phiên OPEN, chưa rời bàn, bill chưa có thanh toán; món AVAILABLE và danh mục đang hiện | (không có) |
 | DRAFT → (xóa) | Waiter chủ giỏ | Món đặt trước phải chọn lý do "Khách bỏ" hoặc "Hết món" | (không có) |
 | DRAFT → SUBMITTED | Waiter chủ giỏ (`submit`) | Mọi món trong giỏ còn bán. Giá chốt lại theo thực đơn (món đặt trước giữ giá lúc đặt). | Bếp (`NEW_ORDER`) |
 | SUBMITTED → PREPARING | Bếp (`start`) | Đúng version | (không có) |

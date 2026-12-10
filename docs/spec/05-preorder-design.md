@@ -1,6 +1,6 @@
 # 05. Thiết kế: món đặt trước
 
-Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Đã làm: P1 (T0), P2 và phần `PREORDER_FIRE`/`PREORDER_WAITING` của P5 (T4), P6 (T2). Chưa làm: P3, P4, phần hủy của P5, P7–P9.
+Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Đã làm: P1 (T0), P2 và phần `PREORDER_FIRE`/`PREORDER_WAITING` của P5 (T4), P4 và phần hủy của P5 (T5), P6 (T2). Chưa làm: P3, P7–P9.
 
 ## 1. Quy tắc đã chốt
 
@@ -49,7 +49,7 @@ WAITING ──bếp bắt đầu──► PREPARING ──bếp xong──► RE
 | WAITING → CANCELLED | Hệ thống | Đơn CANCELLED / REJECTED / NO_SHOW | Bếp nếu món đã hiện trên cột "Đặt trước" |
 | PREPARING/READY → (giữ nguyên) | Hệ thống | Đơn NO_SHOW: món coi như bỏ, cọc không hoàn bù chi phí | Bếp |
 
-### 3.4 Khi khách đến (check-in)
+### 3.4 Khi khách đến (check-in) **[ĐÃ LÀM, T5]**
 1. Lễ tân check-in như cũ.
 2. Hệ thống tạo ngay một **Order đợt 1 (đặt trước)** trên **bàn đầu tiên** của đơn, đã ở trạng thái SUBMITTED, **không qua giỏ nháp của waiter**. Mỗi món đặt trước thành một `OrderItem` mang đúng trạng thái bếp: `READY → READY`, `PREPARING → PREPARING`, `WAITING → SUBMITTED`. Món REJECTED/CANCELLED không chuyển.
 3. Giá món giữ đúng giá lúc đặt.
@@ -60,7 +60,7 @@ WAITING ──bếp bắt đầu──► PREPARING ──bếp xong──► RE
 ### 3.5 Giữ món nóng, khách đến trễ, không đến
 - Món READY mà quá giờ hẹn + `holdMinutes` (15) khách chưa check-in: bếp và lễ tân nhận `PREORDER_WAITING` ("món đặt trước đang chờ khách trễ"). Bếp tự quyết hâm lại khi khách đến; hệ thống không theo dõi nhiệt độ.
 - Khách đến trễ nhưng trước NO_SHOW: check-in bình thường, món chuyển sang bàn như mục 3.4.
-- Khách không đến (NO_SHOW sau `noShowMinutes`): món chưa làm → CANCELLED; món đã làm thì bỏ. Cọc không hoàn (đã có trong chính sách).
+- Khách không đến (NO_SHOW sau `noShowMinutes`): món chưa làm → CANCELLED; món đã làm thì bỏ. Cọc không hoàn (đã có trong chính sách). **[ĐÃ LÀM, T5]** Áp dụng cả khi đơn bị hủy hoặc từ chối; bếp nhận `PREORDER_CANCELLED` nếu đơn đã lên màn bếp.
 
 ### 3.6 Hết món, sửa đơn, và cọc
 - **Trước khi CONFIRMED (chưa trả cọc) [ĐÃ LÀM, T2]:** lễ tân sửa món tự do, **hệ thống tính lại cọc và hạn cọc** (lỗi #6). Nếu số tiền cọc đổi thì link payOS cũ bị hủy; hệ thống **không** tự tạo link mới, lễ tân bấm "tạo link thu cọc" lại. Xóa hết món thì không còn cọc. Đơn PENDING đã trả cọc thì giữ nguyên số cọc.

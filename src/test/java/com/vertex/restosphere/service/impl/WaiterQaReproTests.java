@@ -28,7 +28,6 @@ class WaiterQaReproTests {
     WorkspaceStore db = mock(WorkspaceStore.class);
     OrderRepository orders = mock(OrderRepository.class);
     OrderItemRepository orderItems = mock(OrderItemRepository.class);
-    ReservationItemRepository reservationItems = mock(ReservationItemRepository.class);
     ApprovalRequestRepository approvals = mock(ApprovalRequestRepository.class);
     BillingWorkflow billingMock = mock(BillingWorkflow.class);
     ServiceWorkflow events = mock(ServiceWorkflow.class);
@@ -37,7 +36,6 @@ class WaiterQaReproTests {
                     db,
                     orders,
                     orderItems,
-                    reservationItems,
                     billingMock,
                     events,
                     new PendingTableChanges(approvals));
@@ -78,21 +76,16 @@ class WaiterQaReproTests {
     }
 
     @Test
-    @DisplayName("WTR-013: đoàn nhiều bàn chỉ chép món đặt trước một lần")
-    void wtr013GroupCopiesPreorderOnce() {
-        var preorder = preorder(new BigDecimal("100000"));
-        when(reservationItems.findByReservation(reservation)).thenReturn(List.of(preorder));
-        when(db.query(eq(TableSession.class), anyString(), any()))
-                .thenReturn(List.of())
-                .thenReturn(List.of(new TableSession()));
-        for (int i = 0; i < 2; i++) {
-            var session = unacceptedSession();
-            session.setReservation(reservation);
-            waiterService.accept(session.getId(), waiter);
-        }
-        var saved = ArgumentCaptor.forClass(OrderItem.class);
-        verify(orderItems, times(1)).save(saved.capture());
-        assertSame(preorder, saved.getValue().getPreorder());
+    @DisplayName("T5: nhận bàn không còn đưa món đặt trước vào giỏ nháp")
+    void acceptingATableCreatesNoDraft() {
+        var session = unacceptedSession();
+        session.setReservation(reservation);
+
+        waiterService.accept(session.getId(), waiter);
+
+        assertSame(waiter, session.getWaiter());
+        verify(orderItems, never()).save(any());
+        verify(orders, never()).save(any());
     }
 
     @Test
