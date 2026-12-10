@@ -33,6 +33,9 @@ public class RestaurantSettings extends BaseEntity {
     @Column(length = 2000)
     private String bubbleImageUrls;
 
+    @Column(length = 500)
+    private String floorPlanUrl;
+
     private boolean emailNotifications = true;
     private long revision;
 

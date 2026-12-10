@@ -137,8 +137,9 @@ Mọi trường hợp **cọc lớn hơn tổng hóa đơn** (khách bỏ bớt 
 
 | Quy tắc | Vị trí |
 | --- | --- |
-| Tối đa 3 vùng vật lý (`floorZone` 1, 2, 3); vùng 1 và 2 có 4 vị trí, vùng 3 có 12. Tổng tối đa 20 bàn | `TableServiceImpl.slotLimit`, `V12__floor_positions.sql` |
-| Khu chưa gán vùng thì không tạo được bàn | `slotLimit` |
+| Tối đa 3 khu (mỗi khu một vùng vật lý `floorZone` 1–3). Sức chứa 6 / 6 / 12 bàn, tổng 24 (11/12, PT chốt; trước là 4 / 4 / 12) | `AreaServiceImpl.MAX_AREAS`, `TableServiceImpl.capacity` |
+| Mặt bằng tự do: bàn lưu tâm, kích thước (% ảnh nền), góc xoay 0–359°, hình dạng `RECT`/`ROUND`; khu lưu vùng chữ nhật (% ảnh nền). Chưa lưu lần nào thì hiện theo ô cũ (`floorZone`/`floorSlot`) | `V17__floor_plan_layout.sql`, `FloorPlanServiceImpl` |
+| Lưu mặt bằng là một lần, tất cả hoặc không: bàn đang có phiên, đang dọn hoặc còn lịch giữ chỉ được đổi vị trí, kích thước, góc xoay và khu; không đổi mã, số ghế, không xóa. Số ghế 1–20 | `PUT /manager/floor-plan` |
 | Mã bàn duy nhất | `uq_restaurant_tables_code` |
 | Mỗi bàn chỉ một phiên mở | unique index `uq_table_sessions_open_per_table` |
 | Khách vãng lai không được mở bàn có đơn PENDING, CONFIRMED hoặc ARRIVED đã gán bàn trong 120 + `bufferMinutes` phút tới **[ĐÃ LÀM, T18]**. Tự xếp bàn cho đơn đặt coi bàn đang có phiên chưa đóng hoặc đang dọn là bận nếu giờ hẹn nằm trong 120 + `bufferMinutes` phút tới | `WaiterTableServiceImpl.block`, `ReservationWorkflowImpl.autoAssign` |

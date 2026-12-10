@@ -12,4 +12,5 @@ public record ManagerTableResponse(
         TableStatus status,
         UUID sessionId,
         boolean hasActiveReservation,
-        Integer floorSlot) {}
+        Integer floorSlot,
+        TablePlan plan) {}

@@ -13,7 +13,7 @@ Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua
 | Màn hình | File | API |
 | --- | --- | --- |
 | Tổng quan | `ManagerDashboardPage.tsx` | `GET /manager/me`, `/manager/sessions`, `/manager/payments`, `/manager/activity` |
-| Bàn và sơ đồ tầng | `TablesPage.tsx` | `GET /manager/tables`, `POST/PUT/DELETE /tables`, `PATCH /tables/{id}/position`, `PATCH /tables/{id}/status`, `GET/POST/PUT/DELETE /areas` |
+| Bàn và sơ đồ tầng | `TablesPage.tsx` | `GET /manager/tables`, `POST/PUT/DELETE /tables`, `PATCH /tables/{id}/position`, `PATCH /tables/{id}/status`, `GET/POST/PUT/DELETE /areas`, `GET/PUT /manager/floor-plan`, `POST/DELETE /manager/floor-plan/image` (trình chỉnh sửa: `FloorPlanEditor.tsx`, `floorLayout.ts`) |
 | Đặt bàn | `ReservationsPage.tsx` | `GET /manager/reservations`, `PATCH /manager/reservations/{id}/table` |
 | Đơn gọi món | `OrdersPage.tsx` | `GET /manager/orders` |
 | Theo dõi bếp | `KitchenMonitorPage.tsx` | Dùng dữ liệu `manager/orders` |
@@ -33,9 +33,9 @@ Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua
 ## 3. Luồng nghiệp vụ
 
 ### 3.1 Khu vực và bàn
-1. Tạo khu: tên duy nhất. Hệ thống tự gán vùng vật lý trống (`floorZone` 1–3). Hết 3 vùng thì không tạo thêm khu được.
-2. Tạo bàn: mã duy nhất, số ghế, khu. Hệ thống đặt vào vị trí trống đầu tiên của vùng (vùng 1, 2: 4 vị trí; vùng 3: 12 vị trí).
-3. Kéo thả bàn trên sơ đồ: đổi vị trí; thả vào ô đã có bàn thì hai bàn đổi chỗ.
+1. Tạo khu: tên duy nhất, tối đa 3 khu; mỗi khu nhận một vùng vật lý trống (`floorZone` 1–3).
+2. Tạo bàn: mã duy nhất, số ghế, khu. Vùng 1 và 2 chứa tối đa 6 bàn, vùng 3 chứa 12 (tổng 24). Đủ bàn thì không thêm được, kể cả trong trình chỉnh sửa (thêm, nhân bản hay kéo bàn sang khu đã đủ đều bị chặn khi lưu).
+3. Chỉnh sửa mặt bằng (nút "Chỉnh sửa mặt bằng"): kéo thả bàn (dính lưới 1%, tắt được), chọn nhiều bằng Shift hoặc kéo khung, nhích bằng phím mũi tên, đổi kích thước và xoay bằng tay nắm, đổi mã/số ghế/hình dạng/khu ở bảng bên phải, kéo mẫu bàn vào khu để thêm, nhân bản (Ctrl+D), xóa (Delete), kéo nhãn khu để di chuyển cả khu và bàn bên trong, kéo góc khu để đổi cỡ, bấm đúp nhãn để đổi tên, thu phóng (Ctrl + lăn chuột), kéo mặt bằng bằng Space hoặc nút giữa chuột, hoàn tác/làm lại (Ctrl+Z / Ctrl+Y). Kéo bàn vào khu khác thì bàn đổi khu. Mọi thay đổi chỉ gửi khi nhấn "Lưu mặt bằng" (một yêu cầu, tất cả hoặc không), rời trang khi chưa lưu thì có cảnh báo. Thêm/xóa khu và đổi ảnh nền lưu ngay. Ghi `FLOOR_PLAN_UPDATED`.
 4. Sửa bàn: chỉ khi bàn không có khách, không đang dọn, không có đơn đặt đang hoạt động. Có thể đánh dấu tạm ngưng (`OUT_OF_SERVICE`).
 5. Xóa bàn: cùng điều kiện như sửa. Xóa khu: khu phải không còn bàn.
 
@@ -123,5 +123,5 @@ Quản lý nhận và xử lý tay (đối soát sao kê, liên hệ khách):
 | M2 | ~~Không có màn sự cố~~ Đã sửa (T13) | #3 |
 | M3 | ~~Banner lưu `localStorage`~~ Đã sửa (T22): lưu server | A2 |
 | M4 | ~~Báo cáo: trung bình/bill lệch~~ Đã sửa (T15); cọc tính theo ngày trả (giữ, có chú thích) | #13 |
-| M5 | Sơ đồ tầng tối đa 3 khu, 20 bàn | #17 |
+| M5 | ~~Sơ đồ tầng tối đa 3 khu, 20 bàn~~ Đã sửa (11/12): mặt bằng tự do, 3 khu, 6 / 6 / 12 bàn | #17 |
 | M6 | Xóa bàn đã có lịch sử phiên có thể lỗi khóa ngoại; nên chỉ cho tạm ngưng | #18 |

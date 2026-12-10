@@ -32,6 +32,7 @@
 | Ghép bàn: bàn đại diện | Xong | `fbe2dc7` (migration V15) | `b8b0535` | `b5c60c9` |
 | Rà menu quản lý và cấu hình (10/12) | Xong | (chỉ docs) | `b0f1e4d` | `353e343` |
 | Rà admin, web khách đọc cấu hình, bong bóng, logo, lỗi giỏ đặt trước (10/12, lần 2) | Xong | `feat(restaurant): public profile...` (migration V16) | `46467be` | |
+| Trình chỉnh sửa mặt bằng bàn kéo thả (11/12) | Xong | `feat(floor-plan): ...` (migration V17) | (cùng ngày) | |
 
 Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restophere-fe-web`, mobile là `restosphere-fe-mobile`; cả ba commit thẳng `develop`.
 
@@ -62,6 +63,7 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 - T16 chưa làm phần ưu tiên thấp: chặn/xóa 2 API chuyển khoản thủ công (.../payments/manual-transfer, .../deposit/manual-transfer) và test liên quan.
 - Mobile còn giá trị `PAYMENT_REQUESTED` trong kiểu `PaymentStatus` và nhãn (`features/billing/types.ts`, `features/orders/labels.ts`) vì backend vẫn có trong enum phiên; web thu ngân đã bỏ.
 - Ghép bàn (bàn đại diện): migration V15 (`bills.representative_session_id`, FK `on delete set null`) cần Thiện duyệt. Endpoint mới `POST /table-sessions/{id}/representative`. Món đã gọi trước khi ghép vẫn nằm ở phiên cũ (hiển thị chung theo hóa đơn); món gọi sau ghép vào bàn đại diện. Thông báo và nhãn bếp dùng mã bàn đại diện. Màn waiter mobile chưa kiểm trên thiết bị thật; nhãn "Lượt 1" và màn "0 món" giữ nguyên (đã xác nhận không phải lỗi).
+- 11/12 mặt bằng: PT chốt giữ 3 khu, sức chứa đổi thành 6 / 6 / 12 (tổng 24). Hai ô mới của vùng 1, 2 nằm ở cột giữa. Migration V17 (tọa độ bàn, vùng khu, `restaurant_settings.floor_plan_url`) có số nhỏ hơn V50 nên cần `out-of-order` như V15/V16. `ManagerTableApiIntegrationTests` (8 test đỏ cũ do `areas_floor_zone_unique` trong `setUp`) đã đổi kỳ vọng sang 6 bàn/khu nhưng vẫn chưa chạy được. Trình chỉnh sửa chỉ thử trên trang thử với API giả (không có tài khoản quản lý trên DB dev); chưa thử trên màn hình cảm ứng. Mobile phục vụ không đọc tọa độ nên không đổi.
 - 10/12 (lần 2): `GET /storefront/restaurant` mở công khai trong `SecurityConfig` (file chung). Migration V16 (`restaurant_settings.bubble_image_urls`) có số nhỏ hơn V50 đã chạy: dev bật `out-of-order`, môi trường khác cần bật tương tự hoặc đổi số trước khi lên `main`. Lỗi giỏ đặt trước: `App.tsx` khóa error boundary theo đường dẫn, nhưng kho URL gốc chỉ nghe `popstate`, còn trang khách chuyển trang bằng `pushState` nên gốc thấy đường dẫn trễ; lần bấm link `#catering-booking` đầu tiên phát `popstate`, khóa đổi và cả trang khách dựng lại, mất giỏ. Sửa: trang khách dùng một khóa cố định (`routes/appBoundaryKey.ts`). Trang admin (bong bóng, kiểm giờ mở cửa) chưa kiểm trên trình duyệt vì không có tài khoản admin thử trên DB dev.
 - Rà 10/12: chưa kiểm trên trình duyệt phần quản lý/admin (không có tài khoản thử trên DB dev) và chưa kiểm giao diện phục vụ trên thiết bị thật; trang chủ khách đã xem trên trình duyệt (dữ liệu banner giả lập).
 ## 4. Quy trình mỗi phiếu

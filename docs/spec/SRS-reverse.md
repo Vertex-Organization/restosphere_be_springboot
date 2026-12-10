@@ -81,7 +81,7 @@ Mọi thao tác ghi (và cả nhiều thao tác đọc) lấy **một khóa advi
 
 ### A7. Giới hạn đang ngầm định trong code (cần ghi rõ vào SRS)
 
-- Sơ đồ tầng chỉ có 3 vùng (floorZone 1..3), sức chứa 4 / 4 / 12 vị trí, tức **tối đa 20 bàn**. Khu chưa gán vùng thì không tạo được bàn.
+- ~~Sơ đồ tầng chỉ có 3 vùng (floorZone 1..3), sức chứa 4 / 4 / 12 vị trí, tức **tối đa 20 bàn**.~~ Từ 11/12: mặt bằng tự do, vẫn 3 khu nhưng sức chứa 6 / 6 / 12, tức tối đa 24 bàn (`03` mục 6).
 - Mỗi bàn chỉ có một phiên mở; một bill có thể gồm nhiều bàn.
 - Cọc lớn hơn tổng bill: phần dư hiện trên hóa đơn và phiếu in; thu ngân chọn hoàn tiền mặt hoặc ghi nhận khách tự nguyện để lại khi đóng bill (T11). Hủy đơn đã cọc vẫn không hoàn (chưa chốt, `03` mục 4b).
 - Báo cáo doanh thu tính theo thời điểm nhận tiền (cọc tính vào ngày trả cọc).
@@ -128,7 +128,7 @@ Phần tính tiền cốt lõi (công thức, làm tròn, idempotency, version, 
 | --- | --- | --- | --- | --- |
 | 15 | ~~Bộ đối soát payOS giữ khóa toàn nhà hàng trong lúc gọi payOS.~~ **Đã sửa, T11:** gọi gateway **ngoài** khóa, chỉ lấy khóa lúc cập nhật từng link (kiểm tra lại link còn PENDING dưới khóa); chu kỳ mặc định 15 giây (`app.payos.reconcile-delay-ms`). Còn lại: nhiều thao tác đọc (load workspace) vẫn lấy khóa này. | `PayosScheduler`, `PayosPaymentsImpl.reconcilePending` | TB | Xong phần đối soát |
 | 16 | ~~Màn bếp tải mọi Order SUBMITTED từ trước tới nay.~~ **Đã sửa, T7:** chỉ tải đơn của phiên chưa CLOSED, đơn còn món chưa xong (SUBMITTED/PREPARING/READY), hoặc gửi trong 24 giờ gần nhất. | `KitchenServiceImpl.listOrders` → `orders.findForKitchen` | TB | Xong |
-| 17 | Giới hạn sơ đồ tầng 3 khu / 20 bàn; khu thứ 4 trở đi không tạo được bàn. Phải chuẩn bị dữ liệu demo theo giới hạn này hoặc ghi vào SRS. | `TableServiceImpl.slotLimit`, `V12__floor_positions.sql` | TB | Ghi rõ là đủ |
+| 17 | Giới hạn sơ đồ tầng 3 khu / 20 bàn; khu thứ 4 trở đi không tạo được bàn. Phải chuẩn bị dữ liệu demo theo giới hạn này hoặc ghi vào SRS. | `TableServiceImpl.slotLimit`, `V12__floor_positions.sql` | TB | Đã sửa 11/12: mặt bằng tự do, 3 khu / 6-6-12 bàn |
 | 18 | Xóa bàn là xóa cứng; bàn đã có lịch sử phiên sẽ vướng khóa ngoại. Nên đổi thành "tạm ngưng". | `TableServiceImpl.delete` | Thấp | Dễ |
 | 19 | DB mặc định trong `application.yaml` là `restosphere`, README ghi `restosphere_v2`. | `application.yaml` | Thấp | Dễ |
 

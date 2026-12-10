@@ -36,6 +36,24 @@ public class RestaurantTable extends BaseEntity {
 
     private Integer floorSlot;
 
+    // Free placement on the floor image in percent (center, size); null = legacy slot.
+    @Column(name = "plan_x")
+    private Double planX;
+
+    @Column(name = "plan_y")
+    private Double planY;
+
+    @Column(name = "plan_w")
+    private Double planW;
+
+    @Column(name = "plan_h")
+    private Double planH;
+
+    private Integer planRotation;
+
+    @Column(length = 10)
+    private String planShape;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private TableStatus status = TableStatus.AVAILABLE;

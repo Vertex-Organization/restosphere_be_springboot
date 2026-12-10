@@ -22,6 +22,8 @@ public class AreaServiceImpl implements AreaService {
     private final RestaurantTableRepository tables;
     private final com.vertex.restosphere.service.RestaurantLock restaurantLock;
 
+    public static final int MAX_AREAS = 3;
+
     @Transactional(readOnly = true)
     @Override
     public List<AreaResponse> list() {
@@ -38,9 +40,10 @@ public class AreaServiceImpl implements AreaService {
             throw ApiException.conflict("Area name already exists");
         }
         List<Area> existing = areas.findAll();
-        if (existing.size() >= 3)
-            throw ApiException.conflict("Only three physical zones are available");
-        int zone =
+        if (existing.size() >= MAX_AREAS)
+            throw ApiException.conflict("Tối đa " + MAX_AREAS + " khu vực.");
+        // Each area owns one physical zone (1–3), which sets its table capacity.
+        Integer zone =
                 java.util.stream.IntStream.rangeClosed(1, 3)
                         .filter(
                                 candidate ->
@@ -49,8 +52,10 @@ public class AreaServiceImpl implements AreaService {
                                                         a ->
                                                                 Integer.valueOf(candidate)
                                                                         .equals(a.getFloorZone())))
+                        .boxed()
                         .findFirst()
-                        .orElseThrow(() -> ApiException.conflict("No physical zone available"));
+                        .orElseThrow(
+                                () -> ApiException.conflict("Tối đa " + MAX_AREAS + " khu vực."));
         Area area = new Area();
         area.setFloorZone(zone);
         area.setName(name);

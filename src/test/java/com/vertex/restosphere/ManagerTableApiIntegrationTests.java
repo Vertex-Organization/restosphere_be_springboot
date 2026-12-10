@@ -128,7 +128,8 @@ class ManagerTableApiIntegrationTests {
                                                 "status",
                                                 "sessionId",
                                                 "hasActiveReservation",
-                                                "floorSlot"));
+                                                "floorSlot",
+                                                "plan"));
 
         // Sap theo ten khu roi ma ban.
         List<String> codes = list.stream().map(t -> (String) t.get("code")).toList();
@@ -304,7 +305,8 @@ class ManagerTableApiIntegrationTests {
 
     @Test
     void fullZonesRejectCreationAndBusinessMoves() throws Exception {
-        for (int slot = 0; slot < 4; slot++) {
+        // Zones 1 and 2 hold 6 tables, zone 3 holds 12.
+        for (int slot = 0; slot < 6; slot++) {
             RestaurantTable table = table("FULL-" + slot, areaA, TableStatus.AVAILABLE);
             table.setFloorSlot(slot);
             persist(table);
@@ -338,7 +340,7 @@ class ManagerTableApiIntegrationTests {
 
     @Test
     void concurrentCreatesCannotTakeTheLastSlotTwice() throws Exception {
-        for (int slot = 0; slot < 3; slot++) {
+        for (int slot = 0; slot < 5; slot++) {
             RestaurantTable table = table("RACE-" + slot, areaA, TableStatus.AVAILABLE);
             table.setFloorSlot(slot);
             persist(table);
@@ -367,7 +369,7 @@ class ManagerTableApiIntegrationTests {
             start.countDown();
             assertThat(List.of(results.get(0).get(), results.get(1).get()))
                     .containsExactlyInAnyOrder(201, 409);
-            assertThat(tables.findByAreaId(areaA.getId())).hasSize(4);
+            assertThat(tables.findByAreaId(areaA.getId())).hasSize(6);
         } finally {
             tx.executeWithoutResult(
                     s ->

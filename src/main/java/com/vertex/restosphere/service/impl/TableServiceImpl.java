@@ -4,6 +4,7 @@ import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
 import com.vertex.restosphere.dto.request.TableRequest;
 import com.vertex.restosphere.dto.response.ManagerTableResponse;
+import com.vertex.restosphere.dto.response.TablePlan;
 import com.vertex.restosphere.dto.response.TableResponse;
 import com.vertex.restosphere.entity.Area;
 import com.vertex.restosphere.entity.AuditLog;
@@ -51,6 +52,11 @@ public class TableServiceImpl implements TableService {
     private final CurrentUserService currentUser;
     private final AuditLogRepository auditLogs;
 
+    /** Tables per area: zones 1 and 2 hold 6, zone 3 holds 12 (24 in all). */
+    public static int capacity(Area area) {
+        return area.getFloorZone() != null && area.getFloorZone() == 3 ? 12 : 6;
+    }
+
     // Khoa chung voi lenh workspace, roi hoi DB bang 2 cau exists thay vi tai het phien/lich dat.
     private void requireIdle(UUID id) {
         restaurantLock.acquire();
@@ -83,7 +89,8 @@ public class TableServiceImpl implements TableService {
                                         t.getStatus(),
                                         sessionByTable.get(t.getId()),
                                         reserved.contains(t.getId()),
-                                        t.getFloorSlot()))
+                                        t.getFloorSlot(),
+                                        TablePlan.of(t)))
                 .toList();
     }
 
@@ -144,6 +151,7 @@ public class TableServiceImpl implements TableService {
         }
         if (!area.getId().equals(table.getArea().getId())) {
             table.setFloorSlot(firstFreeSlot(area));
+            clearPlan(table); // the editor places it again inside the new area
         }
         table.setCode(code);
         table.setArea(area);
@@ -193,15 +201,15 @@ public class TableServiceImpl implements TableService {
     }
 
     private int slotLimit(Area area) {
-        if (area.getFloorZone() == null)
-            throw ApiException.conflict("Area has no physical zone; align the floor plan first");
-        return area.getFloorZone() == 3 ? 12 : 4;
+        return capacity(area);
     }
 
-    private int firstFreeSlot(Area area) {
+    /** First free slot of a full-capacity check; throws when the area already has its tables. */
+    private Integer firstFreeSlot(Area area) {
         List<RestaurantTable> existing = tables.findByAreaId(area.getId());
         int limit = slotLimit(area);
-        if (existing.size() >= limit) throw ApiException.conflict("Physical zone is full");
+        if (existing.size() >= limit)
+            throw ApiException.conflict("Khu " + area.getName() + " đã đủ " + limit + " bàn.");
         return java.util.stream.IntStream.range(0, limit)
                 .filter(
                         slot ->
@@ -210,8 +218,9 @@ public class TableServiceImpl implements TableService {
                                                 t ->
                                                         Integer.valueOf(slot)
                                                                 .equals(t.getFloorSlot())))
+                .boxed()
                 .findFirst()
-                .orElseThrow(() -> ApiException.conflict("Physical zone is full"));
+                .orElse(null);
     }
 
     @Override
@@ -244,7 +253,13 @@ public class TableServiceImpl implements TableService {
         }
         table.setArea(area);
         table.setFloorSlot(req.floorSlot());
+        clearPlan(table);
         return TableResponse.from(table);
+    }
+
+    private static void clearPlan(RestaurantTable table) {
+        table.setPlanX(null);
+        table.setPlanY(null);
     }
 
     private RestaurantTable find(UUID id) {
