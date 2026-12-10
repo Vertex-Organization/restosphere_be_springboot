@@ -24,7 +24,7 @@
 | T15 | Xong | `7af7495` | `354cc4c` | |
 | T16 | Xong (chuyển khoản thủ công chưa làm) | `752616a` | `66871ed` | `3597d4c` |
 | T17 | Xong | `c49849c` | | `8c3803e` |
-| T18 | Chưa làm | | | |
+| T18 | Xong | `c303950` | | |
 | T19 | Bỏ qua (đã chốt không làm) | | | |
 | T20, T21, T22 | Chưa làm | | | |
 
@@ -52,7 +52,7 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 - `docs/spec` chỉ cập nhật ở repo backend; bản sao docs ở web/mobile chưa đồng bộ.
 
 - Web: `scripts/workspace-api.test.mjs` đỏ từ trước T16 (`api/storefront/store.ts` còn lưu trạng thái cục bộ); sẽ xanh sau T22.
-- T16 chưa làm phần ưu tiên thấp: chặn/xóa 2 API chuyển khoản thủ công (.../payments/manual-transfer, .../deposit/manual-transfer) và test liên quan.
+- T18: cửa sổ chặn bàn vãng lai giữ 120 + `bufferMinutes` (đã chốt), đơn PENDING đã gán bàn cũng chặn; không dùng `holdMinutes` như phiếu 06 ghi ban đầu. Phần "sức chứa theo khu bỏ sót đơn chưa có bàn" (lỗi #8) chưa đổi.`n- T16 chưa làm phần ưu tiên thấp: chặn/xóa 2 API chuyển khoản thủ công (.../payments/manual-transfer, .../deposit/manual-transfer) và test liên quan.
 - Mobile còn giá trị `PAYMENT_REQUESTED` trong kiểu `PaymentStatus` và nhãn (`features/billing/types.ts`, `features/orders/labels.ts`) vì backend vẫn có trong enum phiên; web thu ngân đã bỏ.
 ## 4. Quy trình mỗi phiếu
 
