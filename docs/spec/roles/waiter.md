@@ -54,7 +54,7 @@ Các lệnh khác: `request-cancel` (hủy món), `request-priority` (ưu tiên 
 
 ### 3.4 Hủy món (`request-cancel`)
 **Quyết định của nhóm: không cần duyệt.** Chỉ hủy được món `SUBMITTED` (bếp chưa bắt đầu), chỉ trên bàn của mình, bắt buộc có lý do. Món sang `CANCELLED`, hóa đơn tính lại, bếp nhận `ITEM_CANCELLED`. Món bếp đã bắt đầu thì chỉ bếp mới từ chối được.
-**[ĐÃ CHỐT]** món đã vào `PREPARING` hoặc `READY` thì **không hủy được**, waiter báo khách là nhà hàng đã làm nên không hủy. Code backend đã đúng (chỉ nhận `SUBMITTED`); cần kiểm tra giao diện mobile có ẩn hoặc khóa nút hủy và hiện lời báo này (phiếu T20).
+**[ĐÃ CHỐT, ĐÃ LÀM T20]** món đã vào `PREPARING` hoặc `READY` thì **không hủy được**. Backend trả 409 "Món đã làm, không hủy được. Hãy báo khách nhà hàng đã chế biến món này."; mobile chỉ hiện nút "Hủy món" với món `SUBMITTED`, món đã làm hiện dòng "Món đã làm, không hủy được".
 
 ### 3.5 Ưu tiên đơn (`request-priority`)
 Đánh dấu một đợt gọi là ưu tiên kèm lý do; bếp nhận `PRIORITY`.

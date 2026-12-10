@@ -148,15 +148,24 @@ class WaiterQaReproTests {
     @DisplayName("Món bếp đã làm thì phục vụ không hủy được nữa")
     void startedItemCannotBeCancelledByWaiter() {
         var session = openSession(waiter);
-        for (var status : List.of(OrderItem.Status.PREPARING, OrderItem.Status.READY)) {
+        for (var status :
+                List.of(
+                        OrderItem.Status.PREPARING,
+                        OrderItem.Status.READY,
+                        OrderItem.Status.SERVED)) {
             var item = orderItem(session, status);
             when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
 
-            assertThrows(
-                    ApiException.class,
-                    () ->
-                            waiterService.requestCancel(
-                                    session.getId(), item.getId(), "Khách đổi ý", waiter));
+            var error =
+                    assertThrows(
+                            ApiException.class,
+                            () ->
+                                    waiterService.requestCancel(
+                                            session.getId(), item.getId(), "Khách đổi ý", waiter));
+            assertEquals(409, error.getStatus().value());
+            assertEquals(
+                    "Món đã làm, không hủy được. Hãy báo khách nhà hàng đã chế biến món này.",
+                    error.getMessage());
             assertEquals(status, item.getStatus());
         }
         verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());

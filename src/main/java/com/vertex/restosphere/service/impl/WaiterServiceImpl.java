@@ -253,7 +253,8 @@ public class WaiterServiceImpl implements WaiterService {
         TableSession session = requireOrderingOpen(ownSession(sessionId, waiter));
         OrderItem item = sessionItem(session, itemId);
         if (!CANCELLABLE.contains(item.getStatus()))
-            throw ApiException.conflict("Chỉ hủy được món bếp chưa làm.");
+            throw ApiException.conflict(
+                    "Món đã làm, không hủy được. Hãy báo khách nhà hàng đã chế biến món này.");
         item.setStatus(OrderItem.Status.CANCELLED);
         item.setRejectionReason(reason);
         billing.recalculate(billing.bill(session));

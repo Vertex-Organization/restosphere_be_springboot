@@ -175,7 +175,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 - **Quy tắc:** waiter chỉ hủy món `SUBMITTED`. Món `PREPARING` hoặc `READY` không hủy, waiter báo khách là nhà hàng đã làm nên không hủy được.
 - **Code:** backend `WaiterServiceImpl.requestCancel` đã đúng. Cần xem mobile `features/waiter` (nút hủy món): chỉ hiện với món SUBMITTED, với món khác hiện dòng "Món đã làm, không hủy được".
 - **Việc:** thêm test backend cho `PREPARING` và `READY` (nếu chưa có) và chỉnh nút hủy trên mobile.
-- **Xong khi:** thử hủy món đang nấu bị từ chối với thông báo rõ; `./mvnw test` và `npx tsc --noEmit` xanh.
+- **Xong khi:** thử hủy món đang nấu bị từ chối với thông báo rõ; `./mvnw test` và `npx tsc --noEmit` xanh. **[ĐÃ LÀM, T20]** Backend: `WaiterQaReproTests.startedItemCannotBeCancelledByWaiter` kiểm PREPARING, READY, SERVED với thông báo 409 "Món đã làm, không hủy được. Hãy báo khách nhà hàng đã chế biến món này."; mobile: `service-ui.tsx` chỉ hiện nút Hủy với món SUBMITTED, món PREPARING/READY hiện "Món đã làm, không hủy được" (`cancelBlockedNote`).
 
 ### T21. Xin hủy giao dịch: UI thu ngân và duyệt (Nghề web + BE, Công phần màn duyệt) — [ĐÃ CHỐT]
 - **Cách hiểu:** hủy giao dịch thu hóa đơn đã ghi nhận (PAYMENT_VOID); xem `roles/cashier.md` 3.8.
