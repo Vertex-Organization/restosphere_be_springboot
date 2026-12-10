@@ -23,7 +23,8 @@
 | T14 | Xong | `875d1c5` | `211e8a3` | |
 | T15 | Xong | `7af7495` | `354cc4c` | |
 | T16 | Xong (chuyển khoản thủ công chưa làm) | `752616a` | `66871ed` | `3597d4c` |
-| T17, T18 | Chưa làm | | | |
+| T17 | Xong | `c49849c` | | `8c3803e` |
+| T18 | Chưa làm | | | |
 | T19 | Bỏ qua (đã chốt không làm) | | | |
 | T20, T21, T22 | Chưa làm | | | |
 
