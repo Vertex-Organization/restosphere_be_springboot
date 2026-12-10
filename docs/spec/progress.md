@@ -22,7 +22,8 @@
 | T13 | Xong | `9917c68` | `9c99151` | |
 | T14 | Xong | `875d1c5` | `211e8a3` | |
 | T15 | Xong | `7af7495` | `354cc4c` | |
-| T16 đến T18 | Chưa làm | | | |
+| T16 | Xong (chuyển khoản thủ công chưa làm) | `752616a` | `66871ed` | `3597d4c` |
+| T17, T18 | Chưa làm | | | |
 | T19 | Bỏ qua (đã chốt không làm) | | | |
 | T20, T21, T22 | Chưa làm | | | |
 
@@ -41,7 +42,7 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 
 ## 3. Điểm lệch và việc treo
 
-- 9 test đỏ cũ, chưa ai sửa: 1 `CashierCashPaymentApiIntegrationTests.billMustAwaitPaymentAndHaveNoUnservedDishes`, 8 `ManagerTableApiIntegrationTests` (`areas_floor_zone_unique` trong `setUp`). Đạt khi toàn bộ chỉ còn đúng 9 này.
+- 8 test đỏ cũ, chưa ai sửa: 8 `ManagerTableApiIntegrationTests` (`areas_floor_zone_unique` trong `setUp`). Đạt khi toàn bộ chỉ còn đúng 8 này. (Test thứ 9 `CashierCashPaymentApiIntegrationTests.billMustAwaitPaymentAndHaveNoUnservedDishes` hết đỏ từ T16: bỏ điều kiện "chờ yêu cầu thanh toán".)
 - Chưa kiểm giới hạn thời hạn link payOS.
 - Thông báo khi hệ thống tự hủy đơn (T3) dùng chung tiêu đề "Khách hủy đặt bàn" của `RESERVATION_CANCELLED`.
 - Mobile ghép/tách bàn còn ghi cứng "chờ duyệt" dù backend đã trả `executed`: `session-operations.tsx`, `store/workspace-api.ts`.
@@ -49,11 +50,14 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 - T8: màn waiter mobile và kịch bản thiết bị thật chưa kiểm; lễ tân (mobile) đã làm.
 - `docs/spec` chỉ cập nhật ở repo backend; bản sao docs ở web/mobile chưa đồng bộ.
 
+- Web: `scripts/workspace-api.test.mjs` đỏ từ trước T16 (`api/storefront/store.ts` còn lưu trạng thái cục bộ); sẽ xanh sau T22.
+- T16 chưa làm phần ưu tiên thấp: chặn/xóa 2 API chuyển khoản thủ công (.../payments/manual-transfer, .../deposit/manual-transfer) và test liên quan.
+- Mobile còn giá trị `PAYMENT_REQUESTED` trong kiểu `PaymentStatus` và nhãn (`features/billing/types.ts`, `features/orders/labels.ts`) vì backend vẫn có trong enum phiên; web thu ngân đã bỏ.
 ## 4. Quy trình mỗi phiếu
 
 1. Đọc docs trong phiếu, nêu kế hoạch ngắn.
 2. Viết test tái hiện lỗi, xác nhận fail rồi mới sửa.
-3. Chạy **một lần** lớp liên quan: `./mvnw.cmd test "-Dtest=A,B,C"`. Rồi **một lần** toàn bộ `./mvnw.cmd test` cuối phiếu, chỉ còn đúng 9 test đỏ cũ. Web: `npm run lint`, `npm run build`, `node --test scripts/<file>.test.mjs`. Mobile: `npm run lint`, `npm run typecheck`, `npm test`.
+3. Chạy **một lần** lớp liên quan: `./mvnw.cmd test "-Dtest=A,B,C"`. Rồi **một lần** toàn bộ `./mvnw.cmd test` cuối phiếu, chỉ còn đúng 8 test đỏ cũ. Web: `npm run lint`, `npm run build`, `node --test scripts/<file>.test.mjs`. Mobile: `npm run lint`, `npm run typecheck`, `npm test`.
 4. Cập nhật docs; chỉ ghi ĐÃ LÀM sau khi test xanh.
 5. Commit thẳng `develop`, `git add` từng file (không `git add -A`), không `Co-Authored-By`, không tên công cụ AI, push không force. Mỗi repo một commit.
 6. Cập nhật `progress.md` (file này) rồi commit.
