@@ -12,7 +12,7 @@ Giao diện: `restophere-fe-web/src/components/sites/sea-crown/`.
 
 | Màn hình | File | API |
 | --- | --- | --- |
-| Trang chủ | `HomePage.tsx` | `GET /menu/categories`, `GET /menu/items` (một số nội dung lấy từ `homeContent.json`) |
+| Trang chủ | `HomePage.tsx`, `featuredSlides.ts` | `GET /menu/categories`, `GET /menu/items`, `GET /storefront/banners` (khung trượt "Đặc sản hải sản" hiện ảnh quảng bá đang hiện; chưa có ảnh nào thì dùng 3 món mặc định trong `homeContent.json`) |
 | Thực đơn | `MenuPage.tsx`, `menu/` | `GET /menu/categories`, `GET /menu/items` |
 | Đặt bàn | `PalazzoTable.tsx`, `CateringPage.tsx` | `GET /reservations/settings`, `POST /reservations` |
 | Kết quả thanh toán cọc | `PaymentResultPage.tsx` | `POST /reservations/payment-status` |

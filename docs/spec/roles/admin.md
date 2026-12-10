@@ -46,11 +46,15 @@ Tên (2–150 ký tự), địa chỉ, điện thoại, email, mô tả, giờ m
 | | Tự đánh dấu không đến | 5–120 phút |
 | | Khoảng đệm giữa hai lượt | 0–60 phút |
 | | Đặt trước tối đa | 1–365 ngày |
-| | Bật đặt bàn online, bật email | |
+| | Bật đặt bàn online | |
+| | Bếp làm món đặt trước (`preorderLeadMinutes`) | 10–180 phút, số nguyên |
+| Chung | Gửi email cho khách (`emailNotifications`) | bật/tắt |
 | Tiền | VAT, phí phục vụ | 0–100%; **không đổi được khi còn bill đang mở** |
 | | Đơn vị tiền | chỉ VND |
 | | Múi giờ | phải là múi giờ hợp lệ |
-| Ngân hàng | Mã BIN (6 số), số tài khoản (6–20 số), tên ngân hàng, tên chủ tài khoản | Dùng cho QR chuyển khoản |
+| Ngân hàng | Mã BIN (6 số), số tài khoản (6–20 số), tên ngân hàng, tên chủ tài khoản | Dùng cho QR chuyển khoản; để trống số tài khoản là không nhận chuyển khoản; có số tài khoản thì bắt buộc mã BIN (web kiểm) |
+
+Các ô trên đều nằm ở web `AdminSettingsPage.tsx` (thẻ "Chuyển khoản VietQR" ở nhóm Cọc & hóa đơn) và đọc lại được sau khi lưu.
 
 Ghi `SETTINGS_UPDATED`.
 

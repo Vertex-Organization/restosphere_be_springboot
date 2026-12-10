@@ -25,6 +25,8 @@ Giao diện: mobile `restosphere-fe-mobile/src/app/waiter/`. Phần lớn lệnh
 
 Các lệnh khác: `request-cancel` (hủy món), `request-priority` (ưu tiên đơn).
 
+**Giao diện danh sách bàn [ĐÃ LÀM 10/12]:** thẻ bàn hiện mã bàn một dòng (dài thì cắt "…"), huy hiệu "N bàn" khi ghép, chấm màu và chữ trạng thái (xanh lá đang phục vụ, vàng chờ tiếp nhận, đỏ chờ thanh toán, xám còn lại), viền trái mảnh theo màu trạng thái, một dòng số món chưa ra và tổng tiền, rồi các huy hiệu cảnh báo ("Chờ duyệt ghép/tách", "Chờ tiếp nhận", "Có món sẵn"). Trên danh sách có ô lọc "Của tôi/Tất cả" và hàng lọc nhanh theo trạng thái (Tất cả, Chờ tiếp nhận, Đang phục vụ, Chờ thanh toán) kèm số lượng. Màn thực đơn chọn danh mục bằng ô xổ xuống, mặc định "Tất cả danh mục". Logic ở `tableTone`, `matchesTableFilter`, `tableCardSummary` (`features/waiter/selectors.ts`).
+
 ## 3. Luồng nghiệp vụ
 
 ### 3.1 Mở bàn khách vãng lai

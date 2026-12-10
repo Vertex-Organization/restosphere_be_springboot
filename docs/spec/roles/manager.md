@@ -19,8 +19,8 @@ Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua
 | Theo dõi bếp | `KitchenMonitorPage.tsx` | Dùng dữ liệu `manager/orders` |
 | Thực đơn | `MenuPage.tsx`, `MenuItemPage.tsx`, `MenuCategoriesPage.tsx` | `GET /menu/categories?all=true`, `GET /menu/items?all=true`, `POST/PUT/DELETE /menu/categories`, `POST/PUT/DELETE /menu/items`, `PATCH /menu/items/{id}/status`, `POST /menu/images` |
 | Banner | `BannersPage.tsx` | Upload ảnh qua `POST /menu/images`; danh sách lưu server: `GET/POST/PUT/DELETE /storefront/manage/banners`, `POST .../{id}/move`; cờ nổi bật/nháp: `PATCH /storefront/manage/menu-meta/{id}` **[ĐÃ LÀM, T22]** |
-| Nhân viên | `EmployeesPage.tsx` | `GET /manager/employees`, `PATCH /manager/employees/{id}/area` |
-| Ca làm | `ShiftsPage.tsx` | `GET/POST /manager/shifts`, `PUT /manager/shifts/{id}` |
+| Nhân viên **(ẩn giai đoạn này)** | `EmployeesPage.tsx` | `GET /manager/employees`, `PATCH /manager/employees/{id}/area` |
+| Ca làm **(ẩn giai đoạn này)** | `ShiftsPage.tsx` | `GET/POST /manager/shifts`, `PUT /manager/shifts/{id}` |
 | Khách hàng | `CustomersPage.tsx` | `GET/POST /manager/customers`, `GET/PUT /manager/customers/{id}`, `PATCH .../status` |
 | Mã giảm giá | `DiscountCodesPage.tsx` | `GET/POST /manager/discount-codes`, `PUT/DELETE .../{id}`, `PATCH .../{id}/active` |
 | Duyệt yêu cầu | `ApprovalsPage.tsx` | `GET /manager/approvals` (mọi loại), `POST /manager/approvals/{id}/decision`, `GET /table-change-requests`, `POST /table-change-requests/{id}/decision` |
@@ -47,6 +47,8 @@ Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua
 - Đổi trạng thái món: waiter nhận `MENU_AVAILABILITY`.
 
 ### 3.3 Nhân viên và ca làm
+**[ĐÃ CHỐT 10/12: ngoài phạm vi giai đoạn này]** Hai trang ẩn khỏi menu web và gõ thẳng đường dẫn thì báo "Không tìm thấy". API backend giữ nguyên; web vẫn tải `GET /manager/employees` để hiện tên phục vụ ở Đơn hàng và Giám sát bếp. Vì không còn chỗ gán khu, waiter nào đã có khu thì giữ khu đó (dữ liệu mẫu không gán khu cho ai).
+
 - Gán khu cho waiter: waiter có khu chỉ mở và nhận bàn trong khu đó; waiter không có khu làm "nổi" mọi bàn.
 - Tạo ca: tên, giờ bắt đầu, giờ kết thúc, số người tối thiểu, danh sách nhân viên. Không xếp người vào hai ca trùng giờ; không quá 12 giờ mỗi ngày; không xếp người đã bị khóa.
 - Thu ngân mở ca thu ngân có thể gắn với ca đã xếp (được mở sớm tối đa 30 phút).

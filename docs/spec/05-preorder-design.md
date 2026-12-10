@@ -23,7 +23,7 @@ Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; 
 - Món đặt trước luôn bắt buộc cọc. **[ĐÃ CHỐT]** Cọc món đặt trước mặc định **100% tiền món** (thay vì 50%), vì bếp làm món trước khi khách đến; khách không đến thì nhà hàng không mất tiền nguyên liệu. Tỷ lệ vẫn là cài đặt `depositRatePercent`, chỉ đổi mặc định.
 
 ### 3.2 Bếp thấy trước bao lâu, bắt đầu làm khi nào
-- Thêm cài đặt **`preorderLeadMinutes`** (mặc định **30 phút**, **Admin cấu hình được** ở trang Cài đặt hệ thống, đề xuất khoảng 10–180 phút): thời gian bếp cần để làm xong món đặt trước. **[ĐÃ CHỐT: cấu hình được]**
+- Thêm cài đặt **`preorderLeadMinutes`** (mặc định **30 phút**, **Admin cấu hình được** ở trang Cài đặt hệ thống, đề xuất khoảng 10–180 phút): thời gian bếp cần để làm xong món đặt trước. **[ĐÃ CHỐT: cấu hình được; ĐÃ LÀM ô nhập ở web Admin › Cài đặt › Đặt bàn, 10/12]**
 - **Giờ bắt đầu làm** = giờ hẹn − `preorderLeadMinutes`.
 - Màn bếp có thêm cột **"Đặt trước"**: hiện các đơn CONFIRMED có giờ hẹn trong **3 giờ tới**, sắp theo giờ bắt đầu làm. Mỗi đơn ghi mã đơn, tên khách, số khách, bàn đã gán, giờ hẹn, giờ bắt đầu làm, danh sách món.
 - **[ĐÃ LÀM, T4: API và thông báo; màn bếp web là T8]** Đến giờ bắt đầu làm: bếp nhận thông báo `PREORDER_FIRE` ("Đến giờ làm món đặt trước: RS-...-005, bàn B5, 19:00").
