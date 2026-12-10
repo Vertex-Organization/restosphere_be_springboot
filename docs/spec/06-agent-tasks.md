@@ -109,7 +109,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 - **Phụ thuộc:** T4, T5.
 - **Web bếp:** `pages/internal/kitchen/KitchenBoardPage.tsx`, `api/kitchen/`: cột "Đặt trước", đánh dấu đơn đã đến giờ làm, nút bắt đầu/xong/từ chối.
 - **Mobile:** chi tiết đơn của lễ tân hiện trạng thái bếp từng món; waiter thấy món đặt trước READY để bưng, không có nút sửa số lượng.
-- **Xong khi:** chạy kịch bản 1 trong `SRS-reverse.md` mục D: khách vào là món đã READY.
+- **Xong khi:** chạy kịch bản 1 trong `SRS-reverse.md` mục D: khách vào là món đã READY. **[ĐÃ LÀM, T8]** Web: tab "Đặt trước"; mobile lễ tân: trạng thái bếp từng món; backend: `reservations[].preorder[]` trả `status`, `rejectionReason`. Chưa chạy kịch bản trên thiết bị thật.
 
 ### T9. Mã thành viên dùng hai lần (Nghề) — lỗi #11
 - **Code:** `CashierDiscountCodeServiceImpl`, `DiscountCodes`, `BillingWorkflowImpl.settle`.

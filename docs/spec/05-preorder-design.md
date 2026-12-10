@@ -1,6 +1,6 @@
 # 05. Thiết kế: món đặt trước
 
-Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Đã làm: P1 (T0), P2 và phần `PREORDER_FIRE`/`PREORDER_WAITING` của P5 (T4), P4 và phần hủy của P5 (T5), P6 (T2). Chưa làm: P3, P7–P9.
+Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Đã làm: P1 (T0), P2 và phần `PREORDER_FIRE`/`PREORDER_WAITING` của P5 (T4), P4 và phần hủy của P5 (T5), P6 (T2), P3 và phần lễ tân của P8 (T8). Chưa làm: P7, P9, phần waiter của P8 (đợt 1 đã sẵn sàng khi check-in, mobile waiter chưa kiểm tra).
 
 ## 1. Quy tắc đã chốt
 

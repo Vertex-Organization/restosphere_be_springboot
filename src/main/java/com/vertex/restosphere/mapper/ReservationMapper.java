@@ -74,7 +74,11 @@ public class ReservationMapper {
                                                 "quantity",
                                                 i.getQuantity(),
                                                 "note",
-                                                i.getNote()))
+                                                i.getNote(),
+                                                "status",
+                                                i.getStatus(),
+                                                "rejectionReason",
+                                                i.getRejectionReason()))
                         .toList(),
                 "history",
                 history.stream()

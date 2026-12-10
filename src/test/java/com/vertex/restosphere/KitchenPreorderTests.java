@@ -227,6 +227,31 @@ class KitchenPreorderTests {
         assertThat(entry(body, pending)).isEmpty();
     }
 
+    @Autowired com.vertex.restosphere.service.WorkspaceSnapshots snapshots;
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void receptionSeesTheKitchenStateOfEachPreorderDish() {
+        var r = confirmed(60, List.of(line(crab, 1), line(soup, 1)));
+        item(r, crab).setStatus(ReservationItem.Status.READY);
+        var rejected = item(r, soup);
+        rejected.setStatus(ReservationItem.Status.REJECTED);
+        rejected.setRejectionReason("Hết nguyên liệu");
+        db.flush();
+
+        var reservations = (List<Map<String, Object>>) snapshots.snapshot("staff", reception).get("reservations");
+        var mine =
+                reservations.stream().filter(m -> id(r).equals(String.valueOf(m.get("id")))).findFirst().orElseThrow();
+        var dishes = (List<Map<String, Object>>) mine.get("preorder");
+
+        assertThat(dishes).hasSize(2);
+        var byMenu = dishes.stream().collect(java.util.stream.Collectors.toMap(m -> String.valueOf(m.get("menuItemId")), m -> m));
+        assertThat(byMenu.get(id(crab))).containsEntry("status", ReservationItem.Status.READY);
+        assertThat(byMenu.get(id(soup)))
+                .containsEntry("status", ReservationItem.Status.REJECTED)
+                .containsEntry("rejectionReason", "Hết nguyên liệu");
+    }
+
     @Test
     void onlyKitchenMayUseTheApi() throws Exception {
         mvc.perform(get(API)).andExpect(status().isUnauthorized());

@@ -56,7 +56,7 @@ Quy tắc: khách đặt trước đến nơi là món đã sẵn sàng. Thiết
   - Thông báo: bắt đầu làm không báo ai; xong → `PREORDER_READY` cho lễ tân; từ chối → `PREORDER_REJECTED` cho lễ tân và quản lý. Scheduler (mỗi phút) gửi `PREORDER_FIRE` cho bếp một lần khi đến giờ bắt đầu làm mà còn món WAITING; gửi `PREORDER_WAITING` cho bếp và lễ tân một lần khi có món READY mà đơn trễ quá `holdMinutes`. Mốc "đã gửi" lưu ở nhật ký đơn (`preorder-fire`, `preorder-waiting`).
   - Thông báo mang `path` là id đơn đặt bàn.
 - **[ĐÃ LÀM, T5]** Check-in chuyển món sang bàn (món đã làm giữ trạng thái READY/PREPARING). Đơn bị hủy, từ chối hoặc không đến: món WAITING tự hủy; bếp nhận `PREORDER_CANCELLED` nếu đơn đã nằm trên màn bếp.
-- **⚠ CHƯA ĐÁP ỨNG:** màn bếp web chưa có cột "Đặt trước" (phiếu T8).
+- **[ĐÃ LÀM, T8]** Tab "Đặt trước" trên màn bếp web (`KitchenBoardPage.tsx`): đơn sắp theo giờ bắt đầu làm, đánh dấu "Đã đến giờ làm" và "Khách đã đến giờ", nút Bắt đầu / Xong / Từ chối (lý do 5–200 ký tự) cho từng món và cho cả đơn.
 
 ### 3.6 Báo sự cố
 **Đầu vào:** loại, mức độ (LOW, MEDIUM, HIGH, CRITICAL), mô tả, có thể gắn đơn hoặc món.
@@ -102,5 +102,5 @@ Quy tắc: khách đặt trước đến nơi là món đã sẵn sàng. Thiết
 | --- | --- | --- |
 | K1 | Yêu cầu MENU_STATUS không có người duyệt trên UI | #1 |
 | K2 | Sự cố không có màn xử lý của quản lý | #3 |
-| K4 | API xem và làm trước món đặt trước (T4) và check-in chuyển món sang bàn (T5) đã có; còn thiếu cột "Đặt trước" trên màn bếp web (T8) | `05-preorder-design.md` |
+| K4 | ~~Không thấy và không làm trước món đặt trước~~ Đã làm: API (T4), check-in chuyển món sang bàn (T5), tab "Đặt trước" trên web (T8) | `05-preorder-design.md` |
 | K3 | ~~Màn bếp tải mọi đợt gọi từ trước tới nay~~ Đã sửa (T7): `GET /kitchen/orders` chỉ trả đơn của phiên chưa đóng, đơn còn món chưa xong, hoặc gửi trong 24 giờ gần nhất | #16 |

@@ -65,7 +65,7 @@ Bếp thấy đơn CONFIRMED trong 3 giờ tới; giờ bắt đầu làm = gi�
 
 **[ĐÃ LÀM, T5]** Check-in tạo Order đợt 1 trên bàn đầu tiên với món READY/PREPARING/WAITING (REJECTED/CANCELLED không chuyển). Đơn bị hủy, từ chối hoặc NO_SHOW: món WAITING → CANCELLED; món PREPARING/READY giữ nguyên (đã làm, cọc không hoàn). Bếp nhận `PREORDER_CANCELLED` nếu đơn đã nằm trên màn bếp (CONFIRMED, giờ hẹn trong 3 giờ).
 
-**⚠ CHƯA ĐÁP ỨNG:** màn bếp chưa có cột "Đặt trước" (T8).
+**[ĐÃ LÀM, T8]** Màn bếp web có tab "Đặt trước" (bắt đầu, xong, từ chối từng món hoặc cả đơn). Lễ tân (mobile) thấy trạng thái bếp từng món và được nhắc gọi khách khi bếp từ chối.
 
 ---
 
