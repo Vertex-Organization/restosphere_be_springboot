@@ -120,6 +120,6 @@ Quản lý nhận và xử lý tay (đối soát sao kê, liên hệ khách):
 | M1 | ~~Màn duyệt chỉ tải `CANCEL_ITEM`~~ Đã sửa (T12): tải mọi loại, hiển thị MENU_STATUS, DISCOUNT, PAYMENT_VOID kèm nút duyệt/từ chối (từ chối và duyệt đều cần lý do 5-1000 ký tự) | #1 |
 | M2 | ~~Không có màn sự cố~~ Đã sửa (T13) | #3 |
 | M3 | Banner lưu `localStorage`, không lưu server | A2 |
-| M4 | Báo cáo: trung bình/bill lệch, cọc tính theo ngày trả | #13 |
+| M4 | ~~Báo cáo: trung bình/bill lệch~~ Đã sửa (T15); cọc tính theo ngày trả (giữ, có chú thích) | #13 |
 | M5 | Sơ đồ tầng tối đa 3 khu, 20 bàn | #17 |
 | M6 | Xóa bàn đã có lịch sử phiên có thể lỗi khóa ngoại; nên chỉ cho tạm ngưng | #18 |

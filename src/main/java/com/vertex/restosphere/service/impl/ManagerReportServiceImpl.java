@@ -145,10 +145,16 @@ public class ManagerReportServiceImpl implements ManagerReportService {
     private static Summary summary(
             List<Payment> payments, Collection<Bill> bills, List<Payment> forfeited) {
         BigDecimal revenue = revenue(payments);
+        BigDecimal paidRevenue =
+                revenue(
+                        payments.stream()
+                                .filter(p -> p.getBill() != null && p.getBill().getStatus() == Bill.Status.PAID)
+                                .toList());
         BigDecimal average =
                 bills.isEmpty()
                         ? BigDecimal.ZERO
-                        : revenue.divide(BigDecimal.valueOf(bills.size()), 0, RoundingMode.HALF_UP);
+                        : paidRevenue.divide(
+                                BigDecimal.valueOf(bills.size()), 0, RoundingMode.HALF_UP);
         return new Summary(
                 revenue,
                 payments.size(),

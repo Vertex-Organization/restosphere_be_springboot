@@ -117,7 +117,7 @@ Với #2: không cần làm hết. Chọn 1 hoặc 2 luồng có giá trị demo
 | --- | --- | --- | --- | --- |
 | 11 | ~~Mã giảm giá thành viên áp được vào 2 bill đang mở của cùng một người; `usageLimit` có thể bị vượt.~~ **Đã sửa, T9:** từ chối ngay lúc áp mã khi mã đang nằm trên bill OPEN khác của thành viên, hoặc (đã dùng + đang nằm trên bill OPEN) ≥ `usageLimit`. | `CashierDiscountCodeServiceImpl.requireUsable/findMember`, `BillRepository` | TB | Xong |
 | 12 | ~~Thu ngân tự giảm giá ghi đè mã giảm giá.~~ **Đã xử lý, T10:** API tự giảm bị chặn (403), mọi khoản giảm đi qua yêu cầu cho quản lý, và yêu cầu bị từ chối khi bill đang có mã. | `CashierDiscountServiceImpl` | Thấp | Xong |
-| 13 | Báo cáo: doanh thu cộng cả tiền trả một phần của bill chưa PAID, nhưng "số bill" và "trung bình/bill" chỉ đếm bill PAID, nên trung bình bị lệch. Cọc tính vào ngày trả cọc, không phải ngày ăn. | `ManagerReportServiceImpl.summary` | Thấp | Dễ |
+| 13 | ~~Trung bình/bill bị lệch vì tử số gồm tiền trả một phần của bill chưa PAID.~~ **Đã sửa, T15:** trung bình chỉ tính tiền của bill PAID; doanh thu tổng vẫn tính theo thời điểm nhận tiền (có chú thích trên màn). Cọc tính vào ngày trả cọc, không phải ngày ăn (giữ nguyên, đã chú thích). | `ManagerReportServiceImpl.summary` | Thấp | Dễ |
 | 14 | ~~Cọc lớn hơn tổng bill thì phần dư không hiện ở đâu.~~ **Đã sửa, T11:** hóa đơn/phiếu hiện "Cọc dư cần hoàn", thu ngân bắt buộc chọn hoàn tiền mặt hoặc khách tự nguyện để lại khi đóng bill. | `BillingWorkflowImpl.depositRefund`, `CashierPaymentServiceImpl.settleSurplus` | Thấp | Xong |
 
 Phần tính tiền cốt lõi (công thức, làm tròn, idempotency, version, hủy QR khi đổi tiền, không đóng ca khi còn QR chờ) **đã đúng và có test**. Không cần viết lại.

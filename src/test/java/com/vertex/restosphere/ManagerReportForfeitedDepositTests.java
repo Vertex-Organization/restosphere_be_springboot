@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.entity.Area;
+import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.Reservation;
@@ -42,6 +43,37 @@ class ManagerReportForfeitedDepositTests {
 
         assertEquals(new BigDecimal("500000"), summary.forfeitedDeposits());
         assertEquals(1, summary.forfeitedDepositCount());
+    }
+
+    @Test
+    void averageBillIgnoresPartialPaymentsOnBillsThatAreNotPaid() {
+        var day = LocalDate.of(2031, 4, 10);
+        payment(bill(Bill.Status.PAID), "100000", day);
+        payment(bill(Bill.Status.PAID), "300000", day);
+        payment(bill(Bill.Status.OPEN), "40000", day);
+
+        var summary = reports.report(manager().getId(), day, day, null, null).summary();
+
+        assertEquals(new BigDecimal("440000"), summary.revenue());
+        assertEquals(2, summary.bills());
+        assertEquals(new BigDecimal("200000"), summary.averageBill());
+    }
+
+    private Bill bill(Bill.Status status) {
+        var b = new Bill();
+        b.setCode("B-" + UUID.randomUUID().toString().substring(0, 8));
+        b.setStatus(status);
+        return db.save(b);
+    }
+
+    private void payment(Bill bill, String amount, LocalDate day) {
+        var p = new Payment();
+        p.setBill(bill);
+        p.setAmount(new BigDecimal(amount));
+        p.setMethod(Payment.Method.PAYOS);
+        p.setStatus(Payment.Status.COMPLETED);
+        p.setPaidAt(day.atTime(12, 0).atZone(ZoneId.of(db.lock().getTimezone())).toInstant());
+        db.save(p);
     }
 
     private void deposit(Area area, Reservation.Status status, String amount, LocalDate day) {

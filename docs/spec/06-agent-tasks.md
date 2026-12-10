@@ -144,7 +144,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T15. Báo cáo: định nghĩa doanh thu (Công) — lỗi #13
 - **Code:** `ManagerReportServiceImpl`, web `ReportsPage.tsx`.
 - **Việc:** "trung bình mỗi bill" chỉ tính tiền của bill đã PAID; hiển thị chú thích "doanh thu tính theo thời điểm nhận tiền".
-- **Xong khi:** test bill trả một phần không làm lệch trung bình.
+- **Xong khi:** test bill trả một phần không làm lệch trung bình. **[ĐÃ LÀM, T15]** `ManagerReportServiceImpl.summary` chia tiền của bill PAID cho số bill PAID; `ReportsPage` có chú thích "tính theo thời điểm nhận tiền". Doanh thu tổng và cọc không đổi.
 
 ### T16. Dọn luồng "yêu cầu thanh toán" (Nghề BE + web, Tâm phần waiter)
 - **Đã chốt:** waiter không có tính năng yêu cầu thanh toán, nên không có "trả yêu cầu".
