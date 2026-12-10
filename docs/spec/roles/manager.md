@@ -23,7 +23,7 @@ Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua
 | Ca làm | `ShiftsPage.tsx` | `GET/POST /manager/shifts`, `PUT /manager/shifts/{id}` |
 | Khách hàng | `CustomersPage.tsx` | `GET/POST /manager/customers`, `GET/PUT /manager/customers/{id}`, `PATCH .../status` |
 | Mã giảm giá | `DiscountCodesPage.tsx` | `GET/POST /manager/discount-codes`, `PUT/DELETE .../{id}`, `PATCH .../{id}/active` |
-| Duyệt yêu cầu | `ApprovalsPage.tsx` | `GET /manager/approvals?type=CANCEL_ITEM`, `POST /manager/approvals/{id}/decision`, `GET /table-change-requests`, `POST /table-change-requests/{id}/decision` |
+| Duyệt yêu cầu | `ApprovalsPage.tsx` | `GET /manager/approvals` (mọi loại), `POST /manager/approvals/{id}/decision`, `GET /table-change-requests`, `POST /table-change-requests/{id}/decision` |
 | Báo cáo | `ReportsPage.tsx` | `GET /manager/reports?from&to&shift&method` |
 | Thông báo | `NotificationsPage.tsx` | `GET /manager/notifications`, `POST /manager/notifications/read` |
 | Hồ sơ | `ProfilePage.tsx` | `GET /manager/me` |
@@ -59,11 +59,11 @@ Quản lý chọn bàn khác cho một đơn PENDING/CONFIRMED, bắt buộc ghi
 | Loại | Người gửi | Khi duyệt | Trạng thái UI |
 | --- | --- | --- | --- |
 | MERGE_TABLE, SPLIT_TABLE | Waiter | Thực hiện ghép/tách | ✓ Có |
-| MENU_STATUS | Bếp | Đổi trạng thái món | ⚠ Chưa có UI |
-| DISCOUNT | Thu ngân | Áp giảm giá vào bill | ⚠ Chưa có UI |
+| MENU_STATUS | Bếp | Đổi trạng thái món | ✓ Có (T12) |
+| DISCOUNT | Thu ngân | Áp giảm giá vào bill | ✓ Có (T12); thu ngân gửi từ T10 |
 | BILL_ADJUSTMENT | Thu ngân | Bỏ món khỏi bill (VOIDED) | Không làm giai đoạn này [ĐÃ CHỐT] |
-| PAYMENT_VOID | Thu ngân | Hủy giao dịch, mở lại bill và bàn | ⚠ Chưa có UI (đã chốt có làm, T12 và T21) |
-| CANCEL_ITEM | (không ai gửi) | | UI đang tải đúng loại này nên luôn trống |
+| PAYMENT_VOID | Thu ngân | Hủy giao dịch, mở lại bill và bàn | ✓ Màn duyệt có (T12); nút xin hủy của thu ngân làm ở T21 |
+| CANCEL_ITEM, RESERVATION | (không ai gửi) | | Không hiển thị trên màn duyệt |
 
 Duyệt ghép/tách: thu ngân hoặc quản lý, ai bấm trước thì người kia thấy yêu cầu đã xử lý.
 
@@ -116,7 +116,7 @@ Quản lý nhận và xử lý tay (đối soát sao kê, liên hệ khách):
 
 | # | Mô tả | Lỗi |
 | --- | --- | --- |
-| M1 | Màn duyệt chỉ tải `CANCEL_ITEM` (loại không ai tạo). Cần tải mọi loại và hiển thị nút duyệt tương ứng | #1 |
+| M1 | ~~Màn duyệt chỉ tải `CANCEL_ITEM`~~ Đã sửa (T12): tải mọi loại, hiển thị MENU_STATUS, DISCOUNT, PAYMENT_VOID kèm nút duyệt/từ chối (từ chối và duyệt đều cần lý do 5-1000 ký tự) | #1 |
 | M2 | Không có màn sự cố | #3 |
 | M3 | Banner lưu `localStorage`, không lưu server | A2 |
 | M4 | Báo cáo: trung bình/bill lệch, cọc tính theo ngày trả | #13 |

@@ -129,7 +129,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T12. Màn duyệt quản lý tải mọi loại (Công) — lỗi #1
 - **Web:** `api/manager/itemCancels.ts` (đổi tên thành `approvals.ts`), `pages/manager/ApprovalsPage.tsx`, `components/manager/ItemCancelRequests.tsx`.
 - **Việc:** bỏ lọc `type=CANCEL_ITEM`; hiển thị MENU_STATUS, DISCOUNT, PAYMENT_VOID với nhãn tiếng Việt, số tiền, người gửi, lý do; nút duyệt/từ chối (từ chối bắt lý do). Không hiển thị loại CANCEL_ITEM, RESERVATION, BILL_ADJUSTMENT (không làm).
-- **Xong khi:** bếp gửi yêu cầu đổi trạng thái món → quản lý thấy và duyệt được → món đổi trạng thái.
+- **Xong khi:** bếp gửi yêu cầu đổi trạng thái món → quản lý thấy và duyệt được → món đổi trạng thái. **[ĐÃ LÀM, T12]** Web: `api/manager/approvals.ts`, `components/manager/ApprovalRequests.tsx`, tab "Yêu cầu" trên `ApprovalsPage`. Backend có test luồng `MenuStatusApprovalFlowTests`.
 
 ### T13. Màn sự cố cho quản lý (Công) — lỗi #3
 - **Web:** trang mới `pages/manager/IncidentsPage.tsx`, thêm vào menu quản lý (route do Thiện duyệt), `api/manager/`.
