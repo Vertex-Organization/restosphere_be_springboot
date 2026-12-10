@@ -41,10 +41,10 @@ Web gọi `POST .../discount-requests` (T10). `PUT /cashier/bills/{id}/discount`
 
 **QR payOS:**
 1. Tạo link cho đúng số còn nợ. In lại cùng số tiền thì dùng lại link cũ; số tiền khác thì hủy link cũ, tạo link mới. Link sống 30 phút.
-2. Khách quét, trả. Webhook hoặc bộ đối soát (5 giây) cập nhật. Thu ngân có nút "Kiểm tra lại".
+2. Khách quét, trả. Webhook hoặc bộ đối soát (15 giây, hỏi payOS ngoài khóa nhà hàng, T11) cập nhật. Thu ngân có nút "Kiểm tra lại".
 3. Hóa đơn thay đổi (thêm món, bếp từ chối món) thì QR cũ tự hủy.
 
-**Đóng bill 0đ** (`close-zero`): khi số còn nợ = 0, ví dụ cọc đã đủ trả. Cùng điều kiện chung.
+**Đóng bill 0đ** (`close-zero`): khi số còn nợ = 0, ví dụ cọc đã đủ trả. Cùng điều kiện chung. **[ĐÃ LÀM, T11]** Nếu cọc lớn hơn tổng hóa đơn thì thu ngân **bắt buộc chọn** `REFUND_CASH` (hoàn tiền mặt, trừ vào két ca đang mở) hoặc `VOLUNTARY` (khách tự nguyện để lại) trước khi đóng; không chọn thì 400. Hóa đơn và phiếu in hiện "Cọc dư cần hoàn: X đ"; quản lý nhận `DEPOSIT_REFUND_DUE`. Không hoàn qua payOS. Chi tiết `03-business-rules.md` mục 4a.
 
 ### 3.3 Áp mã giảm giá
 **Điều kiện:** hóa đơn chưa có thanh toán (ngoài cọc), không có QR chờ, chưa có giảm giá nào; mã đang bật, trong thời gian hiệu lực, còn lượt, subtotal ≥ đơn tối thiểu. Mã thành viên: nhập số điện thoại thành viên đang hoạt động, chưa dùng mã này.

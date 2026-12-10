@@ -35,6 +35,7 @@ public class PayosPaymentsImpl implements PayosPayments {
     private final ReservationWorkflow reservations;
     private final ServiceWorkflow events;
     private final RestaurantLock restaurantLock;
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
 
     @Override
     public Outcome handleWebhook(Object body) {
@@ -84,23 +85,61 @@ public class PayosPaymentsImpl implements PayosPayments {
         };
     }
 
+    // Not transactional: the gateway is asked with no lock held (it can take seconds), and only the
+    // short update of each answer takes the restaurant lock, so a slow payOS never freezes ordering.
     @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.SUPPORTS)
     public int reconcilePending() {
-        // Skip the lock and the gateway calls when nothing waits: this runs every few seconds.
-        if (!payments.existsByMethodAndStatus(Payment.Method.PAYOS, Payment.Status.PENDING))
-            return 0;
-        restaurantLock.acquire();
+        var waiting = inTransaction(this::pendingLinks);
         int settled = 0;
-        for (var payment :
-                payments.findByMethodAndStatus(Payment.Method.PAYOS, Payment.Status.PENDING)) {
+        for (var link : waiting) {
             try {
-                if (refresh(payment) == Outcome.COMPLETED) settled++;
+                var info = gateway.status(link.orderCode());
+                if (info.status() == PayosGateway.LinkStatus.PENDING) continue;
+                if (inTransaction(() -> apply(link.paymentId(), info)) == Outcome.COMPLETED) settled++;
             } catch (RuntimeException e) {
                 // One unreachable link must not stop the others; the next round retries it.
-                log.warn("payOS reconcile failed for payment {}: {}", payment.getId(), e.getMessage());
+                log.warn("payOS reconcile failed for payment {}: {}", link.paymentId(), e.getMessage());
             }
         }
         return settled;
+    }
+
+    private record Waiting(java.util.UUID paymentId, long orderCode) {}
+
+    // Skips everything when nothing waits: this runs every few seconds.
+    private java.util.List<Waiting> pendingLinks() {
+        if (!payments.existsByMethodAndStatus(Payment.Method.PAYOS, Payment.Status.PENDING))
+            return java.util.List.of();
+        return payments.findByMethodAndStatus(Payment.Method.PAYOS, Payment.Status.PENDING).stream()
+                .filter(p -> p.getPayosOrderCode() != null)
+                .map(p -> new Waiting(p.getId(), p.getPayosOrderCode()))
+                .toList();
+    }
+
+    // The answer was read without the lock, so check again under it that the link still waits.
+    private Outcome apply(java.util.UUID paymentId, PayosGateway.LinkInfo info) {
+        restaurantLock.acquire();
+        var payment = payments.findById(paymentId).orElse(null);
+        if (payment == null || payment.getStatus() != Payment.Status.PENDING)
+            return Outcome.STILL_PENDING;
+        return switch (info.status()) {
+            case PAID ->
+                    markPaid(
+                            payment.getPayosOrderCode(),
+                            info.amountPaid(),
+                            payment.getTransactionReference());
+            case CANCELLED, EXPIRED, FAILED -> close(payment, info.status());
+            case PENDING -> Outcome.STILL_PENDING;
+        };
+    }
+
+    // Called from the scheduler there is no transaction, so each step gets its own short one; if a
+    // caller already holds one (a test, or a request), that one is used as it is.
+    private <T> T inTransaction(java.util.function.Supplier<T> work) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager
+                .isActualTransactionActive()) return work.get();
+        return transactions.execute(status -> work.get());
     }
 
     private Outcome complete(Payment payment, long amount, String reference) {

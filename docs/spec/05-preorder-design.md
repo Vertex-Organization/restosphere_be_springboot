@@ -70,7 +70,7 @@ WAITING ──bếp bắt đầu──► PREPARING ──bếp xong──► RE
 - Khi sửa đơn, món đã có trên đơn mà sau đó hết hàng không làm lỗi việc sửa; chỉ món **mới thêm** (đơn PENDING) mới bị kiểm tra còn bán hay không.
 - **Món đặt trước không làm được (bếp REJECTED, hoặc hết hàng) [ĐÃ CHỐT: hoàn phần cọc tương ứng]:** lỗi thuộc nhà hàng. Món không vào hóa đơn. Phần cọc của món đó:
   - Nếu hóa đơn đủ lớn thì tự trừ vào hóa đơn (cách hiện tại đã làm vì cọc gắn cả vào bill).
-  - Nếu cọc lớn hơn hóa đơn thì hóa đơn hiện dòng **"Cọc dư cần hoàn: X đ"** và quản lý hoàn tay, theo chính sách hoàn cọc khi nhà hàng có lỗi (`03-business-rules.md` mục 4).
+  - Nếu cọc lớn hơn hóa đơn thì hóa đơn hiện dòng **"Cọc dư cần hoàn: X đ"** **[ĐÃ LÀM, T11]**. Quy tắc này áp cho **mọi** trường hợp cọc lớn hơn tổng hóa đơn, không riêng món bị từ chối: khi đóng hóa đơn thu ngân bắt buộc chọn hoàn tiền mặt (trừ vào két ca) hoặc ghi nhận khách tự nguyện để lại; quản lý nhận `DEPOSIT_REFUND_DUE`; không hoàn qua payOS (`03-business-rules.md` mục 4a).
 - Quản lý chuyển món sang SOLD_OUT/DISCONTINUED khi món đó đang có trong đơn đặt trước CONFIRMED: hiện cảnh báo số đơn bị ảnh hưởng. Món đặt trước **vẫn được làm** (nguyên liệu đã giữ), trừ khi bếp chủ động từ chối.
 
 ### 3.7 Đơn nhiều bàn

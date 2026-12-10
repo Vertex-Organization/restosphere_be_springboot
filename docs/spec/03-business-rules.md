@@ -86,7 +86,21 @@ Làm tròn: `HALF_UP` về đồng nguyên (`Values.whole`). DB có CHECK bắt 
 | Bill đổi số tiền | Tự hủy QR cũ, thu ngân tạo QR mới | `cancelStaleLinks` | |
 | Đóng ca | Không cho đóng khi còn QR payOS chờ. Tiền dự kiến = tiền đầu ca + tổng tiền mặt COMPLETED trong ca | `CashierShiftServiceImpl.close` | |
 
-## 4. Hoàn cọc **[CHỜ CHỐT]**
+## 4. Hoàn cọc
+
+### 4a. Cọc dư trên hóa đơn **[ĐÃ CHỐT, ĐÃ LÀM, T11]**
+
+Mọi trường hợp **cọc lớn hơn tổng hóa đơn** (khách bỏ bớt món, bếp từ chối món, hóa đơn nhỏ hơn cọc...): phần dư không bị treo.
+- Hóa đơn và phiếu in hiện dòng **"Cọc dư cần hoàn: X đ"** (`depositRefund` = cọc − tổng, tối thiểu 0).
+- Khi đóng hóa đơn (`close-zero`), thu ngân **bắt buộc chọn** một trong hai, thiếu thì từ chối 400 và hóa đơn vẫn mở:
+  - `REFUND_CASH`: hoàn tiền mặt cho khách. Tiền ra từ két của ca đang mở nên khi đóng ca, tiền mặt kỳ vọng được trừ phần này.
+  - `VOLUNTARY`: ghi nhận khách tự nguyện để lại, không hoàn.
+- Lựa chọn được lưu trên hóa đơn (`deposit_surplus_method`, `deposit_surplus_amount`, `deposit_surplus_shift_id`, migration V14) và hiện trên phiếu in.
+- Quản lý nhận thông báo `DEPOSIT_REFUND_DUE` một lần khi hóa đơn có cọc dư được đóng.
+- **Không hoàn tiền tự động qua payOS.** Hoàn là thao tác tay của thu ngân.
+- Hóa đơn không có cọc dư thì không cần chọn gì; nếu vẫn gửi `surplus` thì bị bỏ qua.
+
+### 4b. Hoàn cọc khi hủy đơn **[CHỜ CHỐT]**
 
 **Code hiện tại:** cọc **không bao giờ hoàn**, kể cả khi nhà hàng là bên hủy. Để tránh tình huống này, code chặn lễ tân từ chối đơn đã trả cọc ("nhờ quản lý duyệt"), nhưng lại không có luồng nào cho quản lý xử lý. Lễ tân vẫn có thể bấm **hủy** đơn CONFIRMED đã có cọc, và khách mất tiền.
 

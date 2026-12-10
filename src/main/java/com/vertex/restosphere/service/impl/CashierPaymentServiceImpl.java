@@ -443,16 +443,18 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
 
     @Transactional
     @Override
-    public CashierBillResponse closeZero(UUID actorId, UUID billId) {
+    public CashierBillResponse closeZero(UUID actorId, UUID billId, String surplus) {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
-        shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        CashierShift shift =
+                shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
+                        .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
         requirePayable(bill);
         if (billing.outstanding(bill).signum() > 0) {
             throw ApiException.conflict("Hóa đơn còn số tiền phải thu.");
         }
+        settleSurplus(bill, surplus, shift);
         billing.settle(bill);
         writes.commit(user, "close-zero-bill");
         billing.notifyPaid(bill);
@@ -460,6 +462,26 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         return billViews.view(billId);
     }
 
+    // A deposit bigger than the bill is never left hanging: the cashier says what happened to the
+    // surplus. A cash refund leaves the drawer (taken off expected cash when the shift closes);
+    // VOLUNTARY means the guest chose to leave it. Nothing goes back through payOS.
+    private void settleSurplus(Bill bill, String choice, CashierShift shift) {
+        BigDecimal surplus = billing.depositRefund(bill);
+        if (surplus.signum() <= 0) return;
+        Bill.SurplusMethod method;
+        try {
+            method = Bill.SurplusMethod.valueOf(choice == null ? "" : choice.trim());
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest(
+                    "surplus",
+                    "Chọn cách xử lý phần cọc dư "
+                            + String.format("%,d", surplus.longValue()).replace(',', '.')
+                            + "đ: hoàn tiền mặt cho khách hoặc ghi nhận khách tự nguyện để lại.");
+        }
+        bill.setDepositSurplusMethod(method);
+        bill.setDepositSurplusAmount(surplus);
+        bill.setDepositSurplusShift(method == Bill.SurplusMethod.REFUND_CASH ? shift : null);
+    }
     @Transactional
     @Override
     public Outcome createPayosLink(UUID actorId, UUID billId, CashierPayosLinkRequest req) {

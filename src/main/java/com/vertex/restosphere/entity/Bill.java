@@ -91,6 +91,24 @@ public class Bill extends BaseEntity {
 
     private Instant paidAt;
 
+    public enum SurplusMethod {
+        REFUND_CASH,
+        VOLUNTARY
+    }
+
+    /** How a deposit bigger than the bill was settled; null when there was no surplus. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private SurplusMethod depositSurplusMethod;
+
+    @Column(precision = 14, scale = 0)
+    private BigDecimal depositSurplusAmount;
+
+    /** The shift whose drawer paid a cash refund, so that shift's expected cash drops. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "deposit_surplus_shift_id")
+    private CashierShift depositSurplusShift;
+
     /** The earliest session stands for the bill wherever one table or waiter is shown. */
     public TableSession primarySession() {
         return sessions.stream()

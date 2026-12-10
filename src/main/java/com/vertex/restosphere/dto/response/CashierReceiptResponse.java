@@ -23,6 +23,8 @@ public record CashierReceiptResponse(
         BigDecimal paid,
         BigDecimal remaining,
         BigDecimal deposit,
+        BigDecimal depositRefund,
+        String depositSurplusMethod,
         List<Payment> payments) {
     public record Line(
             String name, BigDecimal quantity, BigDecimal unitPrice, BigDecimal lineTotal) {}

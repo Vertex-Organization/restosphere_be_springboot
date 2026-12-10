@@ -85,8 +85,11 @@ public class CashierPaymentController {
     }
 
     @PostMapping("/bills/{id}/close-zero")
-    public CashierBillResponse closeZero(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return service.closeZero(CurrentUserService.idOf(jwt), id);
+    public CashierBillResponse closeZero(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID id,
+            @RequestBody(required = false) com.vertex.restosphere.dto.request.CashierCloseZeroRequest req) {
+        return service.closeZero(CurrentUserService.idOf(jwt), id, req == null ? null : req.surplus());
     }
 
     @GetMapping("/deposits/pending")

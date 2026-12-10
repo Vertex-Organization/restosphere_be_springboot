@@ -83,7 +83,7 @@ Mọi thao tác ghi (và cả nhiều thao tác đọc) lấy **một khóa advi
 
 - Sơ đồ tầng chỉ có 3 vùng (floorZone 1..3), sức chứa 4 / 4 / 12 vị trí, tức **tối đa 20 bàn**. Khu chưa gán vùng thì không tạo được bàn.
 - Mỗi bàn chỉ có một phiên mở; một bill có thể gồm nhiều bàn.
-- Không có hoàn cọc. Cọc lớn hơn tổng bill thì phần dư mất (không ghi trên hóa đơn).
+- Cọc lớn hơn tổng bill: phần dư hiện trên hóa đơn và phiếu in; thu ngân chọn hoàn tiền mặt hoặc ghi nhận khách tự nguyện để lại khi đóng bill (T11). Hủy đơn đã cọc vẫn không hoàn (chưa chốt, `03` mục 4b).
 - Báo cáo doanh thu tính theo thời điểm nhận tiền (cọc tính vào ngày trả cọc).
 
 ---
@@ -118,7 +118,7 @@ Với #2: không cần làm hết. Chọn 1 hoặc 2 luồng có giá trị demo
 | 11 | ~~Mã giảm giá thành viên áp được vào 2 bill đang mở của cùng một người; `usageLimit` có thể bị vượt.~~ **Đã sửa, T9:** từ chối ngay lúc áp mã khi mã đang nằm trên bill OPEN khác của thành viên, hoặc (đã dùng + đang nằm trên bill OPEN) ≥ `usageLimit`. | `CashierDiscountCodeServiceImpl.requireUsable/findMember`, `BillRepository` | TB | Xong |
 | 12 | ~~Thu ngân tự giảm giá ghi đè mã giảm giá.~~ **Đã xử lý, T10:** API tự giảm bị chặn (403), mọi khoản giảm đi qua yêu cầu cho quản lý, và yêu cầu bị từ chối khi bill đang có mã. | `CashierDiscountServiceImpl` | Thấp | Xong |
 | 13 | Báo cáo: doanh thu cộng cả tiền trả một phần của bill chưa PAID, nhưng "số bill" và "trung bình/bill" chỉ đếm bill PAID, nên trung bình bị lệch. Cọc tính vào ngày trả cọc, không phải ngày ăn. | `ManagerReportServiceImpl.summary` | Thấp | Dễ |
-| 14 | Cọc lớn hơn tổng bill (khách bỏ bớt món đặt trước) thì phần dư không hiện ở đâu trên hóa đơn. Cần ghi rõ chính sách vào SRS và hiển thị dòng "cọc không hoàn". | `BillingWorkflowImpl.outstanding` | Thấp | Dễ |
+| 14 | ~~Cọc lớn hơn tổng bill thì phần dư không hiện ở đâu.~~ **Đã sửa, T11:** hóa đơn/phiếu hiện "Cọc dư cần hoàn", thu ngân bắt buộc chọn hoàn tiền mặt hoặc khách tự nguyện để lại khi đóng bill. | `BillingWorkflowImpl.depositRefund`, `CashierPaymentServiceImpl.settleSurplus` | Thấp | Xong |
 
 Phần tính tiền cốt lõi (công thức, làm tròn, idempotency, version, hủy QR khi đổi tiền, không đóng ca khi còn QR chờ) **đã đúng và có test**. Không cần viết lại.
 
@@ -126,7 +126,7 @@ Phần tính tiền cốt lõi (công thức, làm tròn, idempotency, version, 
 
 | # | Vấn đề | Bằng chứng | Mức | Độ dễ |
 | --- | --- | --- | --- | --- |
-| 15 | Bộ đối soát payOS chạy **mỗi 5 giây**, giữ khóa toàn nhà hàng trong lúc gọi payOS (timeout 10 giây). payOS chậm thì cả hệ thống đứng: không ai gọi món, thanh toán được. Nhiều thao tác đọc (load workspace, settings công khai) cũng lấy khóa này. | `PayosScheduler` (5000ms), `PayosPaymentsImpl.reconcilePending`, `WorkspaceServiceImpl.load` | TB | Vừa (gọi gateway ngoài khóa, hoặc tăng chu kỳ lên 30–60 giây) |
+| 15 | ~~Bộ đối soát payOS giữ khóa toàn nhà hàng trong lúc gọi payOS.~~ **Đã sửa, T11:** gọi gateway **ngoài** khóa, chỉ lấy khóa lúc cập nhật từng link (kiểm tra lại link còn PENDING dưới khóa); chu kỳ mặc định 15 giây (`app.payos.reconcile-delay-ms`). Còn lại: nhiều thao tác đọc (load workspace) vẫn lấy khóa này. | `PayosScheduler`, `PayosPaymentsImpl.reconcilePending` | TB | Xong phần đối soát |
 | 16 | ~~Màn bếp tải mọi Order SUBMITTED từ trước tới nay.~~ **Đã sửa, T7:** chỉ tải đơn của phiên chưa CLOSED, đơn còn món chưa xong (SUBMITTED/PREPARING/READY), hoặc gửi trong 24 giờ gần nhất. | `KitchenServiceImpl.listOrders` → `orders.findForKitchen` | TB | Xong |
 | 17 | Giới hạn sơ đồ tầng 3 khu / 20 bàn; khu thứ 4 trở đi không tạo được bàn. Phải chuẩn bị dữ liệu demo theo giới hạn này hoặc ghi vào SRS. | `TableServiceImpl.slotLimit`, `V12__floor_positions.sql` | TB | Ghi rõ là đủ |
 | 18 | Xóa bàn là xóa cứng; bàn đã có lịch sử phiên sẽ vướng khóa ngoại. Nên đổi thành "tạm ngưng". | `TableServiceImpl.delete` | Thấp | Dễ |

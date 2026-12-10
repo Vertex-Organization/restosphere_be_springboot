@@ -124,7 +124,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T11. Dòng "cọc dư cần hoàn" và khóa payOS (Nghề) — P7, lỗi #15
 - **Code:** `BillingWorkflowImpl`, `CashierBillServiceImpl` (receipt), `PayosPaymentsImpl.reconcilePending`, `PayosScheduler`; web `CashierReceiptPage.tsx`.
 - **Việc:** hóa đơn và phiếu in hiện "Cọc dư cần hoàn: X đ" khi cọc > tổng; báo quản lý. Đối soát payOS: gọi gateway **ngoài** khóa toàn nhà hàng, chỉ lấy khóa khi cập nhật DB; chu kỳ đọc từ cấu hình (mặc định 15 giây).
-- **Xong khi:** test cọc dư; test đối soát không giữ khóa khi gateway chậm (gateway giả ngủ 2 giây, thao tác khác vẫn chạy).
+- **Xong khi:** test cọc dư; test đối soát không giữ khóa khi gateway chậm (gateway giả ngủ 2 giây, thao tác khác vẫn chạy). **[ĐÃ LÀM, T11]** Phạm vi đã chốt: mọi cọc lớn hơn tổng bill; thu ngân bắt buộc chọn hoàn tiền mặt hoặc khách tự nguyện để lại khi đóng bill; không hoàn qua payOS. Migration V14.
 
 ### T12. Màn duyệt quản lý tải mọi loại (Công) — lỗi #1
 - **Web:** `api/manager/itemCancels.ts` (đổi tên thành `approvals.ts`), `pages/manager/ApprovalsPage.tsx`, `components/manager/ItemCancelRequests.tsx`.

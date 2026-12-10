@@ -83,6 +83,8 @@ abstract class CashierApiTestBase {
                         em.createQuery("delete from NotificationRead r where r.employee in :u")
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
+                        em.createQuery("update Bill b set b.depositSurplusShift = null")
+                                .executeUpdate();
                         em.createQuery("delete from Payment p where p.cashierShift.cashier in :u")
                                 .setParameter("u", testUsers)
                                 .executeUpdate();

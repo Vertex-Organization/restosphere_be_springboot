@@ -117,6 +117,11 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         return b.getTotal().subtract(received(b)).max(BigDecimal.ZERO);
     }
 
+    @Override
+    public BigDecimal depositRefund(Bill b) {
+        return deposit(b).subtract(b.getTotal()).max(BigDecimal.ZERO);
+    }
+
     private Collection<Payment> counted(Bill b) {
         Map<UUID, Payment> found = new LinkedHashMap<>();
         db.query(
@@ -195,14 +200,32 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     @Override
     public void settle(Bill b) {
         if (received(b).compareTo(b.getTotal()) >= 0) {
+            boolean wasOpen = b.getStatus() != Bill.Status.PAID;
             b.setStatus(Bill.Status.PAID);
             b.setPaidAt(Instant.now());
             discountCodes.redeem(b);
             closeSessions(b);
+            if (wasOpen) tellManagerAboutSurplusDeposit(b);
         } else {
             b.setStatus(Bill.Status.OPEN);
             b.setPaidAt(null);
         }
+    }
+
+    // The deposit is never refunded automatically: the manager returns the surplus by hand.
+    private void tellManagerAboutSurplusDeposit(Bill b) {
+        var refund = depositRefund(b);
+        if (refund.signum() <= 0) return;
+        events.notify(
+                Role.MANAGER,
+                "DEPOSIT_REFUND_DUE",
+                "Cọc dư cần hoàn",
+                "Hóa đơn "
+                        + b.getCode()
+                        + ": cọc dư cần hoàn "
+                        + String.format("%,d", refund.longValue()).replace(',', '.')
+                        + "đ.",
+                b.getId().toString());
     }
 
     // Payment closes every session of the bill at once; each table then waits to be cleaned.

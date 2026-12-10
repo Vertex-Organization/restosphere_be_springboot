@@ -102,7 +102,8 @@ public class CashierShiftServiceImpl implements CashierShiftService {
                     "Còn thanh toán payOS đang chờ trong ca này, hãy xử lý trước khi đóng ca.");
         }
         BigDecimal cash = payments.sumCompletedCash(shift.getId());
-        shift.setExpectedCash(shift.getOpeningCash().add(cash));
+        // A surplus deposit refunded in cash came out of the drawer, so it is not expected to be there.
+        shift.setExpectedCash(shift.getOpeningCash().add(cash).subtract(payments.sumCashRefunds(shift.getId())));
         shift.setCountedCash(Values.money(req.countedCash(), "countedCash"));
         shift.setNote(req.note() == null ? "" : req.note().trim());
         shift.setClosedAt(Instant.now());

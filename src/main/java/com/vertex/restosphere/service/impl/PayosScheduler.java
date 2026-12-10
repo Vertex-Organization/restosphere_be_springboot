@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 public class PayosScheduler {
     private final PayosPayments payosPayments;
 
-    @Scheduled(initialDelay = 15000, fixedDelayString = "${app.payos.reconcile-delay-ms:5000}")
+    @Scheduled(initialDelay = 15000, fixedDelayString = "${app.payos.reconcile-delay-ms:15000}")
     public void reconcilePending() {
         payosPayments.reconcilePending();
     }

@@ -78,6 +78,7 @@ public class CashierBillServiceImpl implements CashierBillService {
                                         billing.received(b),
                                         billing.deposit(b),
                                         billing.outstanding(b),
+                                        billing.depositRefund(b),
                                         history.getOrDefault(b.getId(), List.of()),
                                         null,
                                         null))
@@ -105,6 +106,7 @@ public class CashierBillServiceImpl implements CashierBillService {
                 billing.received(bill),
                 billing.deposit(bill),
                 billing.outstanding(bill),
+                billing.depositRefund(bill),
                 history(List.of(billId)).getOrDefault(billId, List.of()),
                 items,
                 billPayments.stream().map(CashierPaymentResponse::from).toList());
@@ -186,6 +188,8 @@ public class CashierBillServiceImpl implements CashierBillService {
                 paid,
                 billing.outstanding(bill),
                 billing.deposit(bill),
+                billing.depositRefund(bill),
+                bill.getDepositSurplusMethod() == null ? null : bill.getDepositSurplusMethod().name(),
                 receiptPayments);
     }
 
