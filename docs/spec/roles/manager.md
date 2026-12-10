@@ -18,7 +18,7 @@ Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua
 | Đơn gọi món | `OrdersPage.tsx` | `GET /manager/orders` |
 | Theo dõi bếp | `KitchenMonitorPage.tsx` | Dùng dữ liệu `manager/orders` |
 | Thực đơn | `MenuPage.tsx`, `MenuItemPage.tsx`, `MenuCategoriesPage.tsx` | `GET /menu/categories?all=true`, `GET /menu/items?all=true`, `POST/PUT/DELETE /menu/categories`, `POST/PUT/DELETE /menu/items`, `PATCH /menu/items/{id}/status`, `POST /menu/images` |
-| Banner | `BannersPage.tsx` | Upload ảnh qua `POST /menu/images`, danh sách banner lưu `localStorage` (xem mục 7) |
+| Banner | `BannersPage.tsx` | Upload ảnh qua `POST /menu/images`; danh sách lưu server: `GET/POST/PUT/DELETE /storefront/manage/banners`, `POST .../{id}/move`; cờ nổi bật/nháp: `PATCH /storefront/manage/menu-meta/{id}` **[ĐÃ LÀM, T22]** |
 | Nhân viên | `EmployeesPage.tsx` | `GET /manager/employees`, `PATCH /manager/employees/{id}/area` |
 | Ca làm | `ShiftsPage.tsx` | `GET/POST /manager/shifts`, `PUT /manager/shifts/{id}` |
 | Khách hàng | `CustomersPage.tsx` | `GET/POST /manager/customers`, `GET/PUT /manager/customers/{id}`, `PATCH .../status` |
@@ -119,7 +119,7 @@ Quản lý nhận và xử lý tay (đối soát sao kê, liên hệ khách):
 | --- | --- | --- |
 | M1 | ~~Màn duyệt chỉ tải `CANCEL_ITEM`~~ Đã sửa (T12): tải mọi loại, hiển thị MENU_STATUS, DISCOUNT, PAYMENT_VOID kèm nút duyệt/từ chối (từ chối và duyệt đều cần lý do 5-1000 ký tự) | #1 |
 | M2 | ~~Không có màn sự cố~~ Đã sửa (T13) | #3 |
-| M3 | Banner lưu `localStorage`, không lưu server | A2 |
+| M3 | ~~Banner lưu `localStorage`~~ Đã sửa (T22): lưu server | A2 |
 | M4 | ~~Báo cáo: trung bình/bill lệch~~ Đã sửa (T15); cọc tính theo ngày trả (giữ, có chú thích) | #13 |
 | M5 | Sơ đồ tầng tối đa 3 khu, 20 bàn | #17 |
 | M6 | Xóa bàn đã có lịch sử phiên có thể lỗi khóa ngoại; nên chỉ cho tạm ngưng | #18 |

@@ -57,6 +57,13 @@ public class SecurityConfig {
                                         .requestMatchers(HttpMethod.GET, "/api/v1/menu/**")
                                         .permitAll()
                                         .requestMatchers(
+                                                HttpMethod.GET,
+                                                "/api/v1/storefront/banners",
+                                                "/api/v1/storefront/pages",
+                                                "/api/v1/storefront/pages/*",
+                                                "/api/v1/storefront/menu-meta")
+                                        .permitAll()
+                                        .requestMatchers(
                                                 HttpMethod.GET, "/api/v1/reservations/settings")
                                         .permitAll()
                                         .requestMatchers(

@@ -18,7 +18,7 @@ Giao diện: `restophere-fe-web/src/pages/admin/`.
 | Thông tin nhà hàng | `AdminRestaurantPage.tsx` | `GET/PUT /admin/restaurant`, `POST/DELETE /admin/restaurant/images/{logo\|cover}` |
 | Cài đặt hệ thống | `AdminSettingsPage.tsx`, `DiscountLimitsCard.tsx` | `GET/PUT /admin/settings`, `GET/PUT /admin/settings/reservation-rules`, `GET/POST/DELETE /admin/settings/closed-days`, `GET/PUT /admin/settings/discount-limits` |
 | Nhật ký quản trị | `AdminAuditLogsPage.tsx` | `GET /admin/audit-logs` |
-| Nội dung trang web | `AdminContentPage.tsx` | **Không có API** (xem mục 7) |
+| Nội dung trang web | `AdminContentPage.tsx` | `GET/POST/PUT/PATCH/DELETE /storefront/manage/pages` (ADMIN); khách đọc `GET /storefront/pages`, `/pages/{slug}` **[ĐÃ LÀM, T22]** |
 
 ## 3. Luồng nghiệp vụ
 
@@ -82,7 +82,7 @@ Admin không gửi và không nhận thông báo nghiệp vụ.
 | # | Mô tả |
 | --- | --- |
 | A1 | **Không có chức năng đổi mật khẩu**, cả cho nhân viên tự đổi lẫn admin đặt lại. Không sửa được họ tên, email, số điện thoại sau khi tạo. |
-| A2 | Trang "Nội dung" (`AdminContentPage`) và trang "Banner" của quản lý lưu vào `localStorage` của trình duyệt (`api/storefront/store.ts`), **không lưu lên server**: máy khác không thấy, xóa cache là mất. Cần làm API hoặc bỏ khỏi phạm vi. |
+| A2 | ~~Trang "Nội dung" và "Banner" lưu `localStorage`~~ Đã sửa (T22): lưu server (`V50__storefront_content.sql`), web gọi API. Giao diện khách chưa nối vào dữ liệu này. | |
 | A3 | Thêm ngày nghỉ không xử lý đơn đã đặt (mục 3.7). |
 | A4 | Giờ mở cửa nhập sai mẫu thì đặt bàn không bị giới hạn giờ, không có cảnh báo (mục 3.4). |
 | A5 | Một số con số vẫn cứng trong code: thời lượng ngồi 120 phút, hạn cọc (15 phút web; 24 giờ hoặc giờ hẹn − 2 giờ cho điện thoại/quầy), check-in sớm 60 phút, đoàn lớn 20 khách / 24 giờ. Admin không chỉnh được. |
