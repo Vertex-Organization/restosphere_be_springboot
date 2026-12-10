@@ -5,6 +5,7 @@ import com.vertex.restosphere.config.OpenApiConfig;
 import com.vertex.restosphere.dto.request.MenuCategoryRequest;
 import com.vertex.restosphere.dto.request.MenuItemRequest;
 import com.vertex.restosphere.dto.request.MenuItemStatusRequest;
+import com.vertex.restosphere.dto.response.MenuPreorderImpactResponse;
 import com.vertex.restosphere.dto.response.MenuCategoryResponse;
 import com.vertex.restosphere.dto.response.MenuItemResponse;
 import com.vertex.restosphere.security.CurrentUserService;
@@ -111,6 +112,13 @@ public class MenuController {
     public MenuItemResponse updateItemStatus(
             @PathVariable UUID id, @Valid @RequestBody MenuItemStatusRequest req) {
         return service.updateItemStatus(id, req.status());
+    }
+
+    @GetMapping("/items/{id}/preorder-impact")
+    @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
+    @PreAuthorize(MANAGE)
+    public MenuPreorderImpactResponse preorderImpact(@PathVariable UUID id) {
+        return service.preorderImpact(id);
     }
 
     @DeleteMapping("/items/{id}")

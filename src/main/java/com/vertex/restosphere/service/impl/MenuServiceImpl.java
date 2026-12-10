@@ -8,6 +8,7 @@ import com.vertex.restosphere.dto.request.MenuCategoryRequest;
 import com.vertex.restosphere.dto.request.MenuItemRequest;
 import com.vertex.restosphere.dto.response.MenuCategoryResponse;
 import com.vertex.restosphere.dto.response.MenuItemResponse;
+import com.vertex.restosphere.dto.response.MenuPreorderImpactResponse;
 import com.vertex.restosphere.entity.AuditLog;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.MenuCategory;
@@ -22,6 +23,7 @@ import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.MenuService;
 import com.vertex.restosphere.service.RestaurantLock;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -214,6 +216,14 @@ public class MenuServiceImpl implements MenuService {
         MenuItem item = findItem(id);
         item.setStatus(status);
         return MenuItemResponse.from(item);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public MenuPreorderImpactResponse preorderImpact(UUID id) {
+        findItem(id);
+        return new MenuPreorderImpactResponse(
+                reservationItems.countUpcomingConfirmedWithItem(id, Instant.now()));
     }
 
     @Override

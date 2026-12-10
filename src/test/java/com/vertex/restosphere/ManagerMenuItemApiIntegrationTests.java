@@ -17,6 +17,8 @@ import com.vertex.restosphere.entity.MenuCategory;
 import com.vertex.restosphere.entity.MenuItem;
 import com.vertex.restosphere.entity.Order;
 import com.vertex.restosphere.entity.OrderItem;
+import com.vertex.restosphere.entity.Reservation;
+import com.vertex.restosphere.entity.ReservationItem;
 import com.vertex.restosphere.entity.RestaurantTable;
 import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.repository.AreaRepository;
@@ -260,6 +262,67 @@ class ManagerMenuItemApiIntegrationTests {
                         delete(URL + "/" + UUID.randomUUID())
                                 .header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void preorderImpactCountsOnlyUpcomingConfirmedReservationsWithLiveLines() throws Exception {
+        UUID dish = createId(body("M2 Dat truoc", visible.getId(), 50000, ""));
+        UUID other = createId(body("M2 Khac", visible.getId(), 50000, ""));
+        Instant soon = Instant.now().plusSeconds(7200);
+        preorder(dish, Reservation.Status.CONFIRMED, soon, ReservationItem.Status.WAITING);
+        preorder(dish, Reservation.Status.CONFIRMED, soon, ReservationItem.Status.PREPARING);
+        preorder(dish, Reservation.Status.PENDING, soon, ReservationItem.Status.WAITING);
+        preorder(dish, Reservation.Status.CANCELLED, soon, ReservationItem.Status.CANCELLED);
+        preorder(dish, Reservation.Status.CONFIRMED, soon, ReservationItem.Status.REJECTED);
+        preorder(
+                dish,
+                Reservation.Status.CONFIRMED,
+                Instant.now().minusSeconds(7200),
+                ReservationItem.Status.READY);
+
+        mockMvc.perform(
+                        get(URL + "/" + dish + "/preorder-impact")
+                                .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservations").value(2));
+        mockMvc.perform(
+                        get(URL + "/" + other + "/preorder-impact")
+                                .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservations").value(0));
+        mockMvc.perform(get(URL + "/" + UUID.randomUUID() + "/preorder-impact")
+                        .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isNotFound());
+        saveUser("m2-waiter3@restosphere.test", Role.WAITER);
+        mockMvc.perform(
+                        get(URL + "/" + dish + "/preorder-impact")
+                                .header(HttpHeaders.AUTHORIZATION, bearer("m2-waiter3@restosphere.test")))
+                .andExpect(status().isForbidden());
+    }
+
+    private void preorder(
+            UUID dish, Reservation.Status state, Instant startsAt, ReservationItem.Status line) {
+        tx.executeWithoutResult(
+                s -> {
+                    Reservation r = new Reservation();
+                    r.setCode("M2-" + UUID.randomUUID().toString().substring(0, 12));
+                    r.setCustomerName("M2 Khach");
+                    r.setPhone("0900000000");
+                    r.setGuestCount(2);
+                    r.setStartsAt(startsAt);
+                    r.setEndsAt(startsAt.plusSeconds(5400));
+                    r.setStatus(state);
+                    r.setSource(Reservation.Source.PHONE);
+                    em.persist(r);
+                    ReservationItem i = new ReservationItem();
+                    i.setReservation(r);
+                    i.setMenuItem(em.find(MenuItem.class, dish));
+                    i.setQuantity(BigDecimal.ONE);
+                    i.setUnitPrice(new BigDecimal("50000"));
+                    i.setStatus(line);
+                    em.persist(i);
+                    usage.addAll(List.of(r, i));
+                });
     }
 
     @Test

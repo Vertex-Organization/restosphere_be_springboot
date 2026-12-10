@@ -1,6 +1,6 @@
 # 05. Thiết kế: món đặt trước
 
-Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Đã làm: P1 (T0), P2 và phần `PREORDER_FIRE`/`PREORDER_WAITING` của P5 (T4), P4 và phần hủy của P5 (T5), P6 (T2), P3 và phần lễ tân của P8 (T8). Chưa làm: P7, P9, phần waiter của P8 (đợt 1 đã sẵn sàng khi check-in, mobile waiter chưa kiểm tra).
+Trạng thái: **quy tắc đã chốt; thiết kế đã chốt hết mục 5; làm bản đầy đủ**. Đã làm: P1 (T0), P2 và phần `PREORDER_FIRE`/`PREORDER_WAITING` của P5 (T4), P4 và phần hủy của P5 (T5), P6 (T2), P3 và phần lễ tân của P8 (T8). P7 (T11), P9 (T14). Chưa làm: phần waiter của P8 (đợt 1 đã sẵn sàng khi check-in, mobile waiter chưa kiểm tra).
 
 ## 1. Quy tắc đã chốt
 
@@ -71,7 +71,7 @@ WAITING ──bếp bắt đầu──► PREPARING ──bếp xong──► RE
 - **Món đặt trước không làm được (bếp REJECTED, hoặc hết hàng) [ĐÃ CHỐT: hoàn phần cọc tương ứng]:** lỗi thuộc nhà hàng. Món không vào hóa đơn. Phần cọc của món đó:
   - Nếu hóa đơn đủ lớn thì tự trừ vào hóa đơn (cách hiện tại đã làm vì cọc gắn cả vào bill).
   - Nếu cọc lớn hơn hóa đơn thì hóa đơn hiện dòng **"Cọc dư cần hoàn: X đ"** **[ĐÃ LÀM, T11]**. Quy tắc này áp cho **mọi** trường hợp cọc lớn hơn tổng hóa đơn, không riêng món bị từ chối: khi đóng hóa đơn thu ngân bắt buộc chọn hoàn tiền mặt (trừ vào két ca) hoặc ghi nhận khách tự nguyện để lại; quản lý nhận `DEPOSIT_REFUND_DUE`; không hoàn qua payOS (`03-business-rules.md` mục 4a).
-- Quản lý chuyển món sang SOLD_OUT/DISCONTINUED khi món đó đang có trong đơn đặt trước CONFIRMED: hiện cảnh báo số đơn bị ảnh hưởng. Món đặt trước **vẫn được làm** (nguyên liệu đã giữ), trừ khi bếp chủ động từ chối.
+- Quản lý chuyển món sang SOLD_OUT/DISCONTINUED khi món đó đang có trong đơn đặt trước CONFIRMED: hiện cảnh báo số đơn bị ảnh hưởng **[ĐÃ LÀM, T14]**. Món đặt trước **vẫn được làm** (nguyên liệu đã giữ), trừ khi bếp chủ động từ chối.
 
 ### 3.7 Đơn nhiều bàn
 Toàn bộ món đặt trước đi vào bàn đầu tiên (giữ như hiện tại). Waiter phân món ra các bàn khi bưng.

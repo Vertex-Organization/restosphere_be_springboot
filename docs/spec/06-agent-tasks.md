@@ -139,7 +139,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T14. Cảnh báo đổi trạng thái món đang có trong đơn đặt trước (Công) — P9
 - **Code:** `MenuServiceImpl` (đổi trạng thái), web `MenuItemPage.tsx`.
 - **Việc:** khi chuyển món sang SOLD_OUT/DISCONTINUED mà món có trong đơn CONFIRMED sắp tới, API trả về số đơn bị ảnh hưởng; web hiện cảnh báo và hỏi xác nhận.
-- **Xong khi:** test API trả đúng số đơn.
+- **Xong khi:** test API trả đúng số đơn. **[ĐÃ LÀM, T14]** `GET /menu/items/{id}/preorder-impact` (quản lý) trả `{reservations}`: số đơn CONFIRMED chưa kết thúc còn món WAITING/PREPARING/READY. Web `api/manager/menuImpact.ts`: hỏi xác nhận ở `MenuItemPage` và nút Lưu trữ ở `MenuPage`. Không chặn đổi trạng thái, chỉ cảnh báo.
 
 ### T15. Báo cáo: định nghĩa doanh thu (Công) — lỗi #13
 - **Code:** `ManagerReportServiceImpl`, web `ReportsPage.tsx`.

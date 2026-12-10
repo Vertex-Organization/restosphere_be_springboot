@@ -27,6 +27,7 @@ Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua
 | Báo cáo | `ReportsPage.tsx` | `GET /manager/reports?from&to&shift&method` |
 | Thông báo | `NotificationsPage.tsx` | `GET /manager/notifications`, `POST /manager/notifications/read` |
 | Hồ sơ | `ProfilePage.tsx` | `GET /manager/me` |
+| Đổi tình trạng món | `MenuItemPage.tsx`, `MenuPage.tsx` | `GET /menu/items/{id}/preorder-impact` (T14: cảnh báo trước khi chuyển SOLD_OUT/DISCONTINUED khi món có trong đơn đặt trước CONFIRMED) |
 | Sự cố | `IncidentsPage.tsx` | `GET /manager/incidents`, `PATCH /manager/incidents/{id}` |
 
 ## 3. Luồng nghiệp vụ
