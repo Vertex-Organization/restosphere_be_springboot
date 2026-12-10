@@ -24,7 +24,6 @@ public class StaffMapper {
                     "payments.confirm_transfer",
                     "receipts.print",
                     "transactions.view",
-                    "discounts.apply",
                     "discounts.request",
                     "requests.create",
                     "shifts.view",

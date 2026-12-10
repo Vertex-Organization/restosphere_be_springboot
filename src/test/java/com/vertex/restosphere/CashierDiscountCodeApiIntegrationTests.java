@@ -222,14 +222,14 @@ class CashierDiscountCodeApiIntegrationTests extends CashierApiTestBase {
         assertThat(conflict(f, second.getCode(), null)).contains("đã áp mã giảm giá");
         assertThat(reloadBill(f).getDiscountCode().getId()).isEqualTo(first.getId());
 
+        // A manager-approved discount already on the bill (cashiers can no longer grant one).
         Fixture manual = billFixture();
-        ok(
-                call(
-                        HttpMethod.PUT,
-                        "/bills/" + manual.bill().getId() + "/discount",
-                        cashierToken,
-                        "{\"billVersion\":%d,\"discount\":{\"mode\":\"AMOUNT\",\"value\":1000,\"reason\":\"khach quen\"}}"
-                                .formatted(version(manual))));
+        tx.executeWithoutResult(
+                s -> {
+                    Bill b = em.find(Bill.class, manual.bill().getId());
+                    b.setDiscountMode(DiscountMode.AMOUNT);
+                    b.setDiscountValue(new BigDecimal("1000"));
+                });
         assertThat(conflict(manual, second.getCode(), null)).contains("giảm giá khác");
     }
 

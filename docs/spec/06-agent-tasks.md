@@ -119,7 +119,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T10. UI thu ngân: xin duyệt giảm giá; chặn tự giảm (Nghề) — lỗi #2, #12
 - **Đã chốt:** thu ngân **không tự giảm giá**. **Code BE:** chặn `PUT /cashier/bills/{id}/discount` (trả 403 hoặc xóa endpoint, sửa test cũ tương ứng); `request` (xin duyệt) từ chối khi bill đang có mã giảm giá. Bỏ ô hạn mức thu ngân trong `DiscountLimitsCard.tsx` (Công). **Web:** `api/billing/service.ts`, `pages/internal/billing/CashierBillPage.tsx`, `CashierTransactionPage.tsx`, `components/billing/`.
 - **Việc:** nút "Xin giảm giá" (phần trăm/số tiền, lý do) luôn tạo yêu cầu cho quản lý. Điều chỉnh bill **không làm** (ghi ngoài phạm vi); xin hủy giao dịch tách ra phiếu T21. Chuyển khoản thủ công: **đã chốt không nhận**, không làm UI.
-- **Xong khi:** gọi API tự giảm bị từ chối; mọi mức giảm đều tạo yêu cầu hiện ở màn duyệt của quản lý (sau T12); `npm run lint` và `npm run build` xanh.
+- **Xong khi:** gọi API tự giảm bị từ chối; mọi mức giảm đều tạo yêu cầu hiện ở màn duyệt của quản lý (sau T12); `npm run lint` và `npm run build` xanh. **[ĐÃ LÀM, T10]** Chưa kiểm tra màn duyệt của quản lý (T12).
 
 ### T11. Dòng "cọc dư cần hoàn" và khóa payOS (Nghề) — P7, lỗi #15
 - **Code:** `BillingWorkflowImpl`, `CashierBillServiceImpl` (receipt), `PayosPaymentsImpl.reconcilePending`, `PayosScheduler`; web `CashierReceiptPage.tsx`.

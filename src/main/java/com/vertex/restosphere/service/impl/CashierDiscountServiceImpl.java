@@ -20,6 +20,7 @@ import com.vertex.restosphere.service.WorkspaceStore;
 import java.math.BigDecimal;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,26 +39,12 @@ public class CashierDiscountServiceImpl implements CashierDiscountService {
     @Transactional
     @Override
     public CashierBillResponse apply(UUID actorId, UUID billId, CashierDiscountRequest req) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
-        restaurantLock.acquire();
-        Bill bill = prepare(billId, req.billVersion());
-        Parsed d = parse(bill, req.discount());
-        if (d.amount()
-                        .compareTo(
-                                Values.whole(
-                                        bill.getSubtotal()
-                                                .multiply(
-                                                        BigDecimal.valueOf(
-                                                                store.lock()
-                                                                        .getCashierDiscountPercent()))
-                                                .movePointLeft(2)))
-                > 0) {
-            throw ApiException.conflict("Discount requires manager approval");
-        }
-        billing.applyDiscount(bill, d.mode(), d.value(), d.reason(), user);
-        writes.commit(user, "apply-discount");
-        store.flush();
-        return billViews.view(billId);
+        currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        // Decided: a cashier never grants a discount; every one goes to the manager as a request
+        // (POST .../discount-requests). Only a discount code (POST .../discount-code) applies directly.
+        throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "Thu ngân không tự giảm giá. Hãy gửi yêu cầu giảm giá cho quản lý.");
     }
 
     @Transactional
@@ -83,6 +70,10 @@ public class CashierDiscountServiceImpl implements CashierDiscountService {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = prepare(billId, req.billVersion());
+        if (bill.getDiscountCode() != null) {
+            throw ApiException.conflict(
+                    "Hóa đơn đang áp mã giảm giá, hãy gỡ mã trước khi xin giảm giá.");
+        }
         Parsed d = parse(bill, req.discount());
         ApprovalRequest r =
                 billing.request(

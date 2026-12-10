@@ -22,7 +22,7 @@ Giao diện: web `restophere-fe-web/src/pages/internal/billing/`. Dữ liệu t�
 | Ca | `CashierShiftPage.tsx` | `GET /cashier/shifts`, `GET /cashier/scheduled-shifts`, `POST /cashier/shifts/open`, `POST /cashier/shifts/{id}/close` |
 | Thông báo, hồ sơ | `CashierNotificationsPage.tsx`, `CashierProfilePage.tsx` | `GET /cashier/notifications`, `POST .../read`, `GET /cashier/me`, `GET /cashier/config` |
 
-API có sẵn nhưng **web chưa gọi** (lỗi #2): `PUT /cashier/bills/{id}/discount`, `POST .../discount-requests`, `POST .../adjustment-requests`, `POST /cashier/payments/{id}/void-requests`. (API `.../payments/manual-transfer` và `.../deposit/manual-transfer` cũng có nhưng **không dùng**, xem 3.7.)
+Web gọi `POST .../discount-requests` (T10). `PUT /cashier/bills/{id}/discount` luôn 403 (thu ngân không tự giảm). API có sẵn nhưng **web chưa gọi**: `POST .../adjustment-requests` (không làm), `POST /cashier/payments/{id}/void-requests` (T21). (API `.../payments/manual-transfer` và `.../deposit/manual-transfer` cũng có nhưng **không dùng**, xem 3.7.)
 
 ## 3. Luồng nghiệp vụ
 
@@ -49,12 +49,12 @@ API có sẵn nhưng **web chưa gọi** (lỗi #2): `PUT /cashier/bills/{id}/di
 ### 3.3 Áp mã giảm giá
 **Điều kiện:** hóa đơn chưa có thanh toán (ngoài cọc), không có QR chờ, chưa có giảm giá nào; mã đang bật, trong thời gian hiệu lực, còn lượt, subtotal ≥ đơn tối thiểu. Mã thành viên: nhập số điện thoại thành viên đang hoạt động, chưa dùng mã này.
 **Kết quả:** hóa đơn tính lại. Gỡ giảm giá (`DELETE .../discount`) để đổi mã khác.
-**⚠ CHƯA ĐÁP ỨNG (lỗi #11):** cùng một thành viên áp mã vào hai hóa đơn đang mở thì hóa đơn thứ hai **lỗi lúc thanh toán**; `usageLimit` có thể bị vượt.
+**[ĐÃ LÀM, T9]** Mã đang nằm trên hóa đơn mở khác của cùng thành viên, hoặc (đã dùng + đang nằm trên hóa đơn mở) ≥ `usageLimit`, thì bị từ chối ngay lúc áp mã.
 
 ### 3.4 Giảm giá ngoài mã: chỉ qua quản lý duyệt **[ĐÃ CHỐT]**
 - **Thu ngân không tự giảm giá.** Ngoài mã giảm giá (mục 3.3), mọi khoản giảm phải gửi yêu cầu DISCOUNT (phần trăm ≤ 100 hoặc số tiền, có lý do) cho quản lý; quản lý duyệt tối đa `managerApprovalLimit`.
 - Khi quản lý duyệt: giảm giá áp vào bill. Bill đang có mã giảm giá thì phải gỡ mã trước khi gửi yêu cầu.
-- **⚠ CHƯA ĐÁP ỨNG:** backend vẫn có API tự giảm `PUT /cashier/bills/{id}/discount` (cho tối đa `cashierDiscountPercent` = 10%) và cài đặt hạn mức tự giảm ở trang Admin. Cần chặn API này và bỏ cài đặt khỏi UI. Chưa có UI gửi yêu cầu giảm giá (lỗi #2).
+- **[ĐÃ LÀM, T10]** `PUT /cashier/bills/{id}/discount` luôn trả 403. Quyền `discounts.apply` bị bỏ; `discountLimitPercent` của thu ngân là 0. `POST .../discount-requests` từ chối (409) khi bill đang có mã giảm giá. Web thu ngân có nút **Xin giảm giá** (phần trăm hoặc số tiền, lý do bắt buộc). Trang Admin chỉ còn `managerApprovalLimit`; cột `cashier_discount_percent` vẫn còn trong DB (không cần migration), API admin vẫn nhận giá trị cũ.
 
 ### 3.5 Không có "yêu cầu thanh toán" **[ĐÃ CHỐT]**
 Waiter **không** gửi yêu cầu thanh toán. Khách muốn trả tiền thì ra quầy hoặc gọi thu ngân; thu ngân thu ngay khi mọi món của hóa đơn đã bưng (mục 3.2). Vì vậy cũng không có thao tác "trả yêu cầu thanh toán".
@@ -115,9 +115,9 @@ Thu ngân xem yêu cầu của waiter (mô tả bàn, món, số khách) và duy
 
 | # | Mô tả | Lỗi |
 | --- | --- | --- |
-| C1 | Chưa có UI: xin duyệt giảm giá, xin hủy giao dịch (điều chỉnh bill: không làm) | #2 |
+| C1 | ~~Chưa có UI xin duyệt giảm giá~~ Đã làm (T10). Còn thiếu: xin hủy giao dịch (T21); điều chỉnh bill: không làm | #2 |
 | C2 | Mã thành viên dùng ở hai hóa đơn mở gây lỗi khi thanh toán | #11 |
-| C3 | API tự giảm giá vẫn mở, trái quy tắc đã chốt "thu ngân không tự giảm" | #12 |
+| C3 | ~~API tự giảm giá vẫn mở~~ Đã chặn (T10) | #12 |
 | C5 | Code thừa của luồng "yêu cầu thanh toán" (đã chốt không có tính năng này) cần dọn | mục 3.5 |
 | C6 | Đóng ca lệch tiền không bắt ghi chú, không báo quản lý | |
 | C7 | Đối soát payOS giữ khóa toàn hệ thống khi gọi payOS, payOS chậm thì quầy bị treo | #15 |
