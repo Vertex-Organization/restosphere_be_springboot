@@ -144,6 +144,8 @@ Mọi trường hợp **cọc lớn hơn tổng hóa đơn** (khách bỏ bớt 
 | Khách vãng lai không được mở bàn có đơn PENDING, CONFIRMED hoặc ARRIVED đã gán bàn trong 120 + `bufferMinutes` phút tới **[ĐÃ LÀM, T18]**. Tự xếp bàn cho đơn đặt coi bàn đang có phiên chưa đóng hoặc đang dọn là bận nếu giờ hẹn nằm trong 120 + `bufferMinutes` phút tới | `WaiterTableServiceImpl.block`, `ReservationWorkflowImpl.autoAssign` |
 | Nhiều bàn cho một nhóm: tổng ghế ≥ số khách và mỗi bàn ít nhất 1 khách | `fits`, `requireSeats` |
 | Waiter có khu chỉ mở/nhận bàn trong khu; waiter không gán khu nhận được mọi bàn. **[ĐÃ CHỐT]** đơn nhiều bàn: kiểm tra khu ở bàn đầu tiên, nhận một lần cả hóa đơn, một waiter cho cả nhóm | `accept`, `block` |
+| **[ĐÃ CHỐT, ĐÃ LÀM]** Hóa đơn nhiều bàn có **một bàn đại diện** (`bills.representative_session_id`, V15; trống = bàn đầu tiên, tức phiên bắt đầu sớm nhất). Giao diện chỉ hiện "{bàn đại diện} · ghép N bàn", bấm mới xem các bàn. Khi ghép: bàn waiter chọn; không chọn thì bàn đã có món (ưu tiên hóa đơn đích), rồi bàn đại diện đã chọn trước đó, rồi bàn đầu tiên. Đổi được sau đó, không cần duyệt | `Bill.representative`, `TableChanges.merge`, `changeRepresentative` |
+| **[ĐÃ CHỐT, ĐÃ LÀM]** Món của hóa đơn ghép thuộc về hóa đơn, không gắn với bàn: gọi món từ bàn nào của nhóm cũng vào giỏ và đợt gọi của bàn đại diện; bếp thấy mã bàn đại diện. Phục vụ không chọn bàn khi gọi món; bưng tới bàn nào nằm ngoài hệ thống | `WaiterServiceImpl.orderingSession`, `OrderMapper` |
 
 ## 7. Bảo mật và tài khoản
 

@@ -230,7 +230,11 @@ public class WaiterServiceImpl implements WaiterService {
         order.setStatus(Order.Status.SUBMITTED);
         billing.recalculate(billing.bill(session));
         events.notify(
-                Role.KITCHEN, "NEW_ORDER", "New order", session.getTable().getCode(), id(order));
+                Role.KITCHEN,
+                "NEW_ORDER",
+                "New order",
+                session.getBill().representativeCode(session),
+                id(order));
         recordAssist(session, waiter, "assist-submit", "đã gọi thêm món");
     }
 
@@ -262,7 +266,7 @@ public class WaiterServiceImpl implements WaiterService {
                 Role.KITCHEN,
                 "ITEM_CANCELLED",
                 "Món đã bị hủy",
-                item.getItemName() + " · Bàn " + session.getTable().getCode(),
+                item.getItemName() + " · Bàn " + session.getBill().representativeCode(session),
                 id(item.getOrder()));
     }
 
@@ -270,14 +274,15 @@ public class WaiterServiceImpl implements WaiterService {
     public void requestPriority(UUID sessionId, UUID orderId, String reason, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
         Order order = db.get(Order.class, orderId.toString());
-        if (!same(order.getSession(), session)) throw invalid("Order belongs to another session");
+        if (!same(order.getSession().getBill(), session.getBill()))
+            throw invalid("Order belongs to another session");
         order.setPriorityAt(Instant.now());
         order.setPriorityBy(waiter);
         order.setPriorityReason(reason);
         events.notify(
                 Role.KITCHEN,
                 "PRIORITY",
-                "Ưu tiên đơn · Bàn " + session.getTable().getCode(),
+                "Ưu tiên đơn · Bàn " + session.getBill().representativeCode(session),
                 reason,
                 id(order));
     }
@@ -348,8 +353,13 @@ public class WaiterServiceImpl implements WaiterService {
         return session;
     }
 
+    // Dishes of a merged bill belong to the bill: whichever table the waiter opened, the cart and
+    // the sent rounds go on the representative table.
     private TableSession orderingSession(UUID sessionId) {
-        return requireOrderingOpen(staffedSession(sessionId));
+        TableSession session = staffedSession(sessionId);
+        TableSession representative = session.getBill().orderingSession(session);
+        return requireOrderingOpen(
+                same(representative, session) ? session : staffedSession(representative.getId()));
     }
 
     private TableSession requireOrderingOpen(TableSession session) {
@@ -380,7 +390,7 @@ public class WaiterServiceImpl implements WaiterService {
 
     private OrderItem sessionItem(TableSession session, UUID itemId) {
         OrderItem item = db.get(OrderItem.class, itemId.toString());
-        if (!same(item.getOrder().getSession(), session))
+        if (!same(item.getOrder().getSession().getBill(), session.getBill()))
             throw invalid("Item belongs to another session");
         return item;
     }

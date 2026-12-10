@@ -51,6 +51,7 @@ Các lệnh khác: `request-cancel` (hủy món), `request-priority` (ưu tiên 
 
 **Điều kiện chung để gọi món:** phiên OPEN, khách chưa rời, bàn đã có người phụ trách, hóa đơn chưa có thanh toán nào (ngoài cọc).
 **Waiter khác hỗ trợ:** waiter bất kỳ gọi món được cho bàn đã có người phụ trách; người phụ trách nhận thông báo "Có người hỗ trợ bàn của bạn".
+**Bàn ghép [ĐÃ CHỐT, ĐÃ LÀM]:** món gọi cho nhóm ghép thuộc về hóa đơn, không gắn với bàn. Màn chi tiết có một danh sách món chung (không tab/chip theo bàn) và một nút "Gọi món" không hỏi bàn. Lệnh `add-draft`/`edit-draft`/`remove-draft`/`submit` gửi `sessionId` của bất kỳ bàn nào trong nhóm, backend đưa vào bàn đại diện (giỏ và đợt gọi nằm ở đó). `serve`, `request-cancel`, `request-priority` nhận món/đơn của cả hóa đơn. Snapshot: đơn có `billId` và `tableCode` là bàn đại diện; giỏ có `billId`; hóa đơn có `representativeSessionId`, `representativeTableId`, `tableCount`.
 
 ### 3.4 Hủy món (`request-cancel`)
 **Quyết định của nhóm: không cần duyệt.** Chỉ hủy được món `SUBMITTED` (bếp chưa bắt đầu), chỉ trên bàn của mình, bắt buộc có lý do. Món sang `CANCELLED`, hóa đơn tính lại, bếp nhận `ITEM_CANCELLED`. Món bếp đã bắt đầu thì chỉ bếp mới từ chối được.
@@ -79,12 +80,13 @@ Không cần duyệt. Phiên chưa đóng, bàn của mình, bàn mới AVAILABL
 **Quy tắc đã chốt:** cả hai bàn đã gọi món → gửi yêu cầu, chờ thu ngân hoặc quản lý duyệt. Các trường hợp khác (0 hoặc 1 bàn đã gọi món) → ghép ngay. "Đã gọi món" = có món đã gửi bếp và chưa bị hủy (không tính giỏ nháp, món hủy, bị từ chối, VOIDED); với bill nhiều bàn thì xét món của cả bill.
 **Điều kiện chung:** hai phiên đều OPEN, đều do waiter này phụ trách, khác hóa đơn; cả hai hóa đơn chưa giảm giá, chưa có thanh toán (ngoài cọc), không có QR chờ, không có yêu cầu giảm giá chờ duyệt.
 **Kết quả:** các bàn của hóa đơn nguồn chuyển sang hóa đơn đích; hóa đơn nguồn `VOIDED`; cọc vẫn được tính.
+**Bàn đại diện [ĐÃ CHỐT, ĐÃ LÀM]:** nhóm ghép chỉ hiện "{bàn đại diện} · ghép N bàn", bấm mới xổ danh sách bàn. `merge-requests` và `merge` nhận thêm `representativeTableId` (tùy chọn, phải là bàn của nhóm sau ghép, sai thì 400); để trống thì backend chọn bàn đã có món, nếu không thì bàn đại diện đã chọn trước, nếu không thì bàn đầu tiên. Đổi sau bằng `POST /table-sessions/{id}/representative` `{tableId}`: chỉ waiter phụ trách (403), bàn phải thuộc nhóm (400), hóa đơn phải OPEN; giỏ chưa gửi chuyển theo bàn đại diện.
 **[ĐÃ LÀM, T6]** Waiter vẫn gọi `POST /table-sessions/{id}/merge-requests`; backend tự quyết. Cần duyệt → 201 và yêu cầu `PENDING` (`executed: false`). Không cần duyệt → 200, đã ghép ngay, không tạo yêu cầu, response `executed: true` kèm `billId`, `billCode`. `POST /table-sessions/{id}/merge` (trực tiếp) cho waiter khi không cần duyệt; cần duyệt thì 409. Luật chặn (giảm giá, đã thanh toán, QR chờ, bàn người khác) giữ nguyên.
 
 ### 3.11 Tách bàn
 **Quy tắc đã chốt:** bàn gốc đã gọi món → gửi yêu cầu chờ duyệt; chưa gọi món → tách ngay.
 **Điều kiện:** phiên OPEN của mình; bàn đích khác bàn gốc, AVAILABLE và trống; số khách chuyển sang từ 1 đến ít hơn số khách hiện tại; món chuyển phải đã gửi bếp và chưa bị hủy; số lượng tách ≤ số lượng món. Cùng điều kiện hóa đơn như ghép.
-**Kết quả:** bàn mới có phiên và hóa đơn riêng; món được chuyển (hoặc tách số lượng); hai hóa đơn tính lại.
+**Kết quả:** bàn mới có phiên và hóa đơn riêng; món được chuyển (hoặc tách số lượng); hai hóa đơn tính lại. Với hóa đơn ghép, món chuyển được chọn trong mọi món của hóa đơn, không chỉ món của bàn đang tách.
 **[ĐÃ LÀM, T6]** Như ghép: gọi `POST /table-sessions/{id}/split-requests`. Bàn gốc đã gọi món → 201, chờ duyệt (`executed: false`); chưa gọi món → 200, đã tách ngay (`executed: true`, `billId` là hóa đơn mới).
 **⚠ CHƯA ĐÁP ỨNG (mobile):** màn ghép/tách của mobile còn ghi cứng "yêu cầu sẽ chờ duyệt"; cần đọc `executed` để báo "đã ghép/tách".
 

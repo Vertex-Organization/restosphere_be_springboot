@@ -41,6 +41,8 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Query("select coalesce(max(o.roundNumber), 0) from Order o where o.session = :session")
     int findLastRoundNumber(TableSession session);
 
+    List<Order> findBySessionAndStatus(TableSession session, Order.Status status);
+
     Optional<Order> findBySessionAndWaiterAndStatus(
             TableSession session, Employee waiter, Order.Status status);
 }

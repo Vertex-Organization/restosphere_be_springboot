@@ -162,7 +162,7 @@ public class KitchenServiceImpl implements KitchenService {
         }
         for (OrderItem item : items) {
             String session = item.getOrder().getSession().getId().toString();
-            String table = "Bàn " + item.getOrder().getSession().getTable().getCode();
+            String table = "Bàn " + item.getOrder().getSession().getBill().representativeCode(item.getOrder().getSession());
             switch (type) {
                 case "start" -> {
                     item.setStatus(OrderItem.Status.PREPARING);

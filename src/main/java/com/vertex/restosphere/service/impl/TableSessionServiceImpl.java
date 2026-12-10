@@ -30,16 +30,27 @@ public class TableSessionServiceImpl implements TableSessionService {
     private final PendingTableChanges pending;
 
     @Override
-    public SessionChangeResponse merge(UUID actorId, UUID targetSessionId, UUID sourceSessionId) {
+    public SessionChangeResponse merge(
+            UUID actorId, UUID targetSessionId, UUID sourceSessionId, UUID representativeTableId) {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.WAITER);
         restaurantLock.acquire();
         pending.requireNone(targetSessionId, sourceSessionId);
-        var plan = changes.checkMerge(user, targetSessionId, sourceSessionId);
+        var plan =
+                changes.checkMerge(user, targetSessionId, sourceSessionId, representativeTableId);
         if (user.getRole() == Role.WAITER && changes.needsApproval(plan)) {
             throw ApiException.conflict(NEEDS_APPROVAL);
         }
         SessionChangeResponse result = changes.merge(plan);
         writes.commit(user, "merge-sessions");
+        return result;
+    }
+
+    @Override
+    public SessionChangeResponse changeRepresentative(UUID actorId, UUID sessionId, UUID tableId) {
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.WAITER);
+        restaurantLock.acquire();
+        SessionChangeResponse result = changes.changeRepresentative(user, sessionId, tableId);
+        writes.commit(user, "change-representative-table");
         return result;
     }
 

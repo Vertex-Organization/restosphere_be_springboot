@@ -20,7 +20,7 @@ public class PendingTableChanges {
     public static final Set<ApprovalRequest.Type> TYPES =
             EnumSet.of(ApprovalRequest.Type.MERGE_TABLE, ApprovalRequest.Type.SPLIT_TABLE);
 
-    public record MergePayload(UUID otherSessionId) {}
+    public record MergePayload(UUID otherSessionId, UUID representativeTableId) {}
 
     public record SplitPayload(UUID targetTableId, int guestCount, List<SplitItemRequest> items) {}
 

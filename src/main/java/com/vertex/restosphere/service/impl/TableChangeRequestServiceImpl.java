@@ -48,7 +48,9 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.WAITER);
         restaurantLock.acquire();
         pending.requireNone(sessionId, req.otherSessionId());
-        var plan = changes.checkMerge(user, sessionId, req.otherSessionId());
+        var plan =
+                changes.checkMerge(
+                        user, sessionId, req.otherSessionId(), req.representativeTableId());
         if (user.getRole() == Role.WAITER && !changes.needsApproval(plan)) {
             var change = changes.merge(plan);
             writes.commit(user, "merge-sessions");
@@ -67,7 +69,8 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
                         sessionId,
                         reasonOr(req.reason(), "Ghép bàn"),
                         PendingTableChanges.write(
-                                new PendingTableChanges.MergePayload(req.otherSessionId())),
+                                new PendingTableChanges.MergePayload(
+                                        req.otherSessionId(), req.representativeTableId())),
                         user);
         announce(
                 r,
@@ -167,7 +170,12 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         try {
             if (r.getType() == ApprovalRequest.Type.MERGE_TABLE) {
                 var payload = PendingTableChanges.merge(r);
-                var plan = changes.checkMerge(null, r.getTargetId(), payload.otherSessionId());
+                var plan =
+                        changes.checkMerge(
+                                null,
+                                r.getTargetId(),
+                                payload.otherSessionId(),
+                                payload.representativeTableId());
                 changes.merge(plan);
                 return "Đã ghép bàn "
                         + plan.source().getTable().getCode()
