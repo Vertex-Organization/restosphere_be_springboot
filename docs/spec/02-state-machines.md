@@ -153,6 +153,8 @@ Entity: `entity/ApprovalRequest.java`. Trạng thái: `PENDING → APPROVED / RE
 | CANCEL_ITEM | (không ai) | | | **Không dùng.** Waiter hủy món chưa làm trực tiếp. Giữ trong enum vì có CHECK constraint. |
 | RESERVATION | (không ai) | | | **Không dùng.** |
 
+**Incident (sự cố, không qua ApprovalRequest) [ĐÃ LÀM, T13]:** `OPEN → ACKNOWLEDGED → RESOLVED → CLOSED`. `RESOLVED` chỉ đi tiếp được sang `CLOSED`, giữ nguyên người xử lý, cách xử lý và giờ xử lý. `CLOSED` không mở lại. Chỉ quản lý đổi trạng thái.
+
 **[QUYẾT ĐỊNH MỚI, cần sửa code]** Màn duyệt của quản lý phải tải **mọi loại** yêu cầu PENDING (bỏ lọc `type=CANCEL_ITEM` ở `restophere-fe-web/src/api/manager/itemCancels.ts`).
 
 **[ĐÃ LÀM, T6] Ghép/tách bàn:**

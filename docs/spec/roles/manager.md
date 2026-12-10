@@ -27,7 +27,7 @@ Giao diện: `restophere-fe-web/src/pages/manager/`. Dữ liệu tải chung qua
 | Báo cáo | `ReportsPage.tsx` | `GET /manager/reports?from&to&shift&method` |
 | Thông báo | `NotificationsPage.tsx` | `GET /manager/notifications`, `POST /manager/notifications/read` |
 | Hồ sơ | `ProfilePage.tsx` | `GET /manager/me` |
-| Sự cố | **Chưa có màn hình** | API có sẵn: `GET /manager/incidents`, `PATCH /manager/incidents/{id}` |
+| Sự cố | `IncidentsPage.tsx` | `GET /manager/incidents`, `PATCH /manager/incidents/{id}` |
 
 ## 3. Luồng nghiệp vụ
 
@@ -68,7 +68,7 @@ Quản lý chọn bàn khác cho một đơn PENDING/CONFIRMED, bắt buộc ghi
 Duyệt ghép/tách: thu ngân hoặc quản lý, ai bấm trước thì người kia thấy yêu cầu đã xử lý.
 
 ### 3.6 Sự cố
-Bếp báo sự cố (loại, mức độ LOW/MEDIUM/HIGH/CRITICAL, mô tả, món liên quan). Quản lý nhận `INCIDENT`, chuyển trạng thái `OPEN → ACKNOWLEDGED → RESOLVED → CLOSED`, ghi cách xử lý; bếp nhận `INCIDENT_REPLY`. **⚠ Chưa có màn hình.**
+Bếp báo sự cố (loại, mức độ LOW/MEDIUM/HIGH/CRITICAL, mô tả, món liên quan). Quản lý nhận `INCIDENT`, chuyển trạng thái `OPEN → ACKNOWLEDGED → RESOLVED → CLOSED`, ghi cách xử lý; bếp nhận `INCIDENT_REPLY`. Màn `IncidentsPage` lọc theo trạng thái và mức độ. `RESOLVED → CLOSED` được phép, giữ nguyên người xử lý và cách xử lý (không gửi `assigneeId`, `reply`); không mở lại sau `CLOSED`. **[ĐÃ LÀM, T13]**
 
 ### 3.7 Mã giảm giá
 Mã viết hoa 3–30 ký tự; loại phần trăm (≤ 100, có thể đặt giảm tối đa) hoặc số tiền; đơn tối thiểu; thời gian hiệu lực; giới hạn lượt; chỉ cho thành viên. Bật/tắt bất kỳ lúc nào. Xem quy tắc dùng ở `03-business-rules.md` mục 5.
@@ -117,7 +117,7 @@ Quản lý nhận và xử lý tay (đối soát sao kê, liên hệ khách):
 | # | Mô tả | Lỗi |
 | --- | --- | --- |
 | M1 | ~~Màn duyệt chỉ tải `CANCEL_ITEM`~~ Đã sửa (T12): tải mọi loại, hiển thị MENU_STATUS, DISCOUNT, PAYMENT_VOID kèm nút duyệt/từ chối (từ chối và duyệt đều cần lý do 5-1000 ký tự) | #1 |
-| M2 | Không có màn sự cố | #3 |
+| M2 | ~~Không có màn sự cố~~ Đã sửa (T13) | #3 |
 | M3 | Banner lưu `localStorage`, không lưu server | A2 |
 | M4 | Báo cáo: trung bình/bill lệch, cọc tính theo ngày trả | #13 |
 | M5 | Sơ đồ tầng tối đa 3 khu, 20 bàn | #17 |

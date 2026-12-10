@@ -134,7 +134,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T13. Màn sự cố cho quản lý (Công) — lỗi #3
 - **Web:** trang mới `pages/manager/IncidentsPage.tsx`, thêm vào menu quản lý (route do Thiện duyệt), `api/manager/`.
 - **Việc:** danh sách sự cố (lọc theo trạng thái, mức độ), chi tiết, đổi trạng thái OPEN → ACKNOWLEDGED → RESOLVED → CLOSED kèm cách xử lý; gọi `GET /manager/incidents`, `PATCH /manager/incidents/{id}`.
-- **Xong khi:** bếp báo sự cố → quản lý thấy, xử lý → bếp nhận phản hồi.
+- **Xong khi:** bếp báo sự cố → quản lý thấy, xử lý → bếp nhận phản hồi. **[ĐÃ LÀM, T13]** Web: `IncidentsPage`, `api/manager/incidents.ts`. Backend: `RESOLVED → CLOSED` giữ người xử lý và cách xử lý, không mở lại sau `CLOSED`.
 
 ### T14. Cảnh báo đổi trạng thái món đang có trong đơn đặt trước (Công) — P9
 - **Code:** `MenuServiceImpl` (đổi trạng thái), web `MenuItemPage.tsx`.

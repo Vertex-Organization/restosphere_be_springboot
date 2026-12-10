@@ -81,6 +81,47 @@ class KitchenIncidentApiIntegrationTests extends KitchenApiTestBase {
     }
 
     @Test
+    void managerResolvesThenClosesWithoutLosingResolutionOrReopening() throws Exception {
+        Employee manager = saveUser("k4-manager@restosphere.test", Role.MANAGER);
+        String token = bearer(manager.getEmail());
+        String reported = created(call(HttpMethod.POST, "/incidents", kitchenToken,
+                body("EQUIPMENT", "HIGH", "Lo nuong hong")));
+        String id = json(reported, "$.id");
+        String endpoint = "/api/v1/manager/incidents/" + id;
+        ok(mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/v1/manager/incidents").header("Authorization", token)));
+        ok(managerPatch(endpoint, token, "{\"status\":\"ACKNOWLEDGED\"}"));
+        String resolved = ok(managerPatch(endpoint, token,
+                "{\"status\":\"RESOLVED\",\"assigneeId\":\"" + manager.getId()
+                        + "\",\"reply\":\"Da sua lo nuong\"}"));
+        String closed = ok(managerPatch(endpoint, token, "{\"status\":\"CLOSED\"}"));
+        assertThat((String) json(closed, "$.status")).isEqualTo("CLOSED");
+        assertThat((String) json(closed, "$.response.text")).isEqualTo("Da sua lo nuong");
+        assertThat((String) json(closed, "$.response.by"))
+                .isEqualTo(json(resolved, "$.response.by"));
+        assertThat(java.time.Instant.parse(json(closed, "$.response.at")))
+                .isCloseTo(
+                        java.time.Instant.parse(json(resolved, "$.response.at")),
+                        org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MILLIS));
+        assertThat((String) json(closed, "$.assigneeId")).isEqualTo(manager.getId().toString());
+        for (String state : List.of("OPEN", "ACKNOWLEDGED", "RESOLVED")) {
+            managerPatch(endpoint, token, "{\"status\":\"" + state + "\"}")
+                    .andExpect(status().isConflict());
+        }
+        assertThat(count("select count(n) from Notification n where n.kind = 'INCIDENT_REPLY' and n.path = :p0", id))
+                .isEqualTo(3);
+        String visible = ok(call(HttpMethod.GET, "/incidents", kitchenToken, null));
+        assertThat((String) json(visible, "$[0].response.text")).isEqualTo("Da sua lo nuong");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions managerPatch(
+            String endpoint, String token, String body) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .patch(endpoint).header("Authorization", token)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body));
+    }
+
+    @Test
     void reportWithItemLinksOrderAndChecksMismatch() throws Exception {
         Fixture f = fixture();
         Order o1 = order(f.session(), 1);

@@ -92,7 +92,7 @@ abstract class KitchenApiTestBase {
                     }
                     em.createQuery(
                                     "delete from Notification where kind in"
-                                            + " ('MENU_AVAILABILITY','INCIDENT')")
+                                            + " ('MENU_AVAILABILITY','INCIDENT','INCIDENT_REPLY')")
                             .executeUpdate();
                     for (int i = created.size() - 1; i >= 0; i--) {
                         Object e = em.find(created.get(i).getClass(), idOf(created.get(i)));
