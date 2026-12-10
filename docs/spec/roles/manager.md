@@ -122,4 +122,3 @@ Quản lý nhận và xử lý tay (đối soát sao kê, liên hệ khách):
 | M4 | Báo cáo: trung bình/bill lệch, cọc tính theo ngày trả | #13 |
 | M5 | Sơ đồ tầng tối đa 3 khu, 20 bàn | #17 |
 | M6 | Xóa bàn đã có lịch sử phiên có thể lỗi khóa ngoại; nên chỉ cho tạm ngưng | #18 |
-| M7 | Đơn PENDING cũ không bao giờ hết hạn nên chặn sửa/xóa bàn vĩnh viễn | #7 |

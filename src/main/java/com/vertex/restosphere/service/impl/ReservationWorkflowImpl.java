@@ -615,6 +615,17 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     r.getCode() + " · " + r.getCustomerName(),
                     id(r));
         }
+        // A PENDING booking nobody confirmed would otherwise hold its table forever. Ones with a
+        // deposit follow the deposit flow (unpaid) or are left to reception (paid, no table yet).
+        var stale =
+                db.query(
+                        Reservation.class,
+                        "from Reservation r where r.status=?1 and r.depositAmount is null and"
+                                + " r.startsAt<=?2",
+                        Reservation.Status.PENDING,
+                        now.minusSeconds(s.getNoShowMinutes() * 60L));
+        for (var r : stale)
+            command("cancel", map("id", id(r), "reason", "Quá giờ chưa xác nhận"), null);
         // Hold window: once a confirmed guest is later than tableHoldMinutes, the table is released
         // for others; the booking keeps waiting until no-show.
         int released = 0;
@@ -653,9 +664,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         }
         int unpaid = cancelUnpaidDeposits(now);
         int seated = assignTablesBeforeArrival(now);
-        if (!late.isEmpty() || released > 0 || unpaid > 0 || seated > 0)
+        if (!late.isEmpty() || !stale.isEmpty() || released > 0 || unpaid > 0 || seated > 0)
             s.setRevision(s.getRevision() + 1);
-        return late.size() + released + unpaid + seated;
+        return late.size() + stale.size() + released + unpaid + seated;
     }
 
     // Runs every minute: a booking still without a table gets the first table that frees up, and

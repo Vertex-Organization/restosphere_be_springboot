@@ -107,7 +107,6 @@ Với #2: không cần làm hết. Chọn 1 hoặc 2 luồng có giá trị demo
 
 | # | Vấn đề | Bằng chứng | Mức | Độ dễ |
 | --- | --- | --- | --- | --- |
-| 7 | **Đơn PENDING không bao giờ hết hạn.** Đơn không cần cọc mà lễ tân quên xác nhận sẽ nằm PENDING mãi sau giờ hẹn (scheduler chỉ xử lý CONFIRMED). Đơn PENDING còn tính là "đang giữ bàn", nên `TableServiceImpl.requireIdle` chặn sửa, xóa, đổi trạng thái bàn đó vĩnh viễn. | `expireNoShows` chỉ lọc `CONFIRMED`; `TableServiceImpl.ACTIVE_RESERVATION` | TB | Dễ |
 | 8 | Tự xếp bàn và kiểm tra trùng chỉ xét các đặt bàn khác, **không xét khách vãng lai đang ngồi**. Bàn đang có khách vẫn có thể được tự gán cho đơn sắp đến; tới lúc check-in mới báo "Bàn đang có khách". Kiểm tra sức chứa theo khu cũng bỏ sót các đơn không chọn khu và chưa có bàn. | `autoAssign`, `clashes`, `fill` (phần capacity) | TB | Vừa |
 | 9 | Chặn mở bàn vãng lai chỉ xét đơn CONFIRMED. Đơn PENDING đã gán bàn (đang chờ cọc hoặc chờ xác nhận) vẫn bị waiter lấy mất bàn. | `WaiterTableServiceImpl.HOLDING` | Thấp | Dễ |
 | 10 | Trạng thái `ARRIVED` không bao giờ được gán nhưng vẫn được tham chiếu ở báo cáo, màn quản lý và waiter. Hoặc bỏ khỏi SRS, hoặc dùng thật. | grep `Status.ARRIVED` | Thấp | Dễ |
@@ -141,7 +140,7 @@ Nguyên tắc: backend đã chắc. Rủi ro lớn nhất là **chức năng có
 
 | Ngày | Việc | Vấn đề |
 | --- | --- | --- |
-| 1 | Commit phần đang dở (V12, floor plan). Sửa luồng đặt bàn ở backend: hạn cọc theo nguồn và gia hạn khi chuyển thu ngân, tính lại cọc khi sửa (#6, đã sửa ở T2), tự hủy/no-show đơn PENDING quá giờ. Thêm test cho từng lỗi. | #5, #6, #7 |
+| 1 | Commit phần đang dở (V12, floor plan). Sửa luồng đặt bàn ở backend: hạn cọc theo nguồn và gia hạn khi chuyển thu ngân, tính lại cọc khi sửa (#6, đã sửa ở T2), tự hủy đơn PENDING quá giờ (#7, đã sửa ở T3). Thêm test cho từng lỗi. | #5, #6, #7 |
 | 2 | Màn duyệt của quản lý: tải mọi loại yêu cầu (bỏ lọc `CANCEL_ITEM`), hiện đúng nhãn và nút duyệt cho MENU_STATUS, DISCOUNT, PAYMENT_VOID. Thêm màn sự cố cho quản lý. | #1, #3 |
 | 3 | Web thu ngân: thêm tự giảm giá và xin duyệt giảm giá (có chặn ghi đè), xin hủy giao dịch. Quyết định cắt chuyển khoản thủ công và điều chỉnh bill khỏi SRS nếu không kịp. | #2, #12 |
 | 4 | Sửa nhanh: mã thành viên dùng 2 lần, màn bếp lọc đơn cũ, giảm chu kỳ hoặc tách khóa payOS, tự xếp bàn bỏ qua bàn đang có khách. | #11, #16, #15, #8 |

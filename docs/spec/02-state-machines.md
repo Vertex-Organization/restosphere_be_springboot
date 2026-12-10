@@ -25,7 +25,7 @@ PENDING ────┼──────── CANCELLED ◄────┐
 | (mới) → PENDING | Khách (web), Lễ tân (điện thoại, tại quầy) | Trong giờ mở cửa, không phải ngày nghỉ, trong `bookingWindowDays`, còn chỗ trong khu, đoàn ≥ 20 khách (web) đặt trước 24 giờ. Web cần cọc mà payOS lỗi thì từ chối đặt. | Lễ tân (`NEW_WEB_RESERVATION`, chỉ với đơn web) |
 | PENDING → CONFIRMED | Lễ tân (`confirm`), hoặc Hệ thống sau khi nhận đủ cọc | Không còn chờ cọc. Chưa có bàn thì tự xếp; không xếp được thì không xác nhận. | Email khách. Lễ tân (`DEPOSIT_PAID_NO_TABLE`) nếu đã nhận cọc mà không xếp được bàn |
 | PENDING → REJECTED | Lễ tân | Bắt buộc ghi lý do. Chặn nếu đã nhận cọc. | Email khách |
-| PENDING / CONFIRMED → CANCELLED | Khách (tra cứu bằng mã + SĐT), Lễ tân, Hệ thống (hết hạn cọc) | Bắt buộc ghi lý do. Cọc đã trả: xem quy tắc hoàn cọc ở `03-business-rules.md` mục 4 **[CHỜ CHỐT]**. | Email khách; Lễ tân (`RESERVATION_CANCELLED` khi khách tự hủy, `DEPOSIT_EXPIRED` khi hệ thống hủy) |
+| PENDING / CONFIRMED → CANCELLED | Khách (tra cứu bằng mã + SĐT), Lễ tân, Hệ thống (hết hạn cọc) | Bắt buộc ghi lý do. Cọc đã trả: xem quy tắc hoàn cọc ở `03-business-rules.md` mục 4 **[CHỜ CHỐT]**. | Email khách; Lễ tân (`RESERVATION_CANCELLED` khi khách tự hủy hoặc hệ thống hủy đơn quá giờ chưa xác nhận, `DEPOSIT_EXPIRED` khi hết hạn cọc) |
 | CONFIRMED → SEATED (check-in) | Lễ tân | Không sớm hơn 60 phút trước giờ hẹn. Đã gán bàn, bàn AVAILABLE, không có phiên mở, đủ chỗ cho số khách thực tế. Mở một phiên cho mỗi bàn, chung một bill, cọc gắn vào bill. | Waiter của khu đó và waiter không gán khu (`RESERVATION_ARRIVED`) |
 | CONFIRMED → NO_SHOW | Lễ tân, Hệ thống | Đã quá `noShowMinutes` (30) sau giờ hẹn | Lễ tân (`AUTO_NO_SHOW`) |
 | SEATED → COMPLETED | Hệ thống | Mọi phiên của đơn đã CLOSED (bill PAID) | (không có) |
@@ -35,7 +35,7 @@ Các sự kiện không đổi trạng thái:
 - **Nhả bàn:** đơn CONFIRMED trễ quá `holdMinutes` (15) thì gỡ bàn đã gán, chờ đến lúc NO_SHOW. Thông báo Lễ tân (`HOLD_EXPIRED`).
 - **Tự xếp bàn:** 30 phút trước giờ hẹn, đơn chưa có bàn sẽ được xếp bàn trống. Thông báo Lễ tân (`TABLE_AUTO_ASSIGNED`, `TABLES_COMBINED`, hoặc `NO_TABLE_SOON` nếu không còn bàn).
 
-**[QUYẾT ĐỊNH MỚI, cần sửa code]** Đơn PENDING đã quá giờ hẹn + `noShowMinutes` thì Hệ thống chuyển sang CANCELLED (lý do "Quá giờ chưa xác nhận"). Hiện code để đơn này nằm PENDING mãi và khóa luôn bàn.
+**[ĐÃ LÀM, T3]** Đơn PENDING **không có cọc** đã quá giờ hẹn + `noShowMinutes` thì Hệ thống chuyển sang CANCELLED (lý do "Quá giờ chưa xác nhận"), Lễ tân nhận `RESERVATION_CANCELLED`, bàn không còn bị giữ. Đơn PENDING chờ cọc đi theo luồng hết hạn cọc (`DEPOSIT_EXPIRED`), không bị hủy hai lần. Đơn PENDING đã trả cọc không bị tự hủy (cọc không hoàn, để lễ tân xếp bàn và xác nhận).
 
 ### Trạng thái ARRIVED là gì?
 

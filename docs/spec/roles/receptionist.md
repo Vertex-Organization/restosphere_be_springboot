@@ -76,6 +76,7 @@ Khách đặt trước đến nơi là món đã sẵn sàng (`../05-preorder-de
 
 ### 3.8 Khách không đến (`no-show`)
 **Điều kiện:** đơn CONFIRMED, đã quá `noShowMinutes` sau giờ hẹn. Hệ thống cũng tự làm việc này mỗi phút.
+Đơn PENDING không cọc mà chưa được xác nhận quá `noShowMinutes` sau giờ hẹn thì hệ thống tự **hủy** (lý do "Quá giờ chưa xác nhận", thông báo `RESERVATION_CANCELLED`), không chuyển NO_SHOW.
 **Kết quả:** `NO_SHOW`, cọc không hoàn.
 
 ### 3.9 Hủy (`cancel`)
@@ -120,7 +121,6 @@ Lễ tân đổi được trạng thái bàn (trừ sang OCCUPIED) khi bàn khô
 
 | # | Mô tả | Lỗi |
 | --- | --- | --- |
-| R3 | Đơn PENDING không bao giờ hết hạn | #7 |
 | R4 | Gán bàn / tự xếp không xét khách vãng lai đang ngồi | #8 |
 | R5 | Đơn đã cọc không có đường xử lý khi nhà hàng muốn từ chối | Hoàn cọc **[CHỜ CHỐT]** |
 | R7 | Món đặt trước chưa được bếp làm trước, sửa đơn chưa khóa sau CONFIRMED | `05-preorder-design.md` |

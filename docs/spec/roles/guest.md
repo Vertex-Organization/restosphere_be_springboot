@@ -101,4 +101,3 @@ Email chỉ gửi khi khách có nhập email và nhà hàng bật `MAIL_ENABLED
 | --- | --- |
 | G1 | Không có chính sách hoàn cọc khi nhà hàng hủy (**[CHỜ CHỐT]**, `03-business-rules.md` mục 4) |
 | G2 | Khách hủy được cả sau giờ hẹn (**[CHỜ CHỐT]**) |
-| G3 | Đơn web không cần cọc mà lễ tân quên xác nhận sẽ nằm PENDING mãi (lỗi #7) |
