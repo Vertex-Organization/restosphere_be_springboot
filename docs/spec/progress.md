@@ -19,17 +19,13 @@
 | T10 | Xong | `97568dc` | `ff1c8d4` | |
 | T11 | Xong (migration V14) | `ba52b77` | `96c39f6` | |
 | T12 | Xong | `4a3b583` | `eb2e74d` | |
-| T13 | **Đang làm**, chưa commit | | | |
-| T14 đến T18 | Chưa làm | | | |
+| T13 | Xong | `9917c68` | `9c99151` | |
+| T14 | Xong | `875d1c5` | `211e8a3` | |
+| T15 đến T18 | Chưa làm | | | |
 | T19 | Bỏ qua (đã chốt không làm) | | | |
 | T20, T21, T22 | Chưa làm | | | |
 
 Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restophere-fe-web`, mobile là `restosphere-fe-mobile`; cả ba commit thẳng `develop`.
-
-### T13 đang dở (chưa commit, kiểm `git status` từng repo)
-- Backend: `ManagerIncidentServiceImpl` đã cho `RESOLVED → CLOSED`, chặn mở lại; `ManagerIncidentResponse.repliedAt` dùng `resolvedAt` để đóng sự cố không đổi giờ xử lý (sửa cả `KitchenIncidentServiceImpl`, `IncidentMapper`); test `KitchenIncidentApiIntegrationTests.managerResolvesThenClosesWithoutLosingResolutionOrReopening`. **Chưa chạy lại test sau lần sửa `repliedAt`.**
-- Web: `api/manager/incidents.ts`, `pages/manager/IncidentsPage.tsx`, `scripts/manager-incidents.test.mjs`, nav trong `ManagerLayout.tsx`, route trong `ManagerApp.tsx`, `managerRouter.ts`. Chưa chạy lint, build, test web; `IncidentsPage.tsx` chưa qua prettier.
-- Docs còn phải sửa: `02-state-machines.md`, `roles/manager.md` (mục 3.6, M2), `SRS-reverse.md` lỗi #3, `06-agent-tasks.md` T13.
 
 ## 2. Quyết định đã chốt
 
