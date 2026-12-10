@@ -70,6 +70,25 @@ public class TableChanges {
         return new MergePlan(target, source);
     }
 
+    // A dish counts once it was sent to the kitchen and not dropped: that is money on the bill.
+    private boolean hasBilledDish(Bill bill) {
+        return bill.getSessions().stream()
+                .anyMatch(
+                        s ->
+                                orderItems.findByOrderSessionId(s.getId()).stream()
+                                        .anyMatch(i -> !OrderItem.NOT_BILLABLE.contains(i.getStatus())));
+    }
+
+    /** Merge needs approval only when both bills already carry dishes (two bills with money). */
+    public boolean needsApproval(MergePlan plan) {
+        return hasBilledDish(plan.target().getBill()) && hasBilledDish(plan.source().getBill());
+    }
+
+    /** Split needs approval only when the table being split already carries dishes. */
+    public boolean needsApproval(SplitPlan plan) {
+        return hasBilledDish(plan.from().getBill());
+    }
+
     public SessionChangeResponse merge(MergePlan plan) {
         Bill keep = plan.target().getBill();
         Bill voided = plan.source().getBill();

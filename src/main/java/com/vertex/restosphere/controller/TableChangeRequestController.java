@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -19,7 +20,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name = "Table change requests")
@@ -32,22 +32,27 @@ public class TableChangeRequestController {
 
     private final TableChangeRequestService service;
 
+    // 201 when a request was queued for approval, 200 when it needed none and was done at once.
     @PostMapping("/merge-requests")
-    @ResponseStatus(HttpStatus.CREATED)
-    public TableChangeRequestResponse requestMerge(
+    public ResponseEntity<TableChangeRequestResponse> requestMerge(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID sessionId,
             @Valid @RequestBody TableMergeRequest req) {
-        return service.requestMerge(CurrentUserService.idOf(jwt), sessionId, req);
+        return reply(service.requestMerge(CurrentUserService.idOf(jwt), sessionId, req));
     }
 
     @PostMapping("/split-requests")
-    @ResponseStatus(HttpStatus.CREATED)
-    public TableChangeRequestResponse requestSplit(
+    public ResponseEntity<TableChangeRequestResponse> requestSplit(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID sessionId,
             @Valid @RequestBody TableSplitRequest req) {
-        return service.requestSplit(CurrentUserService.idOf(jwt), sessionId, req);
+        return reply(service.requestSplit(CurrentUserService.idOf(jwt), sessionId, req));
+    }
+
+    private static ResponseEntity<TableChangeRequestResponse> reply(
+            TableChangeRequestResponse body) {
+        return ResponseEntity.status(body.executed() ? HttpStatus.OK : HttpStatus.CREATED)
+                .body(body);
     }
 
     @PostMapping("/change-requests/{requestId}/withdraw")

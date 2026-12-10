@@ -49,6 +49,18 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         restaurantLock.acquire();
         pending.requireNone(sessionId, req.otherSessionId());
         var plan = changes.checkMerge(user, sessionId, req.otherSessionId());
+        if (user.getRole() == Role.WAITER && !changes.needsApproval(plan)) {
+            var change = changes.merge(plan);
+            writes.commit(user, "merge-sessions");
+            return TableChangeRequestResponse.done(
+                    ApprovalRequest.Type.MERGE_TABLE,
+                    sessionId,
+                    req.otherSessionId(),
+                    null,
+                    null,
+                    null,
+                    change);
+        }
         ApprovalRequest r =
                 create(
                         ApprovalRequest.Type.MERGE_TABLE,
@@ -77,6 +89,18 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         List<SplitItemRequest> items = req.items() == null ? List.of() : req.items();
         var plan =
                 changes.checkSplit(user, sessionId, req.targetTableId(), items, req.guestCount());
+        if (user.getRole() == Role.WAITER && !changes.needsApproval(plan)) {
+            var change = changes.split(plan);
+            writes.commit(user, "split-session");
+            return TableChangeRequestResponse.done(
+                    ApprovalRequest.Type.SPLIT_TABLE,
+                    sessionId,
+                    null,
+                    req.targetTableId(),
+                    req.guestCount(),
+                    items,
+                    change);
+        }
         ApprovalRequest r =
                 create(
                         ApprovalRequest.Type.SPLIT_TABLE,

@@ -155,9 +155,9 @@ Entity: `entity/ApprovalRequest.java`. Trạng thái: `PENDING → APPROVED / RE
 
 **[QUYẾT ĐỊNH MỚI, cần sửa code]** Màn duyệt của quản lý phải tải **mọi loại** yêu cầu PENDING (bỏ lọc `type=CANCEL_ITEM` ở `restophere-fe-web/src/api/manager/itemCancels.ts`).
 
-**[QUYẾT ĐỊNH MỚI, cần sửa code] Ghép/tách bàn:**
+**[ĐÃ LÀM, T6] Ghép/tách bàn:**
 - **Ghép:** nếu **cả hai bàn đều đã gọi món** (có món không thuộc DRAFT/CANCELLED/REJECTED/VOIDED) thì waiter gửi yêu cầu chờ duyệt. Ngược lại waiter ghép trực tiếp.
 - **Tách:** nếu bàn gốc **đã gọi món** thì gửi yêu cầu chờ duyệt. Ngược lại tách trực tiếp.
-- **[CHỜ CHỐT]** Ghép khi chỉ một trong hai bàn đã gọi món: đề xuất **không cần duyệt**, vì không có hai hóa đơn có tiền bị gộp.
-- Hiện code: API ghép/tách trực tiếp chỉ cho ADMIN (waiter gọi sẽ bị 403), nên waiter **luôn** phải gửi yêu cầu. Đổi bàn (move) thì waiter làm trực tiếp, không cần duyệt.
+- Ghép khi chỉ một trong hai bàn đã gọi món: **không cần duyệt** (phiếu T6 ghi "ngược lại ghép ngay"), vì không có hai hóa đơn có tiền bị gộp.
+- Cách chạy: waiter gọi `merge-requests` / `split-requests`; backend tự chọn. Cần duyệt → 201, tạo yêu cầu PENDING (`executed: false`). Không cần duyệt → 200, làm ngay, không tạo yêu cầu (`executed: true`, kèm `billId`, `billCode`). API trực tiếp `/merge`, `/split` cho WAITER khi không cần duyệt, cần duyệt thì 409; ADMIN luôn làm trực tiếp được. Đổi bàn (move) thì waiter làm trực tiếp, không cần duyệt.
 - Luật chặn giữ nguyên trong mọi trường hợp: không ghép/tách khi bill đã giảm giá, đã có thanh toán (trừ cọc), đang có QR chờ, hoặc đang có yêu cầu giảm giá chờ duyệt.

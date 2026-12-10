@@ -304,12 +304,12 @@ class TableSessionServiceTests {
     }
 
     @Test
-    void everyoneButAdminCannotMergeOrSplitDirectly() {
+    void everyoneButAdminAndWaiterCannotMergeOrSplitDirectly() {
         var item = dish(session(table(TableStatus.AVAILABLE)), "100000", 1);
         var a = item.getOrder().getSession();
         var b = session(table(TableStatus.AVAILABLE));
         var free = table(TableStatus.AVAILABLE);
-        for (var role : List.of(Role.WAITER, Role.RECEPTIONIST, Role.CASHIER, Role.MANAGER)) {
+        for (var role : List.of(Role.RECEPTIONIST, Role.CASHIER, Role.MANAGER)) {
             var staff = user(role);
             var merge =
                     assertThrows(

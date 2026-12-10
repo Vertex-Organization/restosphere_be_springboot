@@ -76,16 +76,17 @@ Không cần duyệt. Phiên chưa đóng, bàn của mình, bàn mới AVAILABL
 **⚠ CHƯA ĐÁP ỨNG:** không kiểm tra bàn mới có đơn đặt sắp đến.
 
 ### 3.10 Ghép bàn
-**Quy tắc đã chốt:** cả hai bàn đã gọi món → gửi yêu cầu, chờ thu ngân hoặc quản lý duyệt. Các trường hợp khác → ghép ngay. **[CHỜ CHỐT]** chỉ một bàn đã gọi món: đề xuất ghép ngay.
+**Quy tắc đã chốt:** cả hai bàn đã gọi món → gửi yêu cầu, chờ thu ngân hoặc quản lý duyệt. Các trường hợp khác (0 hoặc 1 bàn đã gọi món) → ghép ngay. "Đã gọi món" = có món đã gửi bếp và chưa bị hủy (không tính giỏ nháp, món hủy, bị từ chối, VOIDED); với bill nhiều bàn thì xét món của cả bill.
 **Điều kiện chung:** hai phiên đều OPEN, đều do waiter này phụ trách, khác hóa đơn; cả hai hóa đơn chưa giảm giá, chưa có thanh toán (ngoài cọc), không có QR chờ, không có yêu cầu giảm giá chờ duyệt.
 **Kết quả:** các bàn của hóa đơn nguồn chuyển sang hóa đơn đích; hóa đơn nguồn `VOIDED`; cọc vẫn được tính.
-**⚠ CHƯA ĐÁP ỨNG:** hiện waiter **luôn** phải gửi yêu cầu (API ghép trực tiếp chỉ cho ADMIN).
+**[ĐÃ LÀM, T6]** Waiter vẫn gọi `POST /table-sessions/{id}/merge-requests`; backend tự quyết. Cần duyệt → 201 và yêu cầu `PENDING` (`executed: false`). Không cần duyệt → 200, đã ghép ngay, không tạo yêu cầu, response `executed: true` kèm `billId`, `billCode`. `POST /table-sessions/{id}/merge` (trực tiếp) cho waiter khi không cần duyệt; cần duyệt thì 409. Luật chặn (giảm giá, đã thanh toán, QR chờ, bàn người khác) giữ nguyên.
 
 ### 3.11 Tách bàn
 **Quy tắc đã chốt:** bàn gốc đã gọi món → gửi yêu cầu chờ duyệt; chưa gọi món → tách ngay.
 **Điều kiện:** phiên OPEN của mình; bàn đích khác bàn gốc, AVAILABLE và trống; số khách chuyển sang từ 1 đến ít hơn số khách hiện tại; món chuyển phải đã gửi bếp và chưa bị hủy; số lượng tách ≤ số lượng món. Cùng điều kiện hóa đơn như ghép.
 **Kết quả:** bàn mới có phiên và hóa đơn riêng; món được chuyển (hoặc tách số lượng); hai hóa đơn tính lại.
-**⚠ CHƯA ĐÁP ỨNG:** như ghép, hiện luôn phải gửi yêu cầu.
+**[ĐÃ LÀM, T6]** Như ghép: gọi `POST /table-sessions/{id}/split-requests`. Bàn gốc đã gọi món → 201, chờ duyệt (`executed: false`); chưa gọi món → 200, đã tách ngay (`executed: true`, `billId` là hóa đơn mới).
+**⚠ CHƯA ĐÁP ỨNG (mobile):** màn ghép/tách của mobile còn ghi cứng "yêu cầu sẽ chờ duyệt"; cần đọc `executed` để báo "đã ghép/tách".
 
 ## 4. Quy tắc và ràng buộc
 - Mỗi waiter có tối đa một giỏ nháp trên mỗi phiên (ràng buộc DB).
@@ -120,7 +121,7 @@ Không cần duyệt. Phiên chưa đóng, bàn của mình, bàn mới AVAILABL
 
 | # | Mô tả | Lỗi |
 | --- | --- | --- |
-| W1 | Ghép/tách luôn phải chờ duyệt; cần áp quy tắc "chỉ duyệt khi đã gọi món" | Quyết định mới |
+| W1 | Backend đã áp quy tắc "chỉ duyệt khi đã gọi món" (T6); mobile chưa đọc `executed` nên vẫn báo "chờ duyệt" | Quyết định mới |
 | W2 | Đơn đặt PENDING có bàn không chặn mở bàn vãng lai | #9 |
 | W3 | Đổi bàn không kiểm tra đơn đặt sắp đến của bàn mới | |
 | W4 | Ưu tiên đơn không kiểm tra phiên còn mở | Thấp |

@@ -86,8 +86,35 @@ class TableChangeRequestTests {
         return db.save(s);
     }
 
+    // A table that already ordered, so merge/split must wait for approval. The dish is free and in
+    // a late round so it changes no total and never clashes with dish().
     TableSession openSession() {
-        return session(table(TableStatus.AVAILABLE));
+        var s = session(table(TableStatus.AVAILABLE));
+        var category = new MenuCategory();
+        category.setName("Cat " + UUID.randomUUID());
+        db.save(category);
+        var menu = new MenuItem();
+        menu.setName("Free");
+        menu.setCategory(category);
+        menu.setPrice(BigDecimal.ZERO);
+        db.save(menu);
+        var o = new Order();
+        o.setSession(s);
+        o.setWaiter(waiter);
+        o.setStatus(Order.Status.SUBMITTED);
+        o.setRoundNumber(99);
+        o.setSubmittedAt(Instant.now());
+        db.save(o);
+        var i = new OrderItem();
+        i.setOrder(o);
+        i.setMenuItem(menu);
+        i.setItemName("Free");
+        i.setUnit("portion");
+        i.setQuantity(BigDecimal.ONE);
+        i.setUnitPrice(BigDecimal.ZERO);
+        i.setStatus(OrderItem.Status.SERVED);
+        db.save(i);
+        return s;
     }
 
     OrderItem dish(TableSession s, String price) {
@@ -783,16 +810,16 @@ class TableChangeRequestTests {
     }
 
     @Test
-    void waitersCanNoLongerMergeOrSplitDirectly() {
+    void waitersCannotMergeOrSplitDirectlyOnceMoneyIsOnTheTable() {
         var a = openSession();
         var b = openSession();
         var item = dish(a, "100000");
         var free = table(TableStatus.AVAILABLE);
 
         assertEquals(
-                403, status(() -> sessionsService.merge(waiter.getId(), a.getId(), b.getId())));
+                409, status(() -> sessionsService.merge(waiter.getId(), a.getId(), b.getId())));
         assertEquals(
-                403,
+                409,
                 status(
                         () ->
                                 sessionsService.split(

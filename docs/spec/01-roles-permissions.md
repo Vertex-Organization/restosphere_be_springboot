@@ -38,7 +38,7 @@ Cột: KH = Khách (web, không đăng nhập) · AD = ADMIN · QL = MANAGER · 
 | Ghép bàn |  |  |  |  | ✓ hoặc Y (xem quy tắc dưới) |  |  | TN hoặc QL |
 | Tách bàn |  |  |  |  | ✓ hoặc Y (xem quy tắc dưới) |  |  | TN hoặc QL |
 
-**Quy tắc ghép/tách (quyết định của nhóm, cần sửa code):** ghép khi **cả hai bàn đã gọi món** thì cần duyệt; tách khi **bàn gốc đã gọi món** thì cần duyệt; các trường hợp khác waiter làm trực tiếp. Hiện code bắt waiter luôn gửi yêu cầu. Chi tiết trong `02-state-machines.md` mục 7.
+**Quy tắc ghép/tách [ĐÃ LÀM, T6]:** ghép khi **cả hai bàn đã gọi món** thì cần duyệt; tách khi **bàn gốc đã gọi món** thì cần duyệt; các trường hợp khác waiter làm trực tiếp. Chi tiết trong `02-state-machines.md` mục 7.
 
 ## 3. Bếp
 
@@ -88,5 +88,5 @@ Cột: KH = Khách (web, không đăng nhập) · AD = ADMIN · QL = MANAGER · 
 
 1. `WaiterOrderController` cho phép `ADMIN` nhưng service chỉ nhận `WAITER`. Đề xuất: bỏ `ADMIN` khỏi annotation.
 2. Nhiều service cho phép `ADMIN` (ví dụ thu ngân, bếp) nhưng controller chỉ cho đúng một role, nên ADMIN thực tế không gọi được. Quy ước: **controller là nguồn sự thật**; trong service, `require(...)` phải khớp controller.
-3. API ghép/tách trực tiếp (`/table-sessions/{id}/merge`, `/split`) để `hasRole('WAITER')` ở controller nhưng service chỉ nhận `ADMIN`. Sửa cùng lúc với quy tắc ghép/tách mới.
+3. ~~API ghép/tách trực tiếp (`/table-sessions/{id}/merge`, `/split`) để `hasRole('WAITER')` ở controller nhưng service chỉ nhận `ADMIN`.~~ **Đã sửa, T6:** waiter gọi được khi không cần duyệt; cần duyệt thì trả 409.
 4. Lễ tân và waiter gửi lệnh qua `POST /workspaces/staff/commands`; quyền kiểm tra trong `WorkspaceServiceImpl` (danh sách `RECEPTION_COMMANDS`), không qua `@PreAuthorize`. Thêm lệnh mới thì phải thêm vào đúng danh sách.
