@@ -223,19 +223,8 @@ class CashierCashPaymentApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void billMustAwaitPaymentAndHaveNoUnservedDishes() throws Exception {
+    void billMustHaveNoUnservedDishes() throws Exception {
         openShift(cashierToken, 0);
-        Fixture waiting = billFixture();
-        var session = waiting.session();
-        session.setStatus(com.vertex.restosphere.entity.TableSession.Status.OPEN);
-        persist(session);
-        call(
-                        HttpMethod.POST,
-                        payPath(waiting),
-                        cashierToken,
-                        cashJson(version(waiting), 1000, 1000, "c3-open"))
-                .andExpect(status().isConflict());
-
         Fixture unserved = billFixture();
         OrderItem pending = item(unserved.order(), unserved.menu(), OrderItem.Status.READY);
         call(

@@ -270,7 +270,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         }
         for (var s : b.getSessions()) {
             if (s.getStatus() != TableSession.Status.CLOSED) continue;
-            s.setStatus(TableSession.Status.PAYMENT_REQUESTED);
+            s.setStatus(TableSession.Status.OPEN);
             s.setEndedAt(null);
             s.setGuestLeftAt(null);
             s.getTable().setStatus(TableStatus.OCCUPIED);

@@ -34,12 +34,6 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class WaiterServiceImpl implements WaiterService {
 
-    private static final Set<OrderItem.Status> NOT_SERVED_YET =
-            EnumSet.of(
-                    OrderItem.Status.DRAFT,
-                    OrderItem.Status.SUBMITTED,
-                    OrderItem.Status.PREPARING,
-                    OrderItem.Status.READY);
     // Once the kitchen starts a dish only the kitchen can drop it (reject).
     private static final Set<OrderItem.Status> CANCELLABLE =
             EnumSet.of(OrderItem.Status.SUBMITTED);
@@ -52,7 +46,6 @@ public class WaiterServiceImpl implements WaiterService {
     private final OrderItemRepository orderItems;
     private final BillingWorkflow billing;
     private final ServiceWorkflow events;
-    private final PendingTableChanges pendingChanges;
 
     @Override
     public void handle(String type, Map<String, Object> command, Employee waiter) {
@@ -84,8 +77,6 @@ public class WaiterServiceImpl implements WaiterService {
                             uuid(command, "orderId"),
                             required(command, "reason", MAX_NOTE),
                             waiter);
-            case "request-payment" -> requestPayment(session, waiter);
-            case "withdraw-payment-request" -> withdrawPaymentRequest(session, waiter);
             case "clean" -> clean(session, isConfirmed(command), waiter);
             default -> throw invalid("Unsupported waiter command");
         }
@@ -258,60 +249,6 @@ public class WaiterServiceImpl implements WaiterService {
     }
 
     @Override
-    public void requestPayment(UUID sessionId, Employee waiter) {
-        TableSession session = ownSession(sessionId, waiter);
-        if (session.getStatus() != TableSession.Status.OPEN)
-            throw ApiException.conflict("Payment already requested");
-        Bill bill = billing.bill(session);
-        requireNoHelperCart(bill, waiter);
-        pendingChanges.requirePayable(
-                bill.getSessions().stream()
-                        .map(TableSession::getId)
-                        .collect(java.util.stream.Collectors.toSet()));
-        List<String> pendingTables =
-                bill.getSessions().stream()
-                        .filter(s -> orderItems.existsByOrderSessionAndStatusIn(s, NOT_SERVED_YET))
-                        .map(s -> s.getTable().getCode())
-                        .sorted()
-                        .toList();
-        if (!pendingTables.isEmpty()) {
-            throw ApiException.conflict(
-                    "Còn món chưa phục vụ ở bàn: "
-                            + String.join(", ", pendingTables)
-                            + ". Cần phục vụ hết món của mọi bàn trong hóa đơn.");
-        }
-        billing.recalculate(bill);
-        if (bill.getTotal().signum() <= 0) throw ApiException.conflict("Bill has no payable items");
-
-        session.setStatus(TableSession.Status.PAYMENT_REQUESTED);
-        bill.setRequestedAt(Instant.now());
-        events.notify(
-                Role.CASHIER,
-                "PAYMENT_REQUEST",
-                "Payment requested",
-                session.getTable().getCode(),
-                id(bill));
-    }
-
-    @Override
-    public void withdrawPaymentRequest(UUID sessionId, Employee waiter) {
-        TableSession session = ownSession(sessionId, waiter);
-        if (session.getStatus() != TableSession.Status.PAYMENT_REQUESTED)
-            throw ApiException.conflict("Payment not requested");
-        Bill bill = billing.bill(session);
-        billing.editable(bill);
-
-        session.setStatus(TableSession.Status.OPEN);
-        bill.setRequestedAt(null);
-        events.notify(
-                Role.CASHIER,
-                "PAYMENT_REQUEST_WITHDRAWN",
-                "Payment request withdrawn",
-                session.getTable().getCode(),
-                id(bill));
-    }
-
-    @Override
     public void clean(UUID sessionId, boolean confirmed, Employee waiter) {
         TableSession session = staffedSession(sessionId);
         if (!confirmed
@@ -360,26 +297,6 @@ public class WaiterServiceImpl implements WaiterService {
                 "Bàn " + session.getTable().getCode() + " · " + helper.getFullName() + " " + what;
         events.audit(helper, action, session.getId(), "TABLE_SESSION", text);
         events.notify(owner, "TABLE", "Có người hỗ trợ bàn của bạn", text, id(session));
-    }
-
-    // A helper's unsent cart is invisible to the owner, so name it instead of a vague refusal.
-    private void requireNoHelperCart(Bill bill, Employee waiter) {
-        for (TableSession session : bill.getSessions()) {
-            for (Order cart :
-                    db.query(
-                            Order.class,
-                            "from Order o where o.session=?1 and o.status=?2 and o.waiter<>?3",
-                            session,
-                            Order.Status.DRAFT,
-                            waiter)) {
-                if (orderItems.findByOrderIdIn(List.of(cart.getId())).isEmpty()) continue;
-                throw ApiException.conflict(
-                        cart.getWaiter().getFullName()
-                                + " còn món trong giỏ chưa gửi ở bàn "
-                                + session.getTable().getCode()
-                                + ".");
-            }
-        }
     }
 
     private TableSession ownedSession(UUID sessionId, Employee waiter) {

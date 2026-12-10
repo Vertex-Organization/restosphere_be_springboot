@@ -113,7 +113,7 @@ public class BillMapper {
         if (b.getStatus() == Bill.Status.PAID) {
             return "PAID";
         }
-        return b.awaitingPayment() ? "PAYMENT_REQUESTED" : "UNPAID";
+        return "UNPAID";
     }
 
     private static Map<String, Object> discount(Bill b) {

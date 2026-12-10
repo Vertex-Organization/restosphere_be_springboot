@@ -55,7 +55,7 @@ public record CashierBillResponse(
         if (b.getStatus() == Bill.Status.PAID) {
             return "PAID";
         }
-        return b.awaitingPayment() ? "PAYMENT_REQUESTED" : "UNPAID";
+        return "UNPAID";
     }
 
     public static CashierBillResponse from(

@@ -64,7 +64,7 @@ Waiter **bất kỳ** bưng được món `READY` của bàn chưa đóng. Hệ 
 
 ### 3.7 Thanh toán: waiter không gửi yêu cầu **[ĐÃ CHỐT]**
 Waiter **không có** tính năng yêu cầu thanh toán. Khi khách muốn trả, khách ra quầy hoặc waiter báo miệng thu ngân. Thu ngân thu được ngay khi mọi món của hóa đơn đã bưng. Waiter chỉ cần bảo đảm đã bưng hết món (món còn chờ bếp thì thu ngân chưa thu được).
-**⚠ CODE THỪA:** backend còn lệnh `request-payment`, `withdraw-payment-request` và trạng thái `PAYMENT_REQUESTED`; mobile không gọi tới. Xem phiếu dọn dẹp trong `06-agent-tasks.md`.
+**[ĐÃ LÀM, T16]** Đã xóa lệnh `request-payment`, `withdraw-payment-request` khỏi backend; trạng thái `PAYMENT_REQUESTED` của phiên giữ trong enum, không dùng.
 
 ### 3.8 Dọn bàn (`clean`, `clean-tables`)
 **Điều kiện:** phải xác nhận (`confirmed = true`); phiên đã CLOSED (hóa đơn đã thanh toán); bàn đang `CLEANING`; không có phiên mới hơn trên bàn.

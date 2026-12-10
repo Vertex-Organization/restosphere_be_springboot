@@ -27,9 +27,7 @@ public interface WaiterService {
 
     void requestPriority(UUID sessionId, UUID orderId, String reason, Employee waiter);
 
-    void requestPayment(UUID sessionId, Employee waiter);
 
-    void withdrawPaymentRequest(UUID sessionId, Employee waiter);
 
     void clean(UUID sessionId, boolean confirmed, Employee waiter);
 

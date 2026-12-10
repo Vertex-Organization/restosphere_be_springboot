@@ -115,17 +115,10 @@ class WorkspaceIntegrationTests {
                 ApiException.class,
                 () -> run("staff", reception, "type", "accept", "sessionId", session));
         run("staff", waiter, "type", "accept", "sessionId", session);
-        var other = user(Role.WAITER);
-        assertThrows(
-                ApiException.class,
-                () -> run("staff", other, "type", "request-payment", "sessionId", session));
         run("staff", waiter, "type", "add-draft", "sessionId", session, "menuItemId", id(menu));
         state = data(run("staff", waiter, "type", "submit", "sessionId", session));
         var item = list(state, "orderItems").getFirst();
         String itemId = item.get("id").toString();
-        assertThrows(
-                ApiException.class,
-                () -> run("staff", waiter, "type", "request-payment", "sessionId", session));
         var itemRef = new KitchenItemRef(itemId, ((Number) item.get("version")).longValue());
         kitchen.start(cook.getId(), List.of(itemRef));
         var current = db.get(OrderItem.class, itemId);
@@ -134,7 +127,7 @@ class WorkspaceIntegrationTests {
                 () -> kitchen.complete(cook.getId(), List.of(new KitchenItemRef(itemId, -1L))));
         kitchen.complete(cook.getId(), List.of(new KitchenItemRef(itemId, current.getVersion())));
         run("staff", waiter, "type", "serve", "sessionId", session, "itemId", itemId);
-        state = data(run("staff", waiter, "type", "request-payment", "sessionId", session));
+        state = data(run("staff", waiter, "type", "read"));
         var bill =
                 list(state, "bills").stream()
                         .filter(b -> session.equals(b.get("sessionId")))

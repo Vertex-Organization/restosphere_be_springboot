@@ -4,15 +4,12 @@ import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.dto.request.CashierAdjustmentRequestRequest;
 import com.vertex.restosphere.dto.request.CashierReasonRequest;
-import com.vertex.restosphere.dto.request.CashierReturnPaymentRequest;
-import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
 import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.Payment;
-import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.ApprovalRequestRepository;
 import com.vertex.restosphere.repository.BillRepository;
@@ -21,7 +18,6 @@ import com.vertex.restosphere.repository.PaymentRepository;
 import com.vertex.restosphere.repository.TableSessionRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.BillingWorkflow;
-import com.vertex.restosphere.service.CashierBillService;
 import com.vertex.restosphere.service.CashierRequestService;
 import com.vertex.restosphere.service.RestaurantLock;
 import com.vertex.restosphere.service.WorkspaceCommit;
@@ -55,7 +51,6 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     private final WorkspaceStore store;
     private final BillingWorkflow billing;
     private final WorkspaceCommit writes;
-    private final CashierBillService billViews;
     private final ApprovalRequestRepository requests;
     private final BillRepository bills;
     private final PaymentRepository payments;
@@ -138,27 +133,6 @@ public class CashierRequestServiceImpl implements CashierRequestService {
         writes.commit(user, "withdraw-request");
         store.flush();
         return toResponses(List.of(r)).getFirst();
-    }
-
-    @Transactional
-    @Override
-    public CashierBillResponse returnPaymentRequest(
-            UUID actorId, UUID billId, CashierReturnPaymentRequest req) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
-        restaurantLock.acquire();
-        Bill bill = store.get(Bill.class, billId.toString());
-        billing.requireVersion(bill, req.billVersion());
-        billing.recalculate(bill);
-        billing.editable(bill);
-        reason(req.reason());
-        if (!bill.awaitingPayment()) {
-            throw ApiException.conflict("Payment was not requested");
-        }
-        bill.getSessions().forEach(s -> s.setStatus(TableSession.Status.OPEN));
-        bill.setRequestedAt(null);
-        writes.commit(user, "return-payment-request");
-        store.flush();
-        return billViews.view(billId);
     }
 
     private static String reason(String raw) {

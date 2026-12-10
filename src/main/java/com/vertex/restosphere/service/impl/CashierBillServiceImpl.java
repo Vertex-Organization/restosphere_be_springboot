@@ -38,7 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CashierBillServiceImpl implements CashierBillService {
-    private static final Set<String> STATUSES = Set.of("UNPAID", "PAYMENT_REQUESTED", "PAID");
+    private static final Set<String> STATUSES = Set.of("UNPAID", "PAID");
 
     private final CurrentUserService currentUser;
     private final BillRepository bills;

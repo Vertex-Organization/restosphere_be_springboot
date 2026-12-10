@@ -126,11 +126,4 @@ public class Bill extends BaseEntity {
     public int guestCount() {
         return sessions.stream().mapToInt(TableSession::getGuestCount).sum();
     }
-
-    /** Payable only once every table of the bill has asked for the check. */
-    public boolean awaitingPayment() {
-        return !sessions.isEmpty()
-                && sessions.stream()
-                        .allMatch(s -> s.getStatus() == TableSession.Status.PAYMENT_REQUESTED);
-    }
 }

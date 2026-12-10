@@ -395,7 +395,7 @@ class TableChangeRequestTests {
     }
 
     @Test
-    void waitingTablesCanStillOrderButCannotRequestPayment() {
+    void waitingTablesCanStillOrder() {
         var a = openSession();
         var b = openSession();
         dish(a, "100000");
@@ -403,17 +403,6 @@ class TableChangeRequestTests {
         requests.requestMerge(waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
 
         assertDoesNotThrow(() -> waiterService.addDraft(a.getId(), menu.getId(), waiter));
-        var onA =
-                assertThrows(
-                        ApiException.class, () -> waiterService.requestPayment(a.getId(), waiter));
-        assertEquals(HttpStatus.CONFLICT, onA.getStatus());
-        assertEquals("Bàn đang chờ duyệt ghép/tách.", onA.getMessage());
-        assertEquals(
-                "Bàn đang chờ duyệt ghép/tách.",
-                assertThrows(
-                                ApiException.class,
-                                () -> waiterService.requestPayment(b.getId(), waiter))
-                        .getMessage());
         assertEquals(TableSession.Status.OPEN, a.getStatus());
     }
 
@@ -431,7 +420,6 @@ class TableChangeRequestTests {
         assertEquals(ApprovalRequest.Status.WITHDRAWN, out.status());
         assertEquals(ApprovalRequest.Status.WITHDRAWN, stored(res.id()).getStatus());
         assertEquals(409, status(() -> requests.withdraw(waiter.getId(), a.getId(), res.id())));
-        assertDoesNotThrow(() -> waiterService.requestPayment(a.getId(), waiter));
     }
 
     @Test

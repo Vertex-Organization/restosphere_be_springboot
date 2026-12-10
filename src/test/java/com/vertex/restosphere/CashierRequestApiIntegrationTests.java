@@ -62,12 +62,6 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
                 .andExpect(status().isForbidden());
         call(HttpMethod.POST, "/requests/" + UUID.randomUUID() + "/withdraw", waiterToken, null)
                 .andExpect(status().isForbidden());
-        call(
-                        HttpMethod.POST,
-                        "/bills/" + f.bill().getId() + "/return-payment-request",
-                        waiterToken,
-                        "{\"billVersion\":0,\"reason\":\"r\"}")
-                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -281,63 +275,5 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
                         "$[?(@.type=='BILL_ADJUSTMENT' && @.billId=='%s')].itemId"
                                 .formatted(g.bill().getId()));
         assertThat(items).containsExactly(g.item().getId().toString());
-    }
-
-    @Test
-    void returnPaymentRequestGivesTheBillBackToTheWaiter() throws Exception {
-        Fixture f = billFixture();
-        String path = "/bills/" + f.bill().getId() + "/return-payment-request";
-        long before = revision();
-        call(
-                        HttpMethod.POST,
-                        path,
-                        cashierToken,
-                        "{\"billVersion\":%d,\"reason\":\" \"}".formatted(version(f)))
-                .andExpect(status().isBadRequest());
-        call(
-                        HttpMethod.POST,
-                        path,
-                        cashierToken,
-                        "{\"billVersion\":%d,\"reason\":\"r\"}".formatted(version(f) + 4))
-                .andExpect(status().isConflict());
-        assertThat(revision()).isEqualTo(before);
-
-        String res =
-                ok(
-                        call(
-                                HttpMethod.POST,
-                                path,
-                                cashierToken,
-                                "{\"billVersion\":%d,\"reason\":\"guest wants more\"}"
-                                        .formatted(version(f))));
-        assertThat(this.<String>json(res, "$.status")).isEqualTo("UNPAID");
-        assertThat(revision()).isEqualTo(before + 1);
-        assertThat(auditCount("return-payment-request")).isEqualTo(1);
-        TableSession session = tx.execute(s -> em.find(TableSession.class, f.session().getId()));
-        assertThat(session.getStatus()).isEqualTo(TableSession.Status.OPEN);
-        Bill reloaded = tx.execute(s -> em.find(Bill.class, f.bill().getId()));
-        assertThat(reloaded.getRequestedAt()).isNull();
-
-        call(
-                        HttpMethod.POST,
-                        path,
-                        cashierToken,
-                        "{\"billVersion\":%d,\"reason\":\"r\"}".formatted(version(f)))
-                .andExpect(status().isConflict());
-        call(HttpMethod.POST, path, cashierToken, "{\"reason\":\"r\"}")
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void returnPaymentRequestIsBlockedByPayments() throws Exception {
-        Fixture f = billFixture();
-        openShift(cashierToken, 0);
-        pay(f, 1000, "c6-ret");
-        call(
-                        HttpMethod.POST,
-                        "/bills/" + f.bill().getId() + "/return-payment-request",
-                        cashierToken,
-                        "{\"billVersion\":%d,\"reason\":\"r\"}".formatted(version(f)))
-                .andExpect(status().isConflict());
     }
 }

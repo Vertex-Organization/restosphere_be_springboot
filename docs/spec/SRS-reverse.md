@@ -16,7 +16,7 @@ Ngày rà soát: 09/12/2026. Nguồn: code thật trong `D:\Project\RestoSphere`
 | ADMIN | Web | Nhân viên (tạo, khóa, đổi vai trò), thông tin nhà hàng, cài đặt (VAT, phí phục vụ, giờ mở cửa), quy tắc đặt bàn, ngày nghỉ, hạn mức giảm giá, nhật ký |
 | MANAGER | Web | Khu vực, bàn, sơ đồ tầng, thực đơn, ca làm, khách hàng, mã giảm giá, duyệt yêu cầu, báo cáo, xem phiên/đơn/thanh toán |
 | RECEPTIONIST | Mobile | Tạo/sửa/xác nhận/từ chối/hủy đặt bàn, gán bàn, check-in, tạo link cọc hoặc chuyển thu ngân thu cọc |
-| WAITER | Mobile | Mở bàn khách vãng lai, nhận bàn, giỏ món, gửi bếp, phục vụ, hủy món chưa làm, yêu cầu thanh toán, dọn bàn, đổi/ghép/tách bàn |
+| WAITER | Mobile | Mở bàn khách vãng lai, nhận bàn, giỏ món, gửi bếp, phục vụ, hủy món chưa làm, dọn bàn, đổi/ghép/tách bàn |
 | KITCHEN | Web | Hàng đợi món, bắt đầu/xong/từ chối món, đổi trạng thái món, báo sự cố |
 | CASHIER | Web | Ca thu ngân, thu tiền mặt, QR payOS, mã giảm giá, thu cọc, duyệt ghép/tách bàn |
 
@@ -42,7 +42,7 @@ Incident, Notification(+NotificationRead), AuditLog, Customer, DiscountCode(+Red
 - Tự xếp bàn 30 phút trước giờ hẹn nếu chưa có bàn. Check-in sớm tối đa 60 phút.
 - Web: đoàn ≥ 20 khách phải đặt trước 24 giờ; trùng SĐT và trùng giờ thì hỏi xác nhận; chỉ nhận trong `bookingWindowDays` (7) ngày, không nhận ngày nghỉ, phải nằm trong giờ mở cửa. Thời lượng mặc định 120 phút.
 
-**TableSession:** `OPEN → PAYMENT_REQUESTED → CLOSED` (đóng khi bill PAID). Có thể quay lại `PAYMENT_REQUESTED` khi hủy giao dịch (void).
+**TableSession:** `OPEN → CLOSED` (đóng khi bill PAID). Quay về `OPEN` khi hủy giao dịch (void). `PAYMENT_REQUESTED` còn trong enum/CHECK nhưng không dùng (T16).
 
 **RestaurantTable:** `AVAILABLE → OCCUPIED` (chỉ qua mở bàn hoặc check-in) `→ CLEANING` (khi bill PAID hoặc đổi bàn) `→ AVAILABLE` (waiter dọn). `OUT_OF_SERVICE` do quản lý.
 

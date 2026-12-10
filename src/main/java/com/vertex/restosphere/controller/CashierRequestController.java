@@ -4,7 +4,6 @@ import com.vertex.restosphere.config.OpenApiConfig;
 import com.vertex.restosphere.dto.request.ApprovalDecisionRequest;
 import com.vertex.restosphere.dto.request.CashierAdjustmentRequestRequest;
 import com.vertex.restosphere.dto.request.CashierReasonRequest;
-import com.vertex.restosphere.dto.request.CashierReturnPaymentRequest;
 import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
 import com.vertex.restosphere.dto.response.TableChangeRequestResponse;
@@ -74,13 +73,5 @@ public class CashierRequestController {
     public CashierRequestResponse withdraw(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return service.withdraw(CurrentUserService.idOf(jwt), id);
-    }
-
-    @PostMapping("/bills/{id}/return-payment-request")
-    public CashierBillResponse returnPaymentRequest(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID id,
-            @Valid @RequestBody CashierReturnPaymentRequest req) {
-        return service.returnPaymentRequest(CurrentUserService.idOf(jwt), id, req);
     }
 }

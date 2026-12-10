@@ -107,22 +107,6 @@ public class WaiterOrderController {
                 u -> waiter.requestCancel(sessionId, itemId, req.reason(), u));
     }
 
-    @PostMapping("/payment-request")
-    public Map<String, Object> requestPayment(
-            @PathVariable UUID sessionId, @AuthenticationPrincipal Jwt jwt) {
-        return workspace.waiter(
-                jwt.getSubject(), "request-payment", u -> waiter.requestPayment(sessionId, u));
-    }
-
-    @DeleteMapping("/payment-request")
-    public Map<String, Object> withdrawPaymentRequest(
-            @PathVariable UUID sessionId, @AuthenticationPrincipal Jwt jwt) {
-        return workspace.waiter(
-                jwt.getSubject(),
-                "withdraw-payment-request",
-                u -> waiter.withdrawPaymentRequest(sessionId, u));
-    }
-
     @PostMapping("/clean")
     public Map<String, Object> clean(
             @PathVariable UUID sessionId, @AuthenticationPrincipal Jwt jwt) {

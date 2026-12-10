@@ -89,9 +89,9 @@ Entity: `entity/TableSession.java`.
 | --- | --- | --- | --- |
 | (mới) → OPEN | Waiter (mở bàn, có người phụ trách ngay) hoặc Lễ tân (check-in, chưa có waiter) | Như bàn → OCCUPIED | Waiter khu (`RESERVATION_ARRIVED`) |
 | OPEN (chưa có waiter) → OPEN (có waiter) | Waiter (`accept`) | Đúng khu hoặc waiter không gán khu. Bàn đầu tiên được nhận của một đơn đặt sẽ tự thêm món đặt trước vào giỏ. **[ĐÃ CHỐT]** một nhóm ghép = một hóa đơn = một waiter: nhận một bàn của đơn nhiều bàn thì nhận luôn mọi bàn còn chờ của cùng hóa đơn (phiếu T17). Sau thanh toán mọi bàn của nhóm cùng sang CLEANING rồi về AVAILABLE khi dọn xong. | (không có) |
-| ~~OPEN ↔ PAYMENT_REQUESTED~~ | **Đã chốt: không có tính năng waiter yêu cầu thanh toán.** Code backend còn trạng thái và lệnh này nhưng không UI nào gọi; cần dọn | | |
+| ~~OPEN → PAYMENT_REQUESTED~~ | **Đã chốt: không có tính năng waiter yêu cầu thanh toán. [ĐÃ LÀM, T16]** Đã xóa lệnh `request-payment`/`withdraw-payment-request` và API `return-payment-request`. Giá trị `PAYMENT_REQUESTED` chỉ còn trong enum và CHECK của DB (không dùng, không cần migration). | | |
 | OPEN → CLOSED | Hệ thống | Bill PAID (đóng mọi phiên của bill cùng lúc) | Waiter (`PAYMENT`) |
-| CLOSED → OPEN | Hệ thống | Quản lý duyệt hủy giao dịch (⚠ code hiện đưa về `PAYMENT_REQUESTED`, cần đổi khi dọn) | (không có) |
+| CLOSED → OPEN | Hệ thống | Quản lý duyệt hủy giao dịch: các phiên của hóa đơn về `OPEN` **[ĐÃ LÀM, T16]**, bàn về `OCCUPIED`. Chỉ khi bàn chưa được dọn hoặc cấp cho khách khác | (không có) |
 
 Thu ngân thu tiền khi mọi món của hóa đơn đã phục vụ; không có bước waiter yêu cầu thanh toán.
 

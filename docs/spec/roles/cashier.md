@@ -58,7 +58,7 @@ Web gọi `POST .../discount-requests` (T10). `PUT /cashier/bills/{id}/discount`
 
 ### 3.5 Không có "yêu cầu thanh toán" **[ĐÃ CHỐT]**
 Waiter **không** gửi yêu cầu thanh toán. Khách muốn trả tiền thì ra quầy hoặc gọi thu ngân; thu ngân thu ngay khi mọi món của hóa đơn đã bưng (mục 3.2). Vì vậy cũng không có thao tác "trả yêu cầu thanh toán".
-**⚠ CODE THỪA cần dọn:** backend còn lệnh waiter `request-payment`, `withdraw-payment-request`, API `POST /cashier/bills/{id}/return-payment-request`, trạng thái phiên `PAYMENT_REQUESTED`, thông báo `PAYMENT_REQUEST`/`PAYMENT_REQUEST_WITHDRAWN`; web thu ngân còn nút "trả yêu cầu" và nhãn "Chờ thanh toán" (`CashierPosPage.tsx`). Mobile **không có** nút yêu cầu thanh toán (chỉ còn khai báo kiểu trong `features/waiter/types.ts`).
+**[ĐÃ LÀM, T16]** Đã xóa: lệnh waiter `request-payment`/`withdraw-payment-request`, API `POST /cashier/bills/{id}/return-payment-request`, thông báo `PAYMENT_REQUEST`/`PAYMENT_REQUEST_WITHDRAWN`, nút "trả yêu cầu" và nhãn/tab "Chờ thanh toán" ở web thu ngân (`CashierPosPage.tsx`), âm báo bàn chờ thanh toán. Trạng thái bill của thu ngân chỉ còn `UNPAID`/`PAID`. Giá trị `PAYMENT_REQUESTED` của phiên bàn giữ trong enum và CHECK, ghi chú "không dùng".
 
 ### 3.6 Thu cọc tiền mặt
 **Điều kiện:** lễ tân đã chuyển đơn sang thu ngân; đơn PENDING, còn chờ cọc, chưa quá hạn; ca đang mở; tiền khách đưa ≥ số cọc.
@@ -118,6 +118,6 @@ Thu ngân xem yêu cầu của waiter (mô tả bàn, món, số khách) và duy
 | C1 | ~~Chưa có UI xin duyệt giảm giá~~ Đã làm (T10). Còn thiếu: xin hủy giao dịch (T21); điều chỉnh bill: không làm | #2 |
 | C2 | Mã thành viên dùng ở hai hóa đơn mở gây lỗi khi thanh toán | #11 |
 | C3 | ~~API tự giảm giá vẫn mở~~ Đã chặn (T10) | #12 |
-| C5 | Code thừa của luồng "yêu cầu thanh toán" (đã chốt không có tính năng này) cần dọn | mục 3.5 |
+| C5 | ~~Code thừa của luồng "yêu cầu thanh toán"~~ Đã dọn (T16) | mục 3.5 |
 | C6 | Đóng ca lệch tiền không bắt ghi chú, không báo quản lý | |
 | C7 | Đối soát payOS giữ khóa toàn hệ thống khi gọi payOS, payOS chậm thì quầy bị treo | #15 |

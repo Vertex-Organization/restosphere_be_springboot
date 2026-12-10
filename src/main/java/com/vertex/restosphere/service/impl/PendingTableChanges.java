@@ -59,10 +59,4 @@ public class PendingTableChanges {
             throw ApiException.conflict("Bàn đang có yêu cầu ghép/tách chờ duyệt.");
         }
     }
-
-    public void requirePayable(Set<UUID> sessionIds) {
-        if (involves(sessionIds)) {
-            throw ApiException.conflict("Bàn đang chờ duyệt ghép/tách.");
-        }
-    }
 }

@@ -168,7 +168,6 @@ class EndToEndPaymentFlowTests {
         assertNotNull(served.getServedAt());
         assertEquals(waiter.getId(), session.getWaiter().getId(), "the table keeps its own waiter");
         assertEquals(waiter.getId(), served.getOrder().getWaiter().getId(), "sender is unchanged");
-        run(waiter, "type", "request-payment", "sessionId", id(session));
 
         var bill = session.getBill();
         assertEquals(new BigDecimal("100000"), bill.getTotal());

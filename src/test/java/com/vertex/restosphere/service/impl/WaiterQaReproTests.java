@@ -28,17 +28,10 @@ class WaiterQaReproTests {
     WorkspaceStore db = mock(WorkspaceStore.class);
     OrderRepository orders = mock(OrderRepository.class);
     OrderItemRepository orderItems = mock(OrderItemRepository.class);
-    ApprovalRequestRepository approvals = mock(ApprovalRequestRepository.class);
     BillingWorkflow billingMock = mock(BillingWorkflow.class);
     ServiceWorkflow events = mock(ServiceWorkflow.class);
     WaiterServiceImpl waiterService =
-            new WaiterServiceImpl(
-                    db,
-                    orders,
-                    orderItems,
-                    billingMock,
-                    events,
-                    new PendingTableChanges(approvals));
+            new WaiterServiceImpl(db, orders, orderItems, billingMock, events);
 
     Employee waiter = withId(new Employee());
     Reservation reservation = withId(new Reservation());
@@ -224,18 +217,6 @@ class WaiterQaReproTests {
                         eq("Ưu tiên đơn · Bàn A01"),
                         eq("Khách vội"),
                         any());
-    }
-
-    @Test
-    @DisplayName("Q&A 41: bàn ghép còn món chưa phục vụ thì không yêu cầu thanh toán")
-    void mergedBillWithUnservedItemsBlocksPayment() {
-        var session = openSession(waiter);
-        session.getBill().getSessions().add(session);
-        when(orderItems.existsByOrderSessionAndStatusIn(eq(session), any())).thenReturn(true);
-
-        assertThrows(
-                ApiException.class, () -> waiterService.requestPayment(session.getId(), waiter));
-        assertEquals(TableSession.Status.OPEN, session.getStatus());
     }
 
     @Test
