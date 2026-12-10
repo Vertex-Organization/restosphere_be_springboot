@@ -44,6 +44,12 @@ public class AdminRestaurantController {
         return service.uploadImage(CurrentUserService.idOf(jwt), kind, req);
     }
 
+    @DeleteMapping("/images/bubble/{index}")
+    public RestaurantProfileResponse removeBubble(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable int index) {
+        return service.removeBubble(CurrentUserService.idOf(jwt), index);
+    }
+
     @DeleteMapping("/images/{kind}")
     public RestaurantProfileResponse removeImage(
             @AuthenticationPrincipal Jwt jwt, @PathVariable String kind) {

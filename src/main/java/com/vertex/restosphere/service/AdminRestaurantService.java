@@ -14,4 +14,9 @@ public interface AdminRestaurantService {
     RestaurantProfileResponse uploadImage(UUID actorId, String kind, RestaurantImageRequest req);
 
     RestaurantProfileResponse removeImage(UUID actorId, String kind);
+
+    RestaurantProfileResponse removeBubble(UUID actorId, int index);
+
+    /** What the guest site shows: no login needed. */
+    RestaurantProfileResponse publicProfile();
 }

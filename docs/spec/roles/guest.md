@@ -18,7 +18,14 @@ Giao diện: `restophere-fe-web/src/components/sites/sea-crown/`.
 | Kết quả thanh toán cọc | `PaymentResultPage.tsx` | `POST /reservations/payment-status` |
 | Tra cứu / hủy đặt bàn | `ReservationStatusPage.tsx` | `POST /reservations/lookup`, `POST /reservations/cancel` |
 | Đăng ký thành viên | `MemberSignup.tsx` | `POST /customers/register` |
-| Trang chính sách | `LegalPage.tsx` | Nội dung tĩnh |
+| Trang chính sách | `LegalPage.tsx` | Nội dung tĩnh; email, tên, địa chỉ, hotline lấy từ `GET /storefront/restaurant` |
+| Trang nội dung | `ContentPageView.tsx`, `contentBody.ts` (đường dẫn `/{vi\|en}/pages/{slug}`) | `GET /storefront/pages/{slug}` (chỉ trang đã xuất bản; không có thì hiện "Không tìm thấy trang") |
+| Phần chung (đầu trang, chân trang) | `Shared.tsx`, `FooterPlayground.tsx`, `api/storefront/restaurantView.ts` | `GET /storefront/restaurant`, `GET /storefront/pages` |
+
+Đầu trang và chân trang đọc thông tin nhà hàng từ `GET /storefront/restaurant` (công khai, không cần đăng nhập):
+- Logo đầu trang là ảnh tròn 76px (56px trên điện thoại), không khung hay nền ép. Dùng logo cấu hình ở Admin › Thông tin nhà hàng; chưa có thì dùng logo cua đỏ mặc định `images/logo.png`. Không xử lý tách nền: ảnh tải lên có nền trong suốt thì hiện trong suốt.
+- Bong bóng rơi ở chân trang dùng ảnh bong bóng cấu hình (tối đa 6); chưa có thì dùng logo cấu hình, rồi tới logo mặc định.
+- Liên hệ (email, hotline, địa chỉ), giờ mở cửa và mạng xã hội lấy từ cấu hình; mục nào trống thì ẩn. Danh sách link ở chân trang gồm các trang nội dung đã xuất bản. Khối liên hệ trang Đặt tiệc cũng dùng email và hotline này.
 
 Mọi endpoint công khai trên đều có giới hạn tốc độ (`PublicRateLimiter`).
 

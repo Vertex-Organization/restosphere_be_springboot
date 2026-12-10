@@ -28,6 +28,11 @@ public class RestaurantSettings extends BaseEntity {
     private String tiktok;
     private String logoUrl;
     private String coverUrl;
+
+    /** Footer bubble images of the guest site, one URL per line (at most 6). */
+    @Column(length = 2000)
+    private String bubbleImageUrls;
+
     private boolean emailNotifications = true;
     private long revision;
 

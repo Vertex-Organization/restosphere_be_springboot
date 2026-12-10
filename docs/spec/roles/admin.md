@@ -15,7 +15,7 @@ Giao diện: `restophere-fe-web/src/pages/admin/`.
 | Tổng quan | `AdminDashboardPage.tsx` | Tổng hợp từ các API bên dưới |
 | Nhân viên | `AdminUsersPage.tsx` | `GET /admin/employees`, `POST /admin/employees`, `PATCH /admin/employees/{id}/status` |
 | Vai trò | `AdminRolesPage.tsx` | `PATCH /admin/employees/{id}/role` |
-| Thông tin nhà hàng | `AdminRestaurantPage.tsx` | `GET/PUT /admin/restaurant`, `POST/DELETE /admin/restaurant/images/{logo\|cover}` |
+| Thông tin nhà hàng | `AdminRestaurantPage.tsx` | `GET/PUT /admin/restaurant`, `POST/DELETE /admin/restaurant/images/{logo\|cover}`, `POST /admin/restaurant/images/bubble`, `DELETE /admin/restaurant/images/bubble/{index}` |
 | Cài đặt hệ thống | `AdminSettingsPage.tsx`, `DiscountLimitsCard.tsx` | `GET/PUT /admin/settings`, `GET/PUT /admin/settings/reservation-rules`, `GET/POST/DELETE /admin/settings/closed-days`, `GET/PUT /admin/settings/discount-limits` |
 | Nhật ký quản trị | `AdminAuditLogsPage.tsx` | `GET /admin/audit-logs` |
 | Nội dung trang web | `AdminContentPage.tsx` | `GET/POST/PUT/PATCH/DELETE /storefront/manage/pages` (ADMIN); khách đọc `GET /storefront/pages`, `/pages/{slug}` **[ĐÃ LÀM, T22]** |
@@ -37,7 +37,9 @@ Cùng điều kiện như khóa tài khoản. Ghi `ROLE_CHANGED`. Người dùng
 ### 3.4 Cập nhật thông tin nhà hàng
 Tên (2–150 ký tự), địa chỉ, điện thoại, email, mô tả, giờ mở cửa, mạng xã hội (phải bắt đầu bằng `https://`), logo và ảnh bìa (lưu trên Cloudinary). Ghi `RESTAURANT_UPDATED`.
 
-**Lưu ý:** giờ mở cửa là chuỗi tự do nhưng hệ thống đặt bàn đọc theo mẫu `HH:mm - HH:mm`. Nhập sai mẫu thì đặt bàn **không giới hạn giờ**.
+**Giờ mở cửa:** để trống hoặc phải chứa một khoảng `giờ mở - giờ đóng` mà hệ thống đặt bàn đọc được, ví dụ `10:00 - 22:00`, `9h30 – 23h00`, đóng qua đêm `18:00 - 02:00`. Giờ mở dưới 24, giờ đóng tới 24:00, phút dưới 60. Sai mẫu thì backend trả 400 kèm hướng dẫn, web chặn trước khi lưu (`api/admin/restaurantRules.ts`). Đặt bàn đọc khoảng đầu tiên trong chuỗi; để trống thì không giới hạn giờ.
+
+**Ảnh bong bóng chân trang:** tối đa 6 ảnh (PNG, JPG, WebP, tối đa 5 MB), lưu ngay khi tải lên, gỡ theo vị trí. Cột `restaurant_settings.bubble_image_urls` (migration V16, mỗi dòng một URL). Ảnh thứ 7 bị từ chối 400. Mỗi lần thêm/gỡ ghi `RESTAURANT_UPDATED`. Chưa có ảnh thì trang khách dùng logo. Ảnh vuông nền trong suốt hiển thị đẹp nhất; hệ thống không tự tách nền.
 
 ### 3.5 Cài đặt hệ thống
 | Nhóm | Trường | Giới hạn |
@@ -86,7 +88,7 @@ Admin không gửi và không nhận thông báo nghiệp vụ.
 | # | Mô tả |
 | --- | --- |
 | A1 | **Không có chức năng đổi mật khẩu**, cả cho nhân viên tự đổi lẫn admin đặt lại. Không sửa được họ tên, email, số điện thoại sau khi tạo. |
-| A2 | ~~Trang "Nội dung" và "Banner" lưu `localStorage`~~ Đã sửa (T22): lưu server (`V50__storefront_content.sql`), web gọi API. Giao diện khách chưa nối vào dữ liệu này. | |
+| A2 | ~~Trang "Nội dung" và "Banner" lưu `localStorage`~~ Đã sửa (T22): lưu server (`V50__storefront_content.sql`), web gọi API. Giao diện khách đã nối: banner ở trang chủ, trang nội dung ở `/pages/{slug}` và link chân trang (10/12, lần 2). | |
 | A3 | Thêm ngày nghỉ không xử lý đơn đã đặt (mục 3.7). |
-| A4 | Giờ mở cửa nhập sai mẫu thì đặt bàn không bị giới hạn giờ, không có cảnh báo (mục 3.4). |
+| A4 | ~~Giờ mở cửa nhập sai mẫu thì đặt bàn không bị giới hạn giờ, không có cảnh báo~~ Đã sửa (10/12, lần 2): backend và web kiểm mẫu (mục 3.4). Dữ liệu cũ sai mẫu vẫn giữ tới lần lưu kế tiếp. |
 | A5 | Một số con số vẫn cứng trong code: thời lượng ngồi 120 phút, hạn cọc (15 phút web; 24 giờ hoặc giờ hẹn − 2 giờ cho điện thoại/quầy), check-in sớm 60 phút, đoàn lớn 20 khách / 24 giờ. Admin không chỉnh được. |

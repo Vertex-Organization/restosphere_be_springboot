@@ -61,7 +61,8 @@ public class SecurityConfig {
                                                 "/api/v1/storefront/banners",
                                                 "/api/v1/storefront/pages",
                                                 "/api/v1/storefront/pages/*",
-                                                "/api/v1/storefront/menu-meta")
+                                                "/api/v1/storefront/menu-meta",
+                                                "/api/v1/storefront/restaurant")
                                         .permitAll()
                                         .requestMatchers(
                                                 HttpMethod.GET, "/api/v1/reservations/settings")

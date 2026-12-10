@@ -33,6 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminRestaurantServiceImpl implements AdminRestaurantService {
 
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    static final int MAX_BUBBLES = 6;
+    static final String HOURS_HINT =
+            "Giờ mở cửa phải có dạng giờ mở - giờ đóng, ví dụ 10:00 - 22:00 (đóng qua đêm ghi 18:00 - 02:00).";
 
     private record Field(
             String name,
@@ -142,19 +145,54 @@ public class AdminRestaurantServiceImpl implements AdminRestaurantService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public RestaurantProfileResponse publicProfile() {
+        return RestaurantProfileResponse.from(store.lock());
+    }
+
+    @Override
     public RestaurantProfileResponse uploadImage(
             UUID actorId, String kind, RestaurantImageRequest req) {
-        String field = imageField(kind);
+        boolean bubble = kind.equals("bubble");
+        String field = bubble ? "bubbleImageUrls" : imageField(kind);
         RestaurantSettings settings = store.lock();
         Employee actor = currentUser.require(actorId, Role.ADMIN);
+        List<String> bubbles = RestaurantProfileResponse.bubbles(settings.getBubbleImageUrls());
+        if (bubble && bubbles.size() >= MAX_BUBBLES) {
+            throw invalid("Chỉ được tối đa " + MAX_BUBBLES + " ảnh bong bóng.");
+        }
         if (!imageStorage.isEnabled()) {
             throw new ApiException(
                     HttpStatus.SERVICE_UNAVAILABLE, "Image upload is not configured");
         }
         byte[] bytes = Base64ImageDecoder.decode(req.contentType(), req.data());
-        String url = imageStorage.uploadRestaurantImage(kind, bytes);
-        setImage(settings, kind, url);
+        // Each bubble keeps its own file; logo and cover overwrite theirs.
+        String url =
+                imageStorage.uploadRestaurantImage(
+                        bubble ? "bubble-" + UUID.randomUUID() : kind, bytes);
+        if (bubble) {
+            List<String> next = new ArrayList<>(bubbles);
+            next.add(url);
+            settings.setBubbleImageUrls(String.join("\n", next));
+        } else {
+            setImage(settings, kind, url);
+        }
         audit(actor, settings, field);
+        return RestaurantProfileResponse.from(settings);
+    }
+
+    @Override
+    public RestaurantProfileResponse removeBubble(UUID actorId, int index) {
+        RestaurantSettings settings = store.lock();
+        Employee actor = currentUser.require(actorId, Role.ADMIN);
+        List<String> next =
+                new ArrayList<>(RestaurantProfileResponse.bubbles(settings.getBubbleImageUrls()));
+        if (index < 0 || index >= next.size()) {
+            throw invalid("Không tìm thấy ảnh bong bóng này.");
+        }
+        next.remove(index);
+        settings.setBubbleImageUrls(next.isEmpty() ? null : String.join("\n", next));
+        audit(actor, settings, "bubbleImageUrls");
         return RestaurantProfileResponse.from(settings);
     }
 
@@ -213,10 +251,30 @@ public class AdminRestaurantServiceImpl implements AdminRestaurantService {
         if (f.name().equals("email") && !EMAIL.matcher(value).matches()) {
             throw invalid("email is invalid");
         }
+        if (f.name().equals("openingHours") && !validOpeningHours(value)) {
+            throw invalid(HOURS_HINT);
+        }
         if (f.link() && !value.startsWith("https://")) {
             throw invalid(f.name() + " must start with https://");
         }
         return value;
+    }
+
+    /**
+     * The booking rules read the first "HH:mm - HH:mm" range; anything else would silently lift the
+     * limit.
+     */
+    static boolean validOpeningHours(String text) {
+        var m = ReservationWorkflowImpl.HOURS.matcher(text);
+        if (!m.find()) return false;
+        int openHour = Integer.parseInt(m.group(1)), openMinute = Integer.parseInt(m.group(2));
+        int closeHour = Integer.parseInt(m.group(3)), closeMinute = Integer.parseInt(m.group(4));
+        return openHour < 24
+                && closeHour <= 24
+                && openMinute < 60
+                && closeMinute < 60
+                && !(closeHour == 24 && closeMinute > 0)
+                && ReservationWorkflowImpl.openingMinutes(text) != null;
     }
 
     private static ApiException invalid(String message) {

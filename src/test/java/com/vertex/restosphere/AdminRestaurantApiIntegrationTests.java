@@ -81,6 +81,7 @@ class AdminRestaurantApiIntegrationTests {
         s.setTiktok(original.getTiktok());
         s.setLogoUrl(original.getLogoUrl());
         s.setCoverUrl(original.getCoverUrl());
+        s.setBubbleImageUrls(original.getBubbleImageUrls());
         settingsRepo.save(s);
         cleanUsers();
     }
@@ -113,7 +114,8 @@ class AdminRestaurantApiIntegrationTests {
                         "instagram",
                         "tiktok",
                         "logoUrl",
-                        "coverUrl");
+                        "coverUrl",
+                        "bubbleImageUrls");
         assertThat(json.values()).doesNotContainNull();
     }
 
@@ -199,6 +201,32 @@ class AdminRestaurantApiIntegrationTests {
         mockMvc.perform(get(URL).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(r -> assertThat(r.getResponse().getContentAsString()).isEqualTo(before));
         assertThat(auditLogs.count()).isZero();
+    }
+
+    @Test
+    void openingHoursMustBeARangeTheBookingRulesCanRead() throws Exception {
+        String token = bearer(ADMIN_EMAIL);
+        for (String value :
+                new String[] {
+                    "mở cả ngày", "10h - 22h", "25:00 - 26:00", "10:00 - 22:75", "10:00"
+                }) {
+            Map<String, String> body = profile();
+            body.put("openingHours", value);
+            putProfile(token, body)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(
+                            jsonPath("$.detail")
+                                    .value(org.hamcrest.Matchers.containsString("10:00 - 22:00")));
+        }
+        assertThat(settingsRepo.findBySingletonKey(1).orElseThrow().getOpeningHours())
+                .isEqualTo(original.getOpeningHours());
+
+        for (String value :
+                new String[] {"10:00 - 22:00", "Thứ 2 - CN: 9h30 – 23h00", "18:00 - 02:00"}) {
+            Map<String, String> body = profile();
+            body.put("openingHours", value);
+            putProfile(token, body).andExpect(status().isOk());
+        }
     }
 
     @Test

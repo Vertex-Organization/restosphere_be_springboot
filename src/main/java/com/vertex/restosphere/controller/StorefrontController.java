@@ -3,6 +3,8 @@ package com.vertex.restosphere.controller;
 import com.vertex.restosphere.dto.response.BannerResponse;
 import com.vertex.restosphere.dto.response.ContentPageResponse;
 import com.vertex.restosphere.dto.response.MenuItemMetaResponse;
+import com.vertex.restosphere.dto.response.RestaurantProfileResponse;
+import com.vertex.restosphere.service.AdminRestaurantService;
 import com.vertex.restosphere.service.StorefrontContentService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -20,6 +22,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class StorefrontController {
 
     private final StorefrontContentService service;
+    private final AdminRestaurantService restaurant;
+
+    /** Name, contact, social links, opening hours, logo and footer bubbles for the guest site. */
+    @GetMapping("/restaurant")
+    public RestaurantProfileResponse restaurant() {
+        return restaurant.publicProfile();
+    }
 
     @GetMapping("/banners")
     public List<BannerResponse> banners() {
