@@ -163,8 +163,8 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T18. Xếp bàn không trùng khách đang ngồi (Thái) — lỗi #8, #9 [ĐỀ XUẤT, chưa ai phản đối]
 - **Vấn đề:** tự xếp bàn cho đơn đặt chỉ xét các đơn đặt khác, bỏ qua khách vãng lai đang ngồi; mở bàn vãng lai chỉ chặn khi có đơn CONFIRMED, bỏ qua đơn PENDING đã gán bàn.
 - **Code:** `ReservationWorkflowImpl` (tự xếp bàn, kiểm tra trùng), `TableOpener`, `WaiterServiceImpl` hoặc `WaiterTableServiceImpl` (mở bàn vãng lai).
-- **Việc:** khi xếp bàn, coi bàn đang có phiên chưa CLOSED hoặc đang CLEANING là bận trong khoảng giờ hẹn; khi mở bàn vãng lai, chặn nếu có đơn PENDING hoặc CONFIRMED đã gán bàn đó sắp tới trong `holdMinutes`. Viết test tái hiện trước.
-- **Xong khi:** test: bàn có khách ngồi không được xếp cho đơn đến sau 10 phút; bàn gán cho đơn PENDING không mở vãng lai được; `./mvnw test` xanh.
+- **Việc:** khi xếp bàn, coi bàn đang có phiên chưa CLOSED hoặc đang CLEANING là bận trong khoảng giờ hẹn; khi mở bàn vãng lai, chặn nếu có đơn PENDING hoặc CONFIRMED đã gán bàn đó sắp tới trong 120 + `bufferMinutes` phút (đã chốt giữ cửa sổ hiện có, không thu về `holdMinutes`). Viết test tái hiện trước.
+- **Xong khi:** test: bàn có khách ngồi không được xếp cho đơn đến sau 10 phút; bàn gán cho đơn PENDING không mở vãng lai được; `./mvnw test` xanh. **[ĐÃ LÀM, T18]** `TableOccupancyConflictTests`; `ReservationWorkflowImpl.occupied/unavailable`, `WaiterTableServiceImpl.HOLDING` thêm PENDING.
 
 ### T19. Đổi mật khẩu — [ĐÃ CHỐT: KHÔNG LÀM giai đoạn này, chỉ giữ lại để sau]
 - **Vấn đề:** nhân viên không tự đổi mật khẩu được; mật khẩu cấp sẵn dùng mãi.

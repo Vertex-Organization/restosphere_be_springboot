@@ -141,7 +141,7 @@ Mọi trường hợp **cọc lớn hơn tổng hóa đơn** (khách bỏ bớt 
 | Khu chưa gán vùng thì không tạo được bàn | `slotLimit` |
 | Mã bàn duy nhất | `uq_restaurant_tables_code` |
 | Mỗi bàn chỉ một phiên mở | unique index `uq_table_sessions_open_per_table` |
-| Khách vãng lai không được mở bàn có đơn CONFIRMED trong 120 + `bufferMinutes` phút tới | `WaiterTableServiceImpl.block` |
+| Khách vãng lai không được mở bàn có đơn PENDING, CONFIRMED hoặc ARRIVED đã gán bàn trong 120 + `bufferMinutes` phút tới **[ĐÃ LÀM, T18]**. Tự xếp bàn cho đơn đặt coi bàn đang có phiên chưa đóng hoặc đang dọn là bận nếu giờ hẹn nằm trong 120 + `bufferMinutes` phút tới | `WaiterTableServiceImpl.block`, `ReservationWorkflowImpl.autoAssign` |
 | Nhiều bàn cho một nhóm: tổng ghế ≥ số khách và mỗi bàn ít nhất 1 khách | `fits`, `requireSeats` |
 | Waiter có khu chỉ mở/nhận bàn trong khu; waiter không gán khu nhận được mọi bàn. **[ĐÃ CHỐT]** đơn nhiều bàn: kiểm tra khu ở bàn đầu tiên, nhận một lần cả hóa đơn, một waiter cho cả nhóm | `accept`, `block` |
 

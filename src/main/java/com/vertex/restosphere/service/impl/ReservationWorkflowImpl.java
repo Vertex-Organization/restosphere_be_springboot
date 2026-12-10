@@ -936,6 +936,15 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             throw ApiException.conflict("Bàn đã có lịch khác trùng khung giờ này.");
     }
 
+    // A table is also busy while guests sit at it (open session) or it is still being cleaned,
+    // until one sitting plus the buffer from now; later bookings are not affected.
+    private boolean occupied(RestaurantTable table, Instant start) {
+        long buffer = db.lock().getBufferMinutes() * 60L;
+        var freeAt = Instant.now().plusSeconds(SITTING_MINUTES * 60L + buffer);
+        if (!start.isBefore(freeAt)) return false;
+        return table.getStatus() == TableStatus.CLEANING || hasOpenSession(table);
+    }
+
     private boolean clashes(Reservation r, RestaurantTable table, Instant start, Instant end) {
         long buffer = db.lock().getBufferMinutes() * 60L;
         return db
@@ -950,6 +959,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         start.minusSeconds(buffer))
                 .stream()
                 .anyMatch(a -> !a.getReservation().equals(r));
+    }
+
+    private boolean unavailable(Reservation r, RestaurantTable table, Instant start, Instant end) {
+        return clashes(r, table, start, end) || occupied(table, start);
     }
 
     // The smallest single table that seats everyone; otherwise the fewest free tables of one area.
@@ -970,7 +983,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                                 TableStatus.OUT_OF_SERVICE);
         var free =
                 candidates.stream()
-                        .filter(t -> !clashes(r, t, r.getStartsAt(), r.getEndsAt()))
+                        .filter(t -> !unavailable(r, t, r.getStartsAt(), r.getEndsAt()))
                         .toList();
         var single = free.stream().filter(t -> t.getCapacity() >= guests).findFirst();
         if (single.isPresent()) {

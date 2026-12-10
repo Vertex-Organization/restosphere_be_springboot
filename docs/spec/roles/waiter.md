@@ -28,7 +28,7 @@ Các lệnh khác: `request-cancel` (hủy món), `request-priority` (ưu tiên 
 ## 3. Luồng nghiệp vụ
 
 ### 3.1 Mở bàn khách vãng lai
-**Điều kiện cho mỗi bàn chọn:** cùng khu với waiter (hoặc waiter không gán khu); bàn không tạm ngưng; bàn AVAILABLE, không có phiên mở; không có đơn CONFIRMED bắt đầu trong 120 + `bufferMinutes` phút tới. Tổng ghế ≥ số khách; số khách ≥ số bàn; không chọn trùng bàn.
+**Điều kiện cho mỗi bàn chọn:** cùng khu với waiter (hoặc waiter không gán khu); bàn không tạm ngưng; bàn AVAILABLE, không có phiên mở; không có đơn PENDING, CONFIRMED hoặc ARRIVED đã gán bàn bắt đầu trong 120 + `bufferMinutes` phút tới **[ĐÃ LÀM, T18]**. Tổng ghế ≥ số khách; số khách ≥ số bàn; không chọn trùng bàn.
 **Thao tác:** chọn bàn, nhập số khách, tên khách (không bắt buộc).
 **Kết quả:** một hóa đơn mới chung cho các bàn; mỗi bàn một phiên `OPEN` do chính waiter này phụ trách; bàn `OCCUPIED`.
 **⚠ CHƯA ĐÁP ỨNG (lỗi #9):** đơn đặt PENDING đã gán bàn không chặn mở bàn vãng lai.

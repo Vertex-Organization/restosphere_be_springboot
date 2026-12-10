@@ -178,14 +178,17 @@ class WaiterOpenTableApiIntegrationTests {
     }
 
     @Test
-    void pendingOrCancelledBookingsDoNotBlockATable() throws Exception {
+    void pendingBookingBlocksATableButCancelledOnesDoNot() throws Exception {
         var pending = table(mine, 4);
         var cancelled = table(mine, 4);
+        var farPending = table(mine, 4);
         booking(pending, 30, Reservation.Status.PENDING);
         booking(cancelled, 30, Reservation.Status.CANCELLED);
+        booking(farPending, 6 * 60, Reservation.Status.PENDING);
 
-        ok(post(waiterToken, OPEN, json(List.of(pending), 2, null)));
+        assertCode(post(waiterToken, OPEN, json(List.of(pending), 2, null)), 409, "TABLE_RESERVED");
         ok(post(waiterToken, OPEN, json(List.of(cancelled), 2, null)));
+        ok(post(waiterToken, OPEN, json(List.of(farPending), 2, null)));
     }
 
     @Test

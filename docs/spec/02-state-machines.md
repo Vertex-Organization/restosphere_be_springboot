@@ -75,7 +75,7 @@ Entity: `entity/RestaurantTable.java`, enum `common/enums/TableStatus.java`.
 
 | Từ → Đến | Ai kích hoạt | Điều kiện | Thông báo |
 | --- | --- | --- | --- |
-| AVAILABLE → OCCUPIED | Waiter (mở bàn vãng lai), Lễ tân (check-in), Waiter (đổi/tách sang bàn này) | Không có phiên mở. Với khách vãng lai: đúng khu của waiter, không có đơn CONFIRMED trong 2 giờ 15 phút tới. Không thể đặt OCCUPIED bằng tay. | (xem check-in) |
+| AVAILABLE → OCCUPIED | Waiter (mở bàn vãng lai), Lễ tân (check-in), Waiter (đổi/tách sang bàn này) | Không có phiên mở. Với khách vãng lai: đúng khu của waiter, không có đơn PENDING hoặc CONFIRMED đã gán bàn trong 2 giờ 15 phút tới **[ĐÃ LÀM, T18]**. Không thể đặt OCCUPIED bằng tay. | (xem check-in) |
 | OCCUPIED → CLEANING | Hệ thống | Bill PAID, hoặc waiter đổi bàn (bàn cũ sang CLEANING) | Waiter (`PAYMENT`) |
 | CLEANING → AVAILABLE | Waiter (`clean`, phải xác nhận) | Phiên cuối của bàn đã CLOSED | Lễ tân (`TABLE_READY`) |
 | CLEANING → OCCUPIED | Hệ thống | Quản lý duyệt hủy giao dịch và bàn chưa có khách mới | (không có) |
