@@ -38,7 +38,7 @@ Mọi con số có thể chỉnh được đều nằm trong bảng `restaurant_
 - Điện thoại / tại quầy: hạn = sớm hơn trong hai mốc "tạo + 24 giờ" và "giờ hẹn − 2 giờ", nhưng ít nhất 15 phút kể từ lúc tạo.
 - Khi lễ tân bấm "chuyển thu ngân thu cọc tiền mặt": hạn mới = muộn hơn trong (hạn hiện tại) và (lúc bấm + 30 phút). Không bao giờ rút ngắn hạn đang có.
 
-**[QUYẾT ĐỊNH CẦN SỬA CODE] Sửa đặt bàn phải tính lại cọc** nếu đơn còn PENDING và chưa trả cọc. Đơn đã trả cọc thì giữ nguyên số cọc.
+**Sửa đặt bàn tính lại cọc [ĐÃ LÀM, T2]** nếu đơn còn PENDING và chưa trả cọc (số tiền và hạn cọc; link payOS cũ bị hủy khi số tiền đổi, không tự tạo link mới). Đơn đã trả cọc thì giữ nguyên số cọc. Đơn CONFIRMED không đổi được danh sách món đặt trước.
 
 ## 2b. Món đặt trước
 
@@ -52,7 +52,7 @@ Chi tiết ở `05-preorder-design.md`. Các dòng ghi **đã chốt** là đã 
 | Bếp thấy đơn đặt trước | Đơn CONFIRMED trong 3 giờ tới | |
 | Cọc món đặt trước | 100% tiền món (**đã chốt**) | `depositRatePercent` (đổi mặc định) |
 | Giá món đặt trước | Giá lúc đặt; không sửa số lượng tại bàn, gọi thêm thì tính giá hiện tại | |
-| Sau CONFIRMED | Không bớt món đặt trước (**đã chốt**); đổi giờ được nếu món còn WAITING | |
+| Sau CONFIRMED | Không đổi danh sách món đặt trước: không thêm, không bớt, không đổi số lượng (**đã chốt**); đổi giờ được nếu mọi món còn WAITING | |
 | Món đặt trước bị bếp từ chối / hết | Không tính tiền; phần cọc tương ứng trừ vào hóa đơn, dư thì hoàn (**đã chốt**) | |
 | Khách không đến | Món đã làm bỏ, cọc không hoàn | |
 

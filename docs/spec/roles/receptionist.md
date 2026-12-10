@@ -53,7 +53,7 @@ Giao diện: mobile `restosphere-fe-mobile/src/app/reception/`. Mọi lệnh g�
 ### 3.5 Sửa (`edit`)
 **Điều kiện:** đơn PENDING hoặc CONFIRMED. Đơn CONFIRMED phải giữ ít nhất một bàn.
 **Thao tác:** sửa thông tin khách, giờ, số khách, khu, món đặt trước, bàn. Đổi giờ thì kiểm tra lại giờ mở cửa, ngày nghỉ, sức chứa.
-**⚠ CHƯA ĐÁP ỨNG (lỗi #6):** sửa món đặt trước hoặc số khách **không tính lại cọc**.
+**Cọc:** đơn PENDING chưa trả cọc được tính lại số tiền và hạn cọc sau khi sửa; link payOS cũ bị hủy nếu số tiền đổi (lễ tân tạo link mới). Đơn đã trả cọc giữ nguyên số cọc. Đơn CONFIRMED không đổi được danh sách món đặt trước; đổi giờ chỉ khi mọi món còn WAITING.
 
 ### 3.6 Gán bàn (`assign`)
 **Điều kiện:** đơn PENDING hoặc CONFIRMED; bàn cùng khu khách chọn (nếu có), khu đang mở, bàn không tạm ngưng; tổng ghế ≥ số khách; nhiều bàn thì mỗi bàn ít nhất 1 khách; không trùng lịch với đơn khác (tính cả khoảng đệm).
@@ -68,7 +68,7 @@ Giao diện: mobile `restosphere-fe-mobile/src/app/reception/`. Mọi lệnh g�
 ### 3.7b Món đặt trước **[QUY TẮC ĐÃ CHỐT, THIẾT KẾ CHỜ CHỐT]**
 Khách đặt trước đến nơi là món đã sẵn sàng (`../05-preorder-design.md`). Với lễ tân:
 - Trước khi đơn CONFIRMED: sửa món tự do, hệ thống tính lại cọc.
-- Sau khi CONFIRMED: **không bớt món đặt trước (đã chốt)**, vì bếp đã giữ nguyên liệu; đổi giờ được nếu bếp chưa bắt đầu làm.
+- Sau khi CONFIRMED: **không đổi danh sách món đặt trước (đã chốt): không thêm, không bớt, không đổi số lượng**, vì bếp đã giữ nguyên liệu; muốn gọi thêm thì khách gọi tại bàn. Đổi giờ được nếu mọi món còn WAITING.
 - Chi tiết đơn hiện trạng thái bếp của từng món (chờ, đang làm, xong, bị từ chối).
 - Nhận `PREORDER_READY`, `PREORDER_REJECTED` (gọi báo khách), `PREORDER_WAITING` (khách trễ, món đã xong).
 - Check-in tự chuyển món sang bàn đầu tiên, waiter được báo có món sẵn sàng để bưng.
@@ -120,7 +120,6 @@ Lễ tân đổi được trạng thái bàn (trừ sang OCCUPIED) khi bàn khô
 
 | # | Mô tả | Lỗi |
 | --- | --- | --- |
-| R2 | Sửa đơn không tính lại cọc | #6 |
 | R3 | Đơn PENDING không bao giờ hết hạn | #7 |
 | R4 | Gán bàn / tự xếp không xét khách vãng lai đang ngồi | #8 |
 | R5 | Đơn đã cọc không có đường xử lý khi nhà hàng muốn từ chối | Hoàn cọc **[CHỜ CHỐT]** |

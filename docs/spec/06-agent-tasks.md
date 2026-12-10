@@ -71,7 +71,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T2. Tính lại cọc khi sửa, khóa bớt món sau xác nhận (Thái) — lỗi #6, P6
 - **Docs:** `05-preorder-design.md` mục 3.6, `roles/receptionist.md` mục 3.5, 3.7b.
 - **Code:** `ReservationWorkflowImpl.command` case `edit`, `replaceItems`, `requireDepositForPreorder`.
-- **Việc:** đơn PENDING chưa trả cọc: sửa xong thì tính lại cọc và hạn cọc, hủy link payOS cũ nếu số tiền đổi. Đơn CONFIRMED: từ chối mọi thay đổi làm **bớt** món đặt trước (bớt số lượng hoặc xóa dòng) với thông báo tiếng Việt; đổi giờ chỉ khi mọi món còn WAITING.
+- **Việc:** đơn PENDING chưa trả cọc: sửa xong thì tính lại cọc và hạn cọc, hủy link payOS cũ nếu số tiền đổi. Đơn CONFIRMED: từ chối mọi thay đổi danh sách món đặt trước (thêm, bớt, đổi số lượng) với thông báo tiếng Việt nói rõ muốn gọi thêm thì gọi tại bàn; gửi lại đúng danh sách cũ thì chấp nhận và không đặt lại trạng thái bếp, giá lúc đặt; đổi giờ chỉ khi mọi món còn WAITING. Chỉ kiểm tra còn bán với món mới thêm.
 - **Xong khi:** test cho cả 3 trường hợp; `./mvnw test` xanh.
 
 ### T3. Đơn PENDING quá giờ tự hủy (Thái) — lỗi #7

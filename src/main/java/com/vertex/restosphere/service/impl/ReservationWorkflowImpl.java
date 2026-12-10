@@ -222,6 +222,14 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     }
 
     void requireDepositForPreorder(Reservation r) {
+        var deposit = depositFor(r);
+        if (deposit.signum() <= 0) return;
+        r.setDepositAmount(deposit);
+        r.setDepositDueAt(depositDueAt(r, Instant.now()));
+    }
+
+    // Zero when the booking needs no deposit.
+    private BigDecimal depositFor(Reservation r) {
         var subtotal =
                 db
                         .query(
@@ -238,9 +246,59 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                                 .movePointLeft(2));
         if (r.getGuestCount() >= s.getGroupGuestThreshold())
             deposit = deposit.max(BigDecimal.valueOf(s.getGroupDepositAmount()));
-        if (deposit.signum() <= 0) return;
-        r.setDepositAmount(deposit);
-        r.setDepositDueAt(depositDueAt(r, Instant.now()));
+        return deposit;
+    }
+
+    // An unpaid PENDING booking follows its preorder: new amount, new due time, and the old payOS
+    // link is dropped when the amount changed (reception makes a new one). A paid deposit stays.
+    private void recalculateDeposit(Reservation r, Instant oldStart) {
+        if (r.getStatus() != Reservation.Status.PENDING || paidDeposit(r)) return;
+        var old = r.getDepositAmount();
+        var wanted = depositFor(r);
+        var next = wanted.signum() > 0 ? wanted : null;
+        boolean same = old == null ? next == null : next != null && old.compareTo(next) == 0;
+        if (!same) links.cancelDepositLink(r, "Đổi số tiền cọc");
+        r.setDepositAmount(next);
+        if (next == null) {
+            r.setDepositDueAt(null);
+            return;
+        }
+        var fresh = depositDueAt(r, Instant.now());
+        if (!same || old == null) r.setDepositDueAt(fresh);
+        else if (!oldStart.equals(r.getStartsAt()) && fresh.isAfter(r.getDepositDueAt()))
+            r.setDepositDueAt(fresh);
+    }
+
+    // After CONFIRMED the kitchen plans around the preorder: the list may not change at all.
+    // Guests who want more order at the table. Notes of the lines are not edited here.
+    private void requireSamePreorder(Reservation r, Map<String, Object> input) {
+        var wanted = new HashMap<String, BigDecimal>();
+        for (var line : lines(input, "preorder")) {
+            var quantity = number(line, "quantity");
+            validateQuantity(quantity);
+            wanted.merge(required(line, "menuItemId", 100), quantity, BigDecimal::add);
+        }
+        var current = new HashMap<String, BigDecimal>();
+        for (var i : db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r))
+            current.merge(id(i.getMenuItem()), i.getQuantity(), BigDecimal::add);
+        boolean same =
+                wanted.keySet().equals(current.keySet())
+                        && wanted.entrySet().stream()
+                                .allMatch(e -> e.getValue().compareTo(current.get(e.getKey())) == 0);
+        if (!same)
+            throw ApiException.conflict(
+                    "Đơn đã xác nhận không đổi được món đặt trước (thêm, bớt hay đổi số lượng) vì"
+                            + " bếp đã chuẩn bị. Khách muốn gọi thêm món thì gọi tại bàn.");
+    }
+
+    private void requireItemsWaiting(Reservation r) {
+        boolean started =
+                db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r)
+                        .stream()
+                        .anyMatch(i -> i.getStatus() != ReservationItem.Status.WAITING);
+        if (started)
+            throw ApiException.conflict(
+                    "Không đổi được giờ hẹn vì bếp đã bắt đầu hoặc đã xử lý món đặt trước.");
     }
 
     // Web guests pay on the spot (15 min). Phone/counter guests may pay later: the earlier of
@@ -366,6 +424,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         String dateField = text(input, "startsAt").isEmpty() ? "date" : "startsAt";
         if (moved && start.isBefore(Instant.now().minusSeconds(60)))
             throw invalid(dateField, "Không đặt bàn vào thời điểm đã qua.");
+        if (moved && r.getStatus() == Reservation.Status.CONFIRMED) requireItemsWaiting(r);
         if (moved) requireWithinBookingWindow(start, dateField);
         if (moved) requireOpenDay(start, dateField);
         if (web
@@ -464,15 +523,24 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     }
 
     void replaceItems(Reservation r, Map<String, Object> input, boolean web) {
+        var kept = new HashSet<String>();
         if (r.getId() != null)
-            db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r)
-                    .forEach(db::remove);
+            for (var old :
+                    db.query(
+                            ReservationItem.class,
+                            "from ReservationItem i where i.reservation=?1",
+                            r)) {
+                kept.add(id(old.getMenuItem()));
+                db.remove(old);
+            }
         String field = web ? "items" : "preorder";
         try {
             for (var line : lines(input, field)) {
                 var menu =
                         db.get(MenuItem.class, required(line, web ? "dishId" : "menuItemId", 100));
-                if (menu.getStatus() != MenuItemStatus.AVAILABLE || !menu.getCategory().isVisible())
+                if (!kept.contains(id(menu))
+                        && (menu.getStatus() != MenuItemStatus.AVAILABLE
+                                || !menu.getCategory().isVisible()))
                     throw ApiException.conflict("Có món đặt trước đã hết hoặc ngừng bán.");
                 var quantity = number(line, "quantity");
                 validateQuantity(quantity);
@@ -886,8 +954,14 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             case "edit" -> {
                 require(r, Reservation.Status.PENDING, Reservation.Status.CONFIRMED);
                 var input = object(c, "input");
+                boolean confirmed = r.getStatus() == Reservation.Status.CONFIRMED;
+                if (confirmed) requireSamePreorder(r, input);
+                var oldStart = r.getStartsAt();
                 fill(r, input, false);
-                replaceItems(r, input, false);
+                if (!confirmed) {
+                    replaceItems(r, input, false);
+                    recalculateDeposit(r, oldStart);
+                }
                 var tableIds = tableIds(input);
                 if (!tableIds.isEmpty()) assign(r, tableIds);
                 else if (r.getStatus() == Reservation.Status.CONFIRMED)

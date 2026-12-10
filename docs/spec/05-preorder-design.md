@@ -63,11 +63,11 @@ WAITING ──bếp bắt đầu──► PREPARING ──bếp xong──► RE
 - Khách không đến (NO_SHOW sau `noShowMinutes`): món chưa làm → CANCELLED; món đã làm thì bỏ. Cọc không hoàn (đã có trong chính sách).
 
 ### 3.6 Hết món, sửa đơn, và cọc
-- **Trước khi CONFIRMED (chưa trả cọc):** lễ tân sửa món tự do, **hệ thống tính lại cọc** (sửa luôn lỗi #6).
-- **Sau khi CONFIRMED:**
-  - **Không bớt món đặt trước** qua lễ tân **[ĐÃ CHỐT]**. Khách đổi ý thì báo tại bàn; món đã làm vẫn tính tiền.
+- **Trước khi CONFIRMED (chưa trả cọc) [ĐÃ LÀM, T2]:** lễ tân sửa món tự do, **hệ thống tính lại cọc và hạn cọc** (lỗi #6). Nếu số tiền cọc đổi thì link payOS cũ bị hủy; hệ thống **không** tự tạo link mới, lễ tân bấm "tạo link thu cọc" lại. Xóa hết món thì không còn cọc. Đơn PENDING đã trả cọc thì giữ nguyên số cọc.
+- **Sau khi CONFIRMED [ĐÃ CHỐT, T2]:** **không đổi danh sách món đặt trước qua lễ tân**: không thêm, không bớt, không đổi số lượng. Lễ tân vẫn gửi được form sửa nếu danh sách món giữ nguyên (dòng món, trạng thái bếp, giá lúc đặt không bị đặt lại); đổi danh sách thì bị từ chối với thông báo nói rõ muốn gọi thêm thì gọi tại bàn. Khách đổi ý thì báo tại bàn; món đã làm vẫn tính tiền.
   - **Thêm món:** khách gọi tại bàn như món thường, không đụng cọc.
-  - Đổi giờ hẹn: cho phép nếu món còn WAITING; giờ bắt đầu làm dời theo.
+  - Đổi giờ hẹn: chỉ khi **mọi món đặt trước còn WAITING**; giờ bắt đầu làm dời theo. Đơn không có món đặt trước thì đổi giờ tự do.
+- Khi sửa đơn, món đã có trên đơn mà sau đó hết hàng không làm lỗi việc sửa; chỉ món **mới thêm** (đơn PENDING) mới bị kiểm tra còn bán hay không.
 - **Món đặt trước không làm được (bếp REJECTED, hoặc hết hàng) [ĐÃ CHỐT: hoàn phần cọc tương ứng]:** lỗi thuộc nhà hàng. Món không vào hóa đơn. Phần cọc của món đó:
   - Nếu hóa đơn đủ lớn thì tự trừ vào hóa đơn (cách hiện tại đã làm vì cọc gắn cả vào bill).
   - Nếu cọc lớn hơn hóa đơn thì hóa đơn hiện dòng **"Cọc dư cần hoàn: X đ"** và quản lý hoàn tay, theo chính sách hoàn cọc khi nhà hàng có lỗi (`03-business-rules.md` mục 4).
@@ -99,6 +99,6 @@ Toàn bộ món đặt trước đi vào bàn đầu tiên (giữ như hiện t�
 
 1. ~~`preorderLeadMinutes` mặc định 30 phút?~~ **Đã chốt:** thời gian làm món cấu hình được, áp chung cho mọi món (`preorderLeadMinutes`, mặc định 30, từ 10 đến 180).
 2. ~~Cọc món đặt trước mặc định 100%?~~ **Đã chốt:** 100%, Admin vẫn chỉnh được qua `depositRatePercent`.
-3. ~~Sau khi CONFIRMED thì không cho bớt món đặt trước?~~ **Đã chốt:** không cho bớt.
+3. ~~Sau khi CONFIRMED thì không cho bớt món đặt trước?~~ **Đã chốt:** không cho đổi danh sách món đặt trước (không thêm, không bớt, không đổi số lượng); muốn gọi thêm thì gọi tại bàn.
 4. ~~Món đặt trước bị từ chối thì hoàn phần cọc tương ứng?~~ **Đã chốt:** có, trừ vào hóa đơn trước, phần dư hoàn cho khách.
 5. ~~Làm bản đầy đủ hay bản tối thiểu?~~ **Đã chốt:** bản đầy đủ (P1–P10).
