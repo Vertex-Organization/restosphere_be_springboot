@@ -73,6 +73,7 @@ class WaiterQaReproTests {
     void acceptingATableCreatesNoDraft() {
         var session = unacceptedSession();
         session.setReservation(reservation);
+        session.getBill().getSessions().add(session);
 
         waiterService.accept(session.getId(), waiter);
 

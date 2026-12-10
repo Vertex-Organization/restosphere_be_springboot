@@ -20,6 +20,7 @@ import com.vertex.restosphere.service.WaiterService;
 import com.vertex.restosphere.service.WorkspaceStore;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -97,7 +98,23 @@ public class WaiterServiceImpl implements WaiterService {
 
     @Override
     public void acceptTables(List<UUID> sessionIds, Employee waiter) {
-        each(sessionIds, sessionId -> accept(sessionId, waiter));
+        // Kept for older apps: refuse the whole list if any table is already taken, then let the
+        // first table of a merged group take its siblings and skip those in the same list.
+        each(sessionIds, sessionId -> requireWaiting(sessionId));
+        each(
+                sessionIds,
+                sessionId -> {
+                    if (db.get(TableSession.class, sessionId.toString()).getWaiter() == null) {
+                        accept(sessionId, waiter);
+                    }
+                });
+    }
+
+    private void requireWaiting(UUID sessionId) {
+        TableSession session = db.get(TableSession.class, sessionId.toString());
+        if (session.getStatus() != TableSession.Status.OPEN || session.getWaiter() != null) {
+            throw ApiException.conflict("Session cannot be accepted");
+        }
     }
 
     @Override
@@ -110,28 +127,44 @@ public class WaiterServiceImpl implements WaiterService {
                 });
     }
 
+    // One merged group is one bill and one waiter: taking any table takes every table still
+    // waiting on the same bill, all at once. Any refused table refuses the whole group.
     @Override
     public void accept(UUID sessionId, Employee waiter) {
         TableSession session = db.get(TableSession.class, sessionId.toString());
         if (session.getStatus() != TableSession.Status.OPEN || session.getWaiter() != null) {
             throw ApiException.conflict("Session cannot be accepted");
         }
+        List<TableSession> group =
+                session.getBill().getSessions().stream()
+                        .filter(
+                                s ->
+                                        s.getStatus() == TableSession.Status.OPEN
+                                                && s.getWaiter() == null)
+                        .toList();
+        // The area is checked on the first table of the booking only; the others follow it.
         Area area = waiter.getAssignedArea();
-        if (area != null && !same(area, session.getTable().getArea())) {
+        TableSession lead =
+                session.getBill().getSessions().stream()
+                        .min(Comparator.comparing(TableSession::getStartedAt))
+                        .orElse(session);
+        if (area != null && !same(area, lead.getTable().getArea())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Table is outside your assigned area");
         }
-        session.setWaiter(waiter);
-        session.setAcceptedAt(Instant.now());
-        // Check-in already sent the preorder as round 1, filed under the receptionist because an
-        // order needs a waiter; the waiter who takes the table now owns it.
-        for (Order preorder :
-                db.query(
-                        Order.class,
-                        "from Order o where o.session=?1 and o.waiter.role=?2",
-                        session,
-                        Role.RECEPTIONIST)) preorder.setWaiter(waiter);
+        Instant now = Instant.now();
+        for (TableSession member : group) {
+            member.setWaiter(waiter);
+            member.setAcceptedAt(now);
+            // Check-in already sent the preorder as round 1, filed under the receptionist
+            // because an order needs a waiter; the waiter who takes the table now owns it.
+            for (Order preorder :
+                    db.query(
+                            Order.class,
+                            "from Order o where o.session=?1 and o.waiter.role=?2",
+                            member,
+                            Role.RECEPTIONIST)) preorder.setWaiter(waiter);
+        }
     }
-
     @Override
     public void addDraft(UUID sessionId, UUID menuItemId, Employee waiter) {
         TableSession session = orderingSession(sessionId);

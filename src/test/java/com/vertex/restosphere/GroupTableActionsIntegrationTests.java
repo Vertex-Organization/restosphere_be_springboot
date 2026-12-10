@@ -166,11 +166,141 @@ class GroupTableActionsIntegrationTests {
                                 .toList());
     }
 
+    private void shareOneBill() {
+        inTransaction(
+                () -> {
+                    var first = db.get(TableSession.class, sessionIds.getFirst());
+                    sessionIds.stream()
+                            .skip(1)
+                            .map(sessionId -> db.get(TableSession.class, sessionId))
+                            .forEach(
+                                    session -> {
+                                        session.getBill().getSessions().remove(session);
+                                        session.setBill(first.getBill());
+                                        first.getBill().getSessions().add(session);
+                                    });
+                    return null;
+                });
+    }
+
+    private Employee otherWaiter() {
+        return inTransaction(
+                () -> {
+                    var user = new Employee();
+                    user.setEmail(UUID.randomUUID() + "@test.example");
+                    user.setFullName("Other");
+                    user.setPasswordHash("unused");
+                    user.setRole(Role.WAITER);
+                    return db.save(user);
+                });
+    }
+
+    private List<String> owners() {
+        return inTransaction(
+                () ->
+                        sessionIds.stream()
+                                .map(
+                                        sessionId -> {
+                                            var owner =
+                                                    db.get(TableSession.class, sessionId)
+                                                            .getWaiter();
+                                            return owner == null ? "" : id(owner);
+                                        })
+                                .toList());
+    }
+
+    private List<Instant> acceptedAt() {
+        return inTransaction(
+                () ->
+                        sessionIds.stream()
+                                .map(sessionId -> db.get(TableSession.class, sessionId).getAcceptedAt())
+                                .toList());
+    }
+
+    @Test
+    void acceptingOneTableOfABillTakesTheWholeGroupWithOneTimestamp() {
+        openTables(3);
+        shareOneBill();
+
+        workspace.command(id(waiter), map("type", "accept", "sessionId", sessionIds.get(1)));
+
+        assertEquals(List.of(true, true, true), accepted());
+        assertEquals(List.of(id(waiter), id(waiter), id(waiter)), owners());
+        assertEquals(1, acceptedAt().stream().distinct().count());
+    }
+
+    @Test
+    void anotherWaiterCannotTakeASingleTableOfAnAcceptedGroup() {
+        openTables(3);
+        shareOneBill();
+        workspace.command(id(waiter), map("type", "accept", "sessionId", sessionIds.getFirst()));
+        var other = otherWaiter();
+
+        assertThrows(
+                ApiException.class,
+                () ->
+                        workspace.command(
+                                id(other), map("type", "accept", "sessionId", sessionIds.get(2))));
+        assertEquals(List.of(id(waiter), id(waiter), id(waiter)), owners());
+    }
+
+    private Employee waiterOfAreaOf(String sessionId) {
+        return inTransaction(
+                () -> {
+                    var user = new Employee();
+                    user.setEmail(UUID.randomUUID() + "@test.example");
+                    user.setFullName("Area");
+                    user.setPasswordHash("unused");
+                    user.setRole(Role.WAITER);
+                    user.setAssignedArea(db.get(TableSession.class, sessionId).getTable().getArea());
+                    return db.save(user);
+                });
+    }
+
+    @Test
+    void theAreaIsCheckedOnTheFirstTableOfTheBookingOnly() {
+        openTables(3);
+        shareOneBill();
+        var elsewhere = otherWaiter();
+        inTransaction(
+                () -> {
+                    var area = new Area();
+                    area.setName("Elsewhere " + UUID.randomUUID());
+                    db.save(area);
+                    db.get(Employee.class, id(elsewhere)).setAssignedArea(area);
+                    return null;
+                });
+
+        assertThrows(
+                ApiException.class,
+                () ->
+                        workspace.command(
+                                id(elsewhere),
+                                map("type", "accept", "sessionId", sessionIds.get(1))));
+        assertEquals(List.of(false, false, false), accepted());
+        assertEquals(List.of("", "", ""), owners());
+
+        var local = waiterOfAreaOf(sessionIds.getFirst());
+        workspace.command(id(local), map("type", "accept", "sessionId", sessionIds.get(1)));
+        assertEquals(List.of(true, true, true), accepted());
+        assertEquals(List.of(id(local), id(local), id(local)), owners());
+    }
     @Test
     void acceptsEveryTableAtOnce() {
         openTables(3);
         send("accept-tables", "sessionIds", sessionIds);
         assertEquals(List.of(true, true, true), accepted());
+    }
+
+    @Test
+    void acceptTablesStillWorksForAMergedGroupListedTableByTable() {
+        openTables(3);
+        shareOneBill();
+
+        send("accept-tables", "sessionIds", sessionIds);
+
+        assertEquals(List.of(true, true, true), accepted());
+        assertEquals(1, acceptedAt().stream().distinct().count());
     }
 
     @Test

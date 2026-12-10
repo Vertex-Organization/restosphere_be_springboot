@@ -287,4 +287,79 @@ class MultiTableReservationTests {
         }
         assertEquals(Reservation.Status.COMPLETED, r.getStatus());
     }
+
+    List<TableSession> checkedInGroup(int tables) {
+        reception = user(Role.RECEPTIONIST);
+        area = new Area();
+        area.setName("Group " + UUID.randomUUID());
+        db.save(area);
+        var ids = new java.util.ArrayList<String>();
+        for (int n = 0; n < tables; n++) ids.add(id(table(4)));
+        var input =
+                map(
+                        "customer",
+                        map("name", "Group", "phone", "0907000002"),
+                        "startsAt",
+                        Instant.now().plusSeconds(3600).toString(),
+                        "guests",
+                        tables * 2,
+                        "duration",
+                        120,
+                        "areaId",
+                        id(area),
+                        "tableIds",
+                        ids,
+                        "notes",
+                        "");
+        String reservationId =
+                workspace
+                        .command(id(reception), map("type", "create", "input", input))
+                        .get("reservationId")
+                        .toString();
+        run("type", "confirm", "id", reservationId);
+        run("type", "check-in", "id", reservationId, "actualGuests", tables * 2);
+        return sessionsOf(db.get(Reservation.class, reservationId));
+    }
+
+    @Test
+    void oneAcceptTakesAllFiveTablesOfABookingWithTheSameTime() {
+        var sessions = checkedInGroup(5);
+        var waiter = user(Role.WAITER);
+
+        workspace.command(
+                id(waiter), map("type", "accept", "sessionId", id(sessions.get(2))));
+
+        assertEquals(5, sessions.size());
+        for (var s : sessions) assertEquals(waiter.getId(), s.getWaiter().getId());
+        assertEquals(1, sessions.stream().map(TableSession::getAcceptedAt).distinct().count());
+        var other = user(Role.WAITER);
+        for (var s : sessions) {
+            assertThrows(
+                    ApiException.class,
+                    () ->
+                            workspace.command(
+                                    id(other), map("type", "accept", "sessionId", id(s))));
+        }
+    }
+
+    @Test
+    void afterPaymentEveryTableOfAThreeTableBookingIsCleanedBackToAvailable() {
+        var sessions = checkedInGroup(3);
+        var waiter = user(Role.WAITER);
+        workspace.command(id(waiter), map("type", "accept", "sessionId", id(sessions.getFirst())));
+
+        pay(sessions.getFirst().getBill(), "100000");
+
+        for (var s : sessions) assertEquals(TableStatus.CLEANING, s.getTable().getStatus());
+        workspace.command(
+                id(waiter),
+                map(
+                        "type",
+                        "clean-tables",
+                        "sessionIds",
+                        sessions.stream().map(s -> id(s)).toList(),
+                        "confirmed",
+                        true));
+        for (var s : sessions) assertEquals(TableStatus.AVAILABLE, s.getTable().getStatus());
+    }
 }
