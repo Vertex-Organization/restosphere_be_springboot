@@ -21,6 +21,8 @@ Tài liệu nghiệp vụ nằm ở `docs/spec/` của repo này. Đây là **b�
 
 Tài liệu API cũ: `docs/API_RECEPTION_WAITER_FLOW.md`, `docs/QUY_TRINH_SU_CO.md`.
 
+Đọc `docs/spec/progress.md` đầu phiên (phiếu nào xong, quyết định đã chốt, việc treo) và cập nhật nó cuối mỗi phiếu.
+
 Code mâu thuẫn với docs thì **dừng lại và hỏi**, không tự chọn một bên. Dòng ghi **[CHỜ CHỐT]** là chưa được duyệt, không tự triển khai. Sửa quy tắc thì cập nhật docs trong cùng PR.
 
 ## Phạm vi sửa
