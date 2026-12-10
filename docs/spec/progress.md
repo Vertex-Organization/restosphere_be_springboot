@@ -27,7 +27,8 @@
 | T18 | Xong | `c303950` | | |
 | T19 | Bỏ qua (đã chốt không làm) | | | |
 | T20 | Xong | `6ed1845` | | `1d1c9bd` |
-| T21, T22 | Chưa làm | | | |
+| T21 | Xong | `d043033` | `0e01077` | |
+| T22 | Chưa làm | | | |
 
 Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restophere-fe-web`, mobile là `restosphere-fe-mobile`; cả ba commit thẳng `develop`.
 
