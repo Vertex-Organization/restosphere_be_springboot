@@ -25,9 +25,18 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
             @Param("from") Instant from,
             @Param("to") Instant to);
 
+    // Kitchen board: orders of a session still open, orders with a dish left to cook or carry, and
+    // anything sent since {@code since} (the history page); old closed work is left out.
     @EntityGraph(attributePaths = {"session.table.area", "waiter"})
-    @Query("select o from Order o where o.status = :status order by o.submittedAt asc")
-    List<Order> findAllWithTable(@Param("status") Order.Status status);
+    @Query(
+            "select o from Order o where o.status = :submitted and (o.session.status <> :closed"
+                    + " or o.submittedAt >= :since or exists (select 1 from OrderItem i where"
+                    + " i.order = o and i.status in :unfinished)) order by o.submittedAt asc")
+    List<Order> findForKitchen(
+            @Param("submitted") Order.Status submitted,
+            @Param("closed") TableSession.Status closed,
+            @Param("since") Instant since,
+            @Param("unfinished") java.util.Collection<com.vertex.restosphere.entity.OrderItem.Status> unfinished);
 
     @Query("select coalesce(max(o.roundNumber), 0) from Order o where o.session = :session")
     int findLastRoundNumber(TableSession session);

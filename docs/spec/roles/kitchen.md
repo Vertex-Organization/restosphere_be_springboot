@@ -14,7 +14,7 @@ Giao diện: web `restophere-fe-web/src/pages/internal/kitchen/`. Dữ liệu t�
 | --- | --- | --- |
 | Bảng món | `KitchenBoardPage.tsx` | `GET /kitchen/orders?status=`, `POST /kitchen/items/start`, `POST /kitchen/items/complete`, `POST /kitchen/items/{id}/reject` |
 | Phiếu một đợt gọi | `KitchenTicketPage.tsx` | như trên |
-| Lịch sử | `KitchenHistoryPage.tsx` | `GET /kitchen/orders` |
+| Lịch sử | `KitchenHistoryPage.tsx` | `GET /kitchen/orders` (chỉ 24 giờ gần nhất, **[ĐÃ LÀM, T7]**; ngày cũ hơn không còn xem được ở đây) |
 | Trạng thái món | `KitchenMenuStatusPage.tsx` | `GET /kitchen/menu-items`, `PATCH /kitchen/menu-items/{id}/status`, `GET/POST /kitchen/menu-requests` |
 | Báo sự cố | `components/kitchen/ReportManagerDialog.tsx` | `GET/POST /kitchen/incidents` |
 | Thông báo | `KitchenNotificationsPage.tsx` | `GET /kitchen/notifications`, `POST /kitchen/notifications/read` |
@@ -103,4 +103,4 @@ Quy tắc: khách đặt trước đến nơi là món đã sẵn sàng. Thiết
 | K1 | Yêu cầu MENU_STATUS không có người duyệt trên UI | #1 |
 | K2 | Sự cố không có màn xử lý của quản lý | #3 |
 | K4 | API xem và làm trước món đặt trước (T4) và check-in chuyển món sang bàn (T5) đã có; còn thiếu cột "Đặt trước" trên màn bếp web (T8) | `05-preorder-design.md` |
-| K3 | Màn bếp tải **mọi** đợt gọi từ trước tới nay (cả phiên đã đóng), càng dùng lâu càng chậm | #16 |
+| K3 | ~~Màn bếp tải mọi đợt gọi từ trước tới nay~~ Đã sửa (T7): `GET /kitchen/orders` chỉ trả đơn của phiên chưa đóng, đơn còn món chưa xong, hoặc gửi trong 24 giờ gần nhất | #16 |

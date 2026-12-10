@@ -103,7 +103,7 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 ### T7. Màn bếp chỉ tải đơn còn mở (Tâm) — lỗi #16
 - **Code:** `KitchenServiceImpl.listOrders`, `OrderRepository.findAllWithTable`.
 - **Việc:** chỉ lấy Order thuộc phiên chưa CLOSED, hoặc có món chưa SERVED/REJECTED/CANCELLED/VOIDED; trang lịch sử bếp lấy 24 giờ gần nhất.
-- **Xong khi:** test: phiên đã đóng không xuất hiện ở bảng món.
+- **Xong khi:** test: phiên đã đóng không xuất hiện ở bảng món. **[ĐÃ LÀM, T7]** Backend trả đơn của phiên chưa đóng, đơn còn món chưa xong, hoặc gửi trong 24 giờ gần nhất.
 
 ### T8. Màn bếp cột "Đặt trước" + mobile (Tâm, phần mobile lễ tân do Thái) — P3, P8
 - **Phụ thuộc:** T4, T5.

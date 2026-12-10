@@ -140,6 +140,7 @@ class GroupTableActionsIntegrationTests {
                         order.setSession(db.get(TableSession.class, sessionIds.get(n)));
                         order.setWaiter(waiter);
                         order.setStatus(Order.Status.SUBMITTED);
+                        order.setRoundNumber(1);
                         order.setSubmittedAt(Instant.now());
                         db.save(order);
                         var item = new OrderItem();

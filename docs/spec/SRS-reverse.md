@@ -127,7 +127,7 @@ Phần tính tiền cốt lõi (công thức, làm tròn, idempotency, version, 
 | # | Vấn đề | Bằng chứng | Mức | Độ dễ |
 | --- | --- | --- | --- | --- |
 | 15 | Bộ đối soát payOS chạy **mỗi 5 giây**, giữ khóa toàn nhà hàng trong lúc gọi payOS (timeout 10 giây). payOS chậm thì cả hệ thống đứng: không ai gọi món, thanh toán được. Nhiều thao tác đọc (load workspace, settings công khai) cũng lấy khóa này. | `PayosScheduler` (5000ms), `PayosPaymentsImpl.reconcilePending`, `WorkspaceServiceImpl.load` | TB | Vừa (gọi gateway ngoài khóa, hoặc tăng chu kỳ lên 30–60 giây) |
-| 16 | Màn bếp tải **mọi Order SUBMITTED từ trước tới nay**, kể cả của phiên đã đóng. Dữ liệu càng nhiều thì màn bếp càng chậm. | `KitchenServiceImpl.listOrders` → `orders.findAllWithTable(SUBMITTED)` | TB | Dễ (lọc phiên chưa CLOSED hoặc 24 giờ gần nhất) |
+| 16 | ~~Màn bếp tải mọi Order SUBMITTED từ trước tới nay.~~ **Đã sửa, T7:** chỉ tải đơn của phiên chưa CLOSED, đơn còn món chưa xong (SUBMITTED/PREPARING/READY), hoặc gửi trong 24 giờ gần nhất. | `KitchenServiceImpl.listOrders` → `orders.findForKitchen` | TB | Xong |
 | 17 | Giới hạn sơ đồ tầng 3 khu / 20 bàn; khu thứ 4 trở đi không tạo được bàn. Phải chuẩn bị dữ liệu demo theo giới hạn này hoặc ghi vào SRS. | `TableServiceImpl.slotLimit`, `V12__floor_positions.sql` | TB | Ghi rõ là đủ |
 | 18 | Xóa bàn là xóa cứng; bàn đã có lịch sử phiên sẽ vướng khóa ngoại. Nên đổi thành "tạm ngưng". | `TableServiceImpl.delete` | Thấp | Dễ |
 | 19 | DB mặc định trong `application.yaml` là `restosphere`, README ghi `restosphere_v2`. | `application.yaml` | Thấp | Dễ |

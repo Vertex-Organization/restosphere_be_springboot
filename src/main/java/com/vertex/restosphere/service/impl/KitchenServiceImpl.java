@@ -15,6 +15,7 @@ import com.vertex.restosphere.entity.Reservation;
 import com.vertex.restosphere.entity.ReservationItem;
 import com.vertex.restosphere.entity.ReservationTable;
 import com.vertex.restosphere.entity.RestaurantSettings;
+import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.AuditLogRepository;
 import com.vertex.restosphere.repository.OrderItemRepository;
@@ -46,6 +47,10 @@ public class KitchenServiceImpl implements KitchenService {
     private static final List<String> HISTORY_ACTIONS = List.of("start", "complete", "reject");
     private static final Set<OrderItem.Status> REJECTABLE =
             Set.of(OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING);
+    // How far back the board and the history page reach for finished work (bug #16).
+    private static final java.time.Duration HISTORY_WINDOW = java.time.Duration.ofHours(24);
+    private static final Set<OrderItem.Status> UNFINISHED =
+            Set.of(OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING, OrderItem.Status.READY);
     private static final int MIN_REASON_LENGTH = 5;
     private static final int MAX_REASON_LENGTH = 200;
 
@@ -63,7 +68,12 @@ public class KitchenServiceImpl implements KitchenService {
     @Override
     public List<KitchenOrderResponse> listOrders(UUID actorId, OrderItem.Status status) {
         currentUser.require(actorId, Role.ADMIN, Role.KITCHEN);
-        List<Order> found = orders.findAllWithTable(Order.Status.SUBMITTED);
+        List<Order> found =
+                orders.findForKitchen(
+                        Order.Status.SUBMITTED,
+                        TableSession.Status.CLOSED,
+                        Instant.now().minus(HISTORY_WINDOW),
+                        UNFINISHED);
         if (found.isEmpty()) {
             return List.of();
         }
