@@ -21,7 +21,8 @@
 | T12 | Xong | `4a3b583` | `eb2e74d` | |
 | T13 | Xong | `9917c68` | `9c99151` | |
 | T14 | Xong | `875d1c5` | `211e8a3` | |
-| T15 đến T18 | Chưa làm | | | |
+| T15 | Xong | `7af7495` | `354cc4c` | |
+| T16 đến T18 | Chưa làm | | | |
 | T19 | Bỏ qua (đã chốt không làm) | | | |
 | T20, T21, T22 | Chưa làm | | | |
 
