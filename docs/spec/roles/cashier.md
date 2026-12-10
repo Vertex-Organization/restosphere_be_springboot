@@ -72,11 +72,11 @@ Nhà hàng chỉ nhận **tiền mặt** và **QR payOS** (cả hóa đơn lẫn
 ### 3.8 Xin hủy giao dịch (hủy bill đã thu) [ĐÃ CHỐT đưa lại vào phạm vi]
 **Cách hiểu đã chọn:** "hủy bill" = **hủy giao dịch thu tiền hóa đơn đã ghi nhận** (PAYMENT_VOID), dùng khi thu nhầm số tiền hoặc nhầm hóa đơn. Bill chưa thu tiền thì không cần hủy (còn món sai thì bỏ món trước khi thu; ghép nhầm thì xử lý theo ghép/tách). **Điều chỉnh bill** (bỏ món khỏi bill đã thu) vẫn **không làm**.
 - **Thu ngân xin, quản lý duyệt** (lý do bắt buộc). Chỉ giao dịch thu hóa đơn (không phải cọc), ca của giao dịch còn mở.
-- **Đề xuất, chờ chốt:** chỉ hủy được giao dịch **tiền mặt**. Giao dịch payOS tiền đã vào tài khoản nên hủy trên hệ thống mà không hoàn tiền thật sẽ lệch sổ.
+- **[ĐÃ CHỐT, T21]** chỉ hủy được giao dịch **tiền mặt**. Giao dịch payOS tiền đã vào tài khoản nên bị từ chối (409 "Chỉ hủy được giao dịch tiền mặt. Giao dịch payOS tiền đã vào tài khoản.") và web ẩn nút.
 - **Kết quả khi quản lý duyệt:** giao dịch `VOIDED`, hóa đơn mở lại (`OPEN`), các phiên của hóa đơn về **`OPEN`** (không về `PAYMENT_REQUESTED`, xem T16), bàn về `OCCUPIED`; thu ngân thu lại đúng số tiền.
-- **Giới hạn:** chỉ hủy được khi mọi bàn của hóa đơn còn `CLEANING` và chưa có khách mới. Bàn đã dọn xong (`AVAILABLE`) thì code từ chối (`Payment can no longer be voided`); khi đó xử lý ngoài hệ thống và ghi chú khi đóng ca.
+- **Giới hạn:** chỉ hủy được khi mọi bàn của hóa đơn còn `CLEANING` và chưa có khách mới. Bàn đã dọn xong (`AVAILABLE`) thì từ chối khi duyệt với thông báo "Không hủy được giao dịch: bàn đã dọn, hãy xử lý ngoài hệ thống và ghi chú khi đóng ca."
 - Rút yêu cầu chưa duyệt: `POST /cashier/requests/{id}/withdraw` (đã có UI).
-**⚠ CHƯA ĐÁP ỨNG:** API `POST /cashier/payments/{id}/void-requests` có sẵn nhưng web chưa có nút; xem T21.
+**[ĐÃ LÀM, T21]** Web: nút "Xin hủy giao dịch" ở `CashierTransactionPage` (lý do ≥ 5 ký tự), ẩn khi không phải tiền mặt, ca đã đóng hoặc đã có yêu cầu chờ duyệt; quản lý duyệt ở màn Yêu cầu (T12).
 
 ### 3.9 Duyệt ghép/tách bàn
 Thu ngân xem yêu cầu của waiter (mô tả bàn, món, số khách) và duyệt hoặc từ chối (từ chối phải có lý do). Duyệt thì hệ thống thực hiện ngay; waiter nhận `TABLE_CHANGE_DECIDED`. Quản lý cũng duyệt được, ai bấm trước thì có hiệu lực.

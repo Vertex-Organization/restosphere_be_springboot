@@ -266,7 +266,10 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                             table,
                                             TableSession.Status.CLOSED)
                                     .isEmpty();
-            if (taken) throw ApiException.conflict("Payment can no longer be voided");
+            if (taken)
+                throw ApiException.conflict(
+                        "Không hủy được giao dịch: bàn đã dọn, hãy xử lý ngoài hệ thống và ghi chú"
+                                + " khi đóng ca.");
         }
         for (var s : b.getSessions()) {
             if (s.getStatus() != TableSession.Status.CLOSED) continue;

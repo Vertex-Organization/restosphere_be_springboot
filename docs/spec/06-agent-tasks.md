@@ -181,8 +181,8 @@ Cuối cùng chạy <lệnh test/lint> và báo kết quả thật.
 - **Cách hiểu:** hủy giao dịch thu hóa đơn đã ghi nhận (PAYMENT_VOID); xem `roles/cashier.md` 3.8.
 - **Code:** BE `CashierRequestServiceImpl` (void-requests), `ManagerApprovalServiceImpl`, `BillingWorkflowImpl.reopenSessions`; web `CashierTransactionPage.tsx`, `CashierTransactionsPage.tsx`, `api/billing/service.ts`, màn duyệt ở T12.
 - **Việc:** nút "Xin hủy giao dịch" ở chi tiết giao dịch tiền mặt khi ca còn mở (lý do bắt buộc); quản lý duyệt ở màn duyệt (T12); khi duyệt thì bill mở lại, các phiên về `OPEN` (cùng sửa với T16), bàn về `OCCUPIED`. Bàn đã dọn xong thì hiện thông báo rõ "không hủy được, bàn đã dọn".
-- **Cần chốt thêm:** chỉ cho hủy giao dịch tiền mặt, không cho payOS (đề xuất).
-- **Xong khi:** test: thu tiền mặt, xin hủy, duyệt, bill OPEN, thu lại thành công; hủy bàn đã dọn bị từ chối; `./mvnw test`, `npm run lint`, `npm run build` xanh.
+- **[ĐÃ CHỐT]** chỉ cho hủy giao dịch tiền mặt, không cho payOS.
+- **Xong khi:** test: thu tiền mặt, xin hủy, duyệt, bill OPEN, thu lại thành công; hủy bàn đã dọn bị từ chối; `./mvnw test`, `npm run lint`, `npm run build` xanh. **[ĐÃ LÀM, T21]** Backend: `CashierRequestServiceImpl.requestVoid` chặn payOS; `BillingWorkflowImpl.reopenSessions` báo rõ khi bàn đã dọn; test `CashierRequestApiIntegrationTests`. Web: `VoidRequestForm` ở `CashierTransactionPage`, lệnh `request-void`, `voidRequestBlock`; test `billing-void-request.test.mjs`.
 
 ### T22. Lưu banner, trang nội dung, thông tin món lên server (Công BE + web) — [ĐÃ CHỐT hướng, ảnh dùng Cloudinary]
 - **Hiện trạng:** hạ tầng upload ảnh Cloudinary **đã có** (`CloudinaryImageStorageServiceImpl`, API `POST /api/v1/menu/images` và `/api/v1/admin/restaurant/images/{kind}`); trang banner đã upload ảnh lên Cloudinary lấy URL. Nhưng danh sách banner, trang nội dung và thông tin món (nổi bật, nháp) vẫn lưu ở `localStorage` qua `createLocalStore` (`api/storefront/banners.ts`, `content.ts`, `menuMeta.ts`), nên đổi máy là mất và khách ngoài web không thấy.

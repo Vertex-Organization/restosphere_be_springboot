@@ -106,6 +106,10 @@ public class CashierRequestServiceImpl implements CashierRequestService {
                 || payment.getReservation() != null) {
             throw ApiException.conflict("Only successful bill payments may be voided");
         }
+        if (payment.getMethod() != Payment.Method.CASH) {
+            throw ApiException.conflict(
+                    "Chỉ hủy được giao dịch tiền mặt. Giao dịch payOS tiền đã vào tài khoản.");
+        }
         ApprovalRequest r =
                 billing.request(
                         ApprovalRequest.Type.PAYMENT_VOID,

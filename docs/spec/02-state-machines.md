@@ -147,7 +147,7 @@ Entity: `entity/ApprovalRequest.java`. Trạng thái: `PENDING → APPROVED / RE
 | --- | --- | --- | --- | --- |
 | DISCOUNT | Thu ngân (mọi khoản giảm ngoài mã, đã chốt thu ngân không tự giảm) | Quản lý | Áp giảm giá vào bill | Chưa có UI ở thu ngân và quản lý |
 | BILL_ADJUSTMENT | Thu ngân | Quản lý | Món chuyển VOIDED | Không làm giai đoạn này [ĐÃ CHỐT] |
-| PAYMENT_VOID | Thu ngân | Quản lý | Giao dịch VOIDED, bill mở lại | Chưa có UI (đã chốt có làm, T21) |
+| PAYMENT_VOID | Thu ngân | Quản lý | Giao dịch VOIDED, bill mở lại, phiên về `OPEN`, bàn về `OCCUPIED` **[ĐÃ LÀM, T21]** | Chỉ giao dịch tiền mặt; web thu ngân có nút xin hủy |
 | MENU_STATUS | Bếp | Quản lý | Đổi trạng thái món | Bếp đã gửi được; **quản lý chưa có UI duyệt** |
 | MERGE_TABLE / SPLIT_TABLE | Waiter | Thu ngân hoặc Quản lý | Thực hiện ghép/tách | Thông báo thu ngân và quản lý (`TABLE_CHANGE_REQUEST`), kết quả về waiter (`TABLE_CHANGE_DECIDED`) |
 | CANCEL_ITEM | (không ai) | | | **Không dùng.** Waiter hủy món chưa làm trực tiếp. Giữ trong enum vì có CHECK constraint. |
