@@ -50,7 +50,7 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 
 ## 3. Điểm lệch và việc treo
 
-- 8 test đỏ cũ, chưa ai sửa: 8 `ManagerTableApiIntegrationTests` (`areas_floor_zone_unique` trong `setUp`). Đạt khi toàn bộ chỉ còn đúng 8 này. (Test thứ 9 `CashierCashPaymentApiIntegrationTests.billMustAwaitPaymentAndHaveNoUnservedDishes` hết đỏ từ T16: bỏ điều kiện "chờ yêu cầu thanh toán".)
+- 8 test đỏ cũ (`ManagerTableApiIntegrationTests`) đã sửa 11/12: `CatalogApiIntegrationTests` để sót khu giữ vùng mặt bằng 1 trong database test dùng chung (giờ dọn sau mỗi test), và một kỳ vọng còn theo sức chứa 4 ô cũ. Toàn bộ 526 test xanh.
 - Chưa kiểm giới hạn thời hạn link payOS.
 - Thông báo khi hệ thống tự hủy đơn (T3) dùng chung tiêu đề "Khách hủy đặt bàn" của `RESERVATION_CANCELLED`.
 - Mobile ghép/tách bàn còn ghi cứng "chờ duyệt" dù backend đã trả `executed`: `session-operations.tsx`, `store/workspace-api.ts`.
@@ -66,11 +66,14 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 - 11/12 mặt bằng: PT chốt giữ 3 khu, sức chứa đổi thành 6 / 6 / 12 (tổng 24). Hai ô mới của vùng 1, 2 nằm ở cột giữa. Migration V17 (tọa độ bàn, vùng khu, `restaurant_settings.floor_plan_url`) có số nhỏ hơn V50 nên cần `out-of-order` như V15/V16. `ManagerTableApiIntegrationTests` (8 test đỏ cũ do `areas_floor_zone_unique` trong `setUp`) đã đổi kỳ vọng sang 6 bàn/khu nhưng vẫn chưa chạy được. Trình chỉnh sửa chỉ thử trên trang thử với API giả (không có tài khoản quản lý trên DB dev); chưa thử trên màn hình cảm ứng. Mobile phục vụ không đọc tọa độ nên không đổi.
 - 10/12 (lần 2): `GET /storefront/restaurant` mở công khai trong `SecurityConfig` (file chung). Migration V16 (`restaurant_settings.bubble_image_urls`) có số nhỏ hơn V50 đã chạy: dev bật `out-of-order`, môi trường khác cần bật tương tự hoặc đổi số trước khi lên `main`. Lỗi giỏ đặt trước: `App.tsx` khóa error boundary theo đường dẫn, nhưng kho URL gốc chỉ nghe `popstate`, còn trang khách chuyển trang bằng `pushState` nên gốc thấy đường dẫn trễ; lần bấm link `#catering-booking` đầu tiên phát `popstate`, khóa đổi và cả trang khách dựng lại, mất giỏ. Sửa: trang khách dùng một khóa cố định (`routes/appBoundaryKey.ts`). Trang admin (bong bóng, kiểm giờ mở cửa) chưa kiểm trên trình duyệt vì không có tài khoản admin thử trên DB dev.
 - Rà 10/12: chưa kiểm trên trình duyệt phần quản lý/admin (không có tài khoản thử trên DB dev) và chưa kiểm giao diện phục vụ trên thiết bị thật; trang chủ khách đã xem trên trình duyệt (dữ liệu banner giả lập).
+- 11/12 chuẩn bị demo: `scripts/demo-backend.ps1 -Reset` + `scripts/seed-demo.py` tạo database riêng `restosphere_demo` (đủ 6 vai trò); kịch bản ở `docs/DEMO.md`. Đã chạy end-to-end qua API trên backend thật: đặt web có cọc payOS giả, bếp làm món đặt trước, check-in, gọi món, ghép/tách/đổi bàn, hủy/từ chối món, giảm giá chờ duyệt, thu tiền; web khách/thu ngân/bếp/quản lý/quản trị đã xem trên trình duyệt.
+- 11/12 mobile: bỏ nút lễ tân "Nhờ quản lý duyệt" (backend đã bỏ lệnh `request-exception` từ `ebd5e7c`, bấm là báo lỗi quyền); thêm nút "Đã dọn xong" ở màn Mở bàn cho bàn cũ sau khi đổi bàn (bàn này không có phiên để `clean`, trước đó kẹt `CLEANING`), dùng `PATCH /tables/{id}/status`. Chưa thử trên thiết bị thật.
+
 ## 4. Quy trình mỗi phiếu
 
 1. Đọc docs trong phiếu, nêu kế hoạch ngắn.
 2. Viết test tái hiện lỗi, xác nhận fail rồi mới sửa.
-3. Chạy **một lần** lớp liên quan: `./mvnw.cmd test "-Dtest=A,B,C"`. Rồi **một lần** toàn bộ `./mvnw.cmd test` cuối phiếu, chỉ còn đúng 8 test đỏ cũ. Web: `npm run lint`, `npm run build`, `node --test scripts/<file>.test.mjs`. Mobile: `npm run lint`, `npm run typecheck`, `npm test`.
+3. Chạy **một lần** lớp liên quan: `./mvnw.cmd test "-Dtest=A,B,C"`. Rồi **một lần** toàn bộ `./mvnw.cmd test` cuối phiếu, phải xanh hết. Web: `npm run lint`, `npm run build`, `node --test scripts/<file>.test.mjs`. Mobile: `npm run lint`, `npm run typecheck`, `npm test`.
 4. Cập nhật docs; chỉ ghi ĐÃ LÀM sau khi test xanh.
 5. Commit thẳng `develop`, `git add` từng file (không `git add -A`), không `Co-Authored-By`, không tên công cụ AI, push không force. Mỗi repo một commit.
 6. Cập nhật `progress.md` (file này) rồi commit.

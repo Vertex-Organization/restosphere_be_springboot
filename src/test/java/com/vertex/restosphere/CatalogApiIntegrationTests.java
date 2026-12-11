@@ -66,6 +66,11 @@ class CatalogApiIntegrationTests {
 
     @AfterEach
     void cleanUsers() {
+        // Database dung chung giua cac lop test: khu con sot lai se giu vung mat bang 1-3.
+        items.deleteAll();
+        categories.deleteAll();
+        tables.deleteAll();
+        areas.deleteAll();
         // Audit log tham chieu user nen xoa truoc.
         auditLogs.deleteAll();
         users.findAll().stream()
