@@ -142,7 +142,6 @@ public class FloorPlanServiceImpl implements FloorPlanService {
         List<String> allCodes = new java.util.ArrayList<>(codes.values());
         allCodes.addAll(createdCodes);
         requireUnique(allCodes, "Mã bàn bị trùng: ");
-        requireCapacity(areaById, tableById, deleted, tableLayouts, created);
 
         // Apply. Deletes and temporary names go first so swapped codes or names never collide.
         deleted.forEach(id -> tables.delete(tableById.get(id)));
@@ -315,30 +314,6 @@ public class FloorPlanServiceImpl implements FloorPlanService {
     private static void requireUnique(java.util.Collection<String> values, String message) {
         Set<String> seen = new HashSet<>();
         for (String value : values) if (!seen.add(value)) throw conflict(message + value + ".");
-    }
-
-    /** Final count per area stays within its capacity (6 / 6 / 12). */
-    private static void requireCapacity(
-            Map<UUID, Area> areaById,
-            Map<UUID, RestaurantTable> tableById,
-            Set<UUID> deleted,
-            List<TableLayout> layouts,
-            List<NewTable> created) {
-        Map<UUID, UUID> areaOf = new HashMap<>();
-        tableById.values().stream()
-                .filter(t -> !deleted.contains(t.getId()))
-                .forEach(t -> areaOf.put(t.getId(), t.getArea().getId()));
-        layouts.forEach(t -> areaOf.put(t.id(), t.areaId()));
-        Map<UUID, Integer> count = new HashMap<>();
-        areaOf.values().forEach(id -> count.merge(id, 1, Integer::sum));
-        created.forEach(t -> count.merge(t.areaId(), 1, Integer::sum));
-        count.forEach(
-                (id, n) -> {
-                    Area area = areaById.get(id);
-                    int limit = TableServiceImpl.capacity(area);
-                    if (n > limit)
-                        throw conflict("Khu " + area.getName() + " tối đa " + limit + " bàn.");
-                });
     }
 
     private static <T> List<T> orEmpty(List<T> list) {

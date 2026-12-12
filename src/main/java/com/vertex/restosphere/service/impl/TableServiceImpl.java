@@ -52,10 +52,8 @@ public class TableServiceImpl implements TableService {
     private final CurrentUserService currentUser;
     private final AuditLogRepository auditLogs;
 
-    /** Tables per area: zones 1 and 2 hold 6, zone 3 holds 12 (24 in all). */
-    public static int capacity(Area area) {
-        return area.getFloorZone() != null && area.getFloorZone() == 3 ? 12 : 6;
-    }
+    /** Legacy grid positions (floor_slot 0..11); tables beyond them have no slot. */
+    private static final int LEGACY_SLOTS = 12;
 
     // Khoa chung voi lenh workspace, roi hoi DB bang 2 cau exists thay vi tai het phien/lich dat.
     private void requireIdle(UUID id) {
@@ -200,17 +198,10 @@ public class TableServiceImpl implements TableService {
         table.setFloorSlot(firstFreeSlot(area));
     }
 
-    private int slotLimit(Area area) {
-        return capacity(area);
-    }
-
-    /** First free slot of a full-capacity check; throws when the area already has its tables. */
+    /** First free legacy slot of the area, or null when all are taken. */
     private Integer firstFreeSlot(Area area) {
         List<RestaurantTable> existing = tables.findByAreaId(area.getId());
-        int limit = slotLimit(area);
-        if (existing.size() >= limit)
-            throw ApiException.conflict("Khu " + area.getName() + " đã đủ " + limit + " bàn.");
-        return java.util.stream.IntStream.range(0, limit)
+        return java.util.stream.IntStream.range(0, LEGACY_SLOTS)
                 .filter(
                         slot ->
                                 existing.stream()
@@ -230,7 +221,7 @@ public class TableServiceImpl implements TableService {
         currentUser.require(actorId, Role.MANAGER);
         RestaurantTable table = find(id);
         Area area = areas.findById(req.areaId()).orElseThrow(() -> ApiException.notFound("Area"));
-        if (req.floorSlot() < 0 || req.floorSlot() >= slotLimit(area)) {
+        if (req.floorSlot() < 0 || req.floorSlot() >= LEGACY_SLOTS) {
             throw ApiException.conflict("Position is outside the physical zone");
         }
         List<RestaurantTable> destination = tables.findByAreaId(area.getId());
@@ -247,9 +238,6 @@ public class TableServiceImpl implements TableService {
                 throw ApiException.conflict("Source table has no position");
             occupant.setArea(table.getArea());
             occupant.setFloorSlot(table.getFloorSlot());
-        } else if (!area.getId().equals(table.getArea().getId())
-                && destination.size() >= slotLimit(area)) {
-            throw ApiException.conflict("Physical zone is full");
         }
         table.setArea(area);
         table.setFloorSlot(req.floorSlot());

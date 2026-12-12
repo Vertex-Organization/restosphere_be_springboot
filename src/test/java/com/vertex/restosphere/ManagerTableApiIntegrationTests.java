@@ -304,21 +304,7 @@ class ManagerTableApiIntegrationTests {
     }
 
     @Test
-    void fullZonesRejectCreationAndBusinessMoves() throws Exception {
-        // Zones 1 and 2 hold 6 tables, zone 3 holds 12.
-        for (int slot = 0; slot < 6; slot++) {
-            RestaurantTable table = table("FULL-" + slot, areaA, TableStatus.AVAILABLE);
-            table.setFloorSlot(slot);
-            persist(table);
-        }
-        mockMvc.perform(
-                        post("/api/v1/tables")
-                                .header(HttpHeaders.AUTHORIZATION, token)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(body("OVERFLOW", areaA, 4, null)))
-                .andExpect(status().isConflict());
-        RestaurantTable other = persist(table("OTHER", areaB, TableStatus.AVAILABLE));
-        update(other, body("OTHER", areaA, 4, null)).andExpect(status().isConflict());
+    void areasAreLimitedToThree() throws Exception {
         mockMvc.perform(
                         post("/api/v1/areas")
                                 .header(HttpHeaders.AUTHORIZATION, token)
@@ -335,47 +321,6 @@ class ManagerTableApiIntegrationTests {
         } finally {
             tx.executeWithoutResult(
                     s -> em.createQuery("delete from Area where name = 'Third'").executeUpdate());
-        }
-    }
-
-    @Test
-    void concurrentCreatesCannotTakeTheLastSlotTwice() throws Exception {
-        for (int slot = 0; slot < 5; slot++) {
-            RestaurantTable table = table("RACE-" + slot, areaA, TableStatus.AVAILABLE);
-            table.setFloorSlot(slot);
-            persist(table);
-        }
-        var start = new java.util.concurrent.CountDownLatch(1);
-        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            var results = new ArrayList<java.util.concurrent.Future<Integer>>();
-            for (int i = 0; i < 2; i++) {
-                String code = "RACE-NEW-" + i;
-                results.add(
-                        executor.submit(
-                                () -> {
-                                    start.await();
-                                    return mockMvc.perform(
-                                                    post("/api/v1/tables")
-                                                            .header(
-                                                                    HttpHeaders.AUTHORIZATION,
-                                                                    token)
-                                                            .contentType(MediaType.APPLICATION_JSON)
-                                                            .content(body(code, areaA, 4, null)))
-                                            .andReturn()
-                                            .getResponse()
-                                            .getStatus();
-                                }));
-            }
-            start.countDown();
-            assertThat(List.of(results.get(0).get(), results.get(1).get()))
-                    .containsExactlyInAnyOrder(201, 409);
-            assertThat(tables.findByAreaId(areaA.getId())).hasSize(6);
-        } finally {
-            tx.executeWithoutResult(
-                    s ->
-                            em.createQuery(
-                                            "delete from RestaurantTable where code like 'RACE-NEW-%'")
-                                    .executeUpdate());
         }
     }
 

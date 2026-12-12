@@ -206,25 +206,6 @@ class FloorPlanApiIntegrationTests {
     }
 
     @Test
-    void areasKeepTheirTableCapacity() throws Exception {
-        // Zones 1 and 2 (and areas without a zone) hold 6 tables, zone 3 holds 12.
-        StringBuilder created = new StringBuilder();
-        for (int i = 1; i <= 7; i++) {
-            if (i > 1) created.append(',');
-            created.append(
-                    """
-                    {"areaId":"%s","code":"FP-C%d","seats":2,"x":%d,"y":20,"w":4,"h":4,"rotation":0,"shape":"RECT"}
-                    """
-                            .formatted(areaA.getId(), i, i * 5));
-        }
-        save("{\"created\":[" + created + "]}")
-                .andExpect(status().isConflict())
-                .andExpect(
-                        jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("6 bàn")));
-        assertThat(tables.findByAreaId(areaA.getId())).isEmpty();
-    }
-
-    @Test
     void onlyManagersEditTheFloorPlan() throws Exception {
         saveUser("fp-waiter@restosphere.test", Role.WAITER);
         mockMvc.perform(

@@ -14,7 +14,7 @@ Mọi con số có thể chỉnh được đều nằm trong bảng `restaurant_
 | Giữ bàn khi khách trễ | 15 phút | `holdMinutes` | Admin |
 | Tự đánh dấu không đến | 30 phút sau giờ hẹn | `noShowMinutes` | Admin |
 | Thời lượng một lượt ngồi | 120 phút (15–720 nếu nhập) | `ReservationWorkflowImpl.SITTING_MINUTES` (cứng) | Code |
-| Check-in sớm tối đa | 60 phút | `EARLY_CHECK_IN_MINUTES` (cứng) | Code |
+| Check-in sớm tối đa | 60 phút (mặc định, 0 đến 180) | `restaurant_settings.early_check_in_minutes` (Admin → Cài đặt) | Setting |
 | Tự xếp bàn trước giờ hẹn | 30 phút | `NO_TABLE_WARNING_MINUTES` (cứng) | Code |
 | Đoàn lớn trên web phải đặt trước | ≥ 20 khách, trước 24 giờ | `LARGE_GROUP_GUESTS`, `LARGE_GROUP_NOTICE_HOURS` (cứng) | Code |
 | Số khách mỗi đặt bàn | 1–200 | `fill()` | Code |
@@ -137,7 +137,7 @@ Mọi trường hợp **cọc lớn hơn tổng hóa đơn** (khách bỏ bớt 
 
 | Quy tắc | Vị trí |
 | --- | --- |
-| Tối đa 3 khu (mỗi khu một vùng vật lý `floorZone` 1–3). Sức chứa 6 / 6 / 12 bàn, tổng 24 (11/12, PT chốt; trước là 4 / 4 / 12) | `AreaServiceImpl.MAX_AREAS`, `TableServiceImpl.capacity` |
+| Tối đa 3 khu (mỗi khu một vùng vật lý `floorZone` 1–3). Không giới hạn số bàn trong khu (bỏ 6 / 6 / 12 từ 12/12) | `AreaServiceImpl.MAX_AREAS` |
 | Mặt bằng tự do: bàn lưu tâm, kích thước (% ảnh nền), góc xoay 0–359°, hình dạng `RECT`/`ROUND`; khu lưu vùng chữ nhật (% ảnh nền). Chưa lưu lần nào thì hiện theo ô cũ (`floorZone`/`floorSlot`) | `V17__floor_plan_layout.sql`, `FloorPlanServiceImpl` |
 | Lưu mặt bằng là một lần, tất cả hoặc không: bàn đang có phiên, đang dọn hoặc còn lịch giữ chỉ được đổi vị trí, kích thước, góc xoay và khu; không đổi mã, số ghế, không xóa. Số ghế 1–20 | `PUT /manager/floor-plan` |
 | Mã bàn duy nhất | `uq_restaurant_tables_code` |
