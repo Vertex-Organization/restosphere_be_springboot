@@ -3,7 +3,9 @@ package com.vertex.restosphere;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.vertex.restosphere.common.enums.DiscountMode;
 import com.vertex.restosphere.common.enums.Role;
+import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
@@ -367,13 +369,19 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
         openShift(cashierToken, 0);
         String paymentId = pay(f, 1000, "c6-list");
         Fixture g = billFixture();
-        created(
-                call(
-                        HttpMethod.POST,
-                        "/bills/" + g.bill().getId() + "/discount-requests",
-                        cashierToken,
-                        "{\"billVersion\":%d,\"discount\":{\"mode\":\"PERCENT\",\"value\":20,\"reason\":\"vip\"}}"
-                                .formatted(version(g))));
+        tx.executeWithoutResult(
+                s -> {
+                    ApprovalRequest legacy = new ApprovalRequest();
+                    legacy.setType(ApprovalRequest.Type.DISCOUNT);
+                    legacy.setTargetType("BILL");
+                    legacy.setTargetId(g.bill().getId());
+                    legacy.setAmount(new java.math.BigDecimal("20000"));
+                    legacy.setReason("vip");
+                    legacy.setRequestedBy(em.find(Employee.class, cashier.getId()));
+                    legacy.setDiscountMode(DiscountMode.PERCENT);
+                    legacy.setDiscountValue(new java.math.BigDecimal("20"));
+                    em.persist(legacy);
+                });
         created(
                 call(
                         HttpMethod.POST,
