@@ -14,7 +14,8 @@ public record SystemSettingsResponse(
         String timezone,
         String currency,
         boolean emailNotifications,
-        int preorderLeadMinutes) {
+        int preorderLeadMinutes,
+        int earlyCheckInMinutes) {
 
     public record Billing(
             BigDecimal serviceChargePercent,
@@ -41,7 +42,8 @@ public record SystemSettingsResponse(
                 str(s.getTimezone()),
                 str(s.getCurrency()),
                 s.isEmailNotifications(),
-                s.getPreorderLeadMinutes());
+                s.getPreorderLeadMinutes(),
+                s.getEarlyCheckInMinutes());
     }
 
     private static String str(String value) {

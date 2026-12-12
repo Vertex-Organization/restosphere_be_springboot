@@ -105,6 +105,7 @@ class AdminSettingsApiIntegrationTests {
         s.setCurrency(original.getCurrency());
         s.setEmailNotifications(original.isEmailNotifications());
         s.setPreorderLeadMinutes(original.getPreorderLeadMinutes());
+        s.setEarlyCheckInMinutes(original.getEarlyCheckInMinutes());
         settingsRepo.save(s);
         // Hoa don -> phien -> ban/khu tu tao, theo thu tu khoa ngoai.
         if (createdBill != null) {
@@ -150,7 +151,8 @@ class AdminSettingsApiIntegrationTests {
                         "timezone",
                         "currency",
                         "emailNotifications",
-                        "preorderLeadMinutes");
+                        "preorderLeadMinutes",
+                        "earlyCheckInMinutes");
         Map<String, Object> billing = JsonPath.read(body, "$.billing");
         assertThat(billing)
                 .containsOnlyKeys(
@@ -225,6 +227,27 @@ class AdminSettingsApiIntegrationTests {
                 .isEqualTo(45);
     }
 
+    @Test
+    void earlyCheckInMinutesDefaultsToSixtyAndMustBeBetween0And180() throws Exception {
+        String token = bearer(ADMIN_EMAIL);
+        putSettings(token, settings())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.earlyCheckInMinutes").value(60));
+        for (int ok : new int[] {0, 180}) {
+            Map<String, Object> body = settings();
+            body.put("earlyCheckInMinutes", ok);
+            putSettings(token, body)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.earlyCheckInMinutes").value(ok));
+        }
+        for (int bad : new int[] {-1, 181}) {
+            Map<String, Object> body = settings();
+            body.put("earlyCheckInMinutes", bad);
+            putSettings(token, body).andExpect(status().isBadRequest());
+        }
+        assertThat(settingsRepo.findBySingletonKey(1).orElseThrow().getEarlyCheckInMinutes())
+                .isEqualTo(180);
+    }
     @Test
     void preorderLeadMinutesMustBeBetween10And180() throws Exception {
         String token = bearer(ADMIN_EMAIL);

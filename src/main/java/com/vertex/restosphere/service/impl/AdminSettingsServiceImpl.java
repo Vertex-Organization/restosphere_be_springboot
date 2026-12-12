@@ -116,13 +116,18 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
                             "preorderLeadMinutes",
                             SystemSettingsRequest::preorderLeadMinutes,
                             RestaurantSettings::getPreorderLeadMinutes,
-                            (s, v) -> s.setPreorderLeadMinutes((Integer) v)));
+                            (s, v) -> s.setPreorderLeadMinutes((Integer) v)),
+                    new Field(
+                            "earlyCheckInMinutes",
+                            SystemSettingsRequest::earlyCheckInMinutes,
+                            RestaurantSettings::getEarlyCheckInMinutes,
+                            (s, v) -> s.setEarlyCheckInMinutes((Integer) v)));
 
     private static final Set<String> RATES =
             Set.of("billing.serviceChargePercent", "billing.vatPercent");
 
     // Missing field keeps the stored value, so older clients can still save settings.
-    private static final Set<String> OPTIONAL = Set.of("preorderLeadMinutes");
+    private static final Set<String> OPTIONAL = Set.of("preorderLeadMinutes", "earlyCheckInMinutes");
 
     private final WorkspaceStore store;
     private final CurrentUserService currentUser;

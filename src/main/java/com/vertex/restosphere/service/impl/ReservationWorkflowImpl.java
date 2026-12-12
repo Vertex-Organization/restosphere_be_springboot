@@ -45,7 +45,6 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     Map.entry("deposit-link", "Tạo link thu cọc payOS"),
                     Map.entry("deposit-cash", "Chuyển thu ngân thu cọc tiền mặt"));
     static final int SITTING_MINUTES = 120;
-    static final int EARLY_CHECK_IN_MINUTES = 60;
     static final int DEPOSIT_WINDOW_MINUTES = 15;
     static final int PHONE_DEPOSIT_MAX_HOURS = 24;
     static final int PHONE_DEPOSIT_BEFORE_ARRIVAL_HOURS = 2;
@@ -80,7 +79,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 "closeMinutes",
                 hours == null ? null : hours[1],
                 "earlyCheckInMinutes",
-                EARLY_CHECK_IN_MINUTES,
+                s.getEarlyCheckInMinutes(),
                 "largeGroupGuests",
                 LARGE_GROUP_GUESTS,
                 "largeGroupNoticeHours",
@@ -1137,12 +1136,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             }
             case "check-in" -> {
                 require(r, Reservation.Status.CONFIRMED);
-                if (Instant.now()
-                        .isBefore(r.getStartsAt().minusSeconds(EARLY_CHECK_IN_MINUTES * 60L)))
+                int early = db.lock().getEarlyCheckInMinutes();
+                if (Instant.now().isBefore(r.getStartsAt().minusSeconds(early * 60L)))
                     throw ApiException.conflict(
-                            "Chỉ nhận khách sớm tối đa "
-                                    + EARLY_CHECK_IN_MINUTES
-                                    + " phút trước giờ hẹn.");
+                            "Chỉ nhận khách sớm tối đa " + early + " phút trước giờ hẹn.");
                 int guests = integer(c, "actualGuests", 1, 200);
                 openSessionsOnAssignedTables(r, guests, actor);
                 r.setActualGuests(guests);

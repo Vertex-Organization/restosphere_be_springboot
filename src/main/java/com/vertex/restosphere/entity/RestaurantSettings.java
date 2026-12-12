@@ -90,6 +90,10 @@ public class RestaurantSettings extends BaseEntity {
     @Column(nullable = false)
     private int preorderLeadMinutes = 30;
 
+    @ColumnDefault("60")
+    @Column(nullable = false)
+    private int earlyCheckInMinutes = 60;
+
     @Column(nullable = false)
     private int groupGuestThreshold = 20;
 
