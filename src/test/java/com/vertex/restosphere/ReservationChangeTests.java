@@ -1,0 +1,244 @@
+package com.vertex.restosphere;
+
+import static com.vertex.restosphere.common.util.Values.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+
+import com.vertex.restosphere.common.enums.TableStatus;
+import com.vertex.restosphere.entity.*;
+import com.vertex.restosphere.exception.ApiException;
+import com.vertex.restosphere.service.*;
+import com.vertex.restosphere.service.impl.ReservationMailer;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.annotation.Transactional;
+
+/** A guest changes their own web booking after a one-time code mailed to the booking's email. */
+@SpringBootTest
+@Import(TestcontainersConfiguration.class)
+@Transactional
+class ReservationChangeTests {
+    @Autowired WorkspaceStore db;
+    @Autowired ReservationWorkflow reservations;
+    @Autowired ReservationChanges changes;
+    @MockitoSpyBean ReservationMailer mailer;
+
+    final List<String> mailed = new ArrayList<>();
+    Area area;
+    LocalDateTime at;
+
+    @BeforeEach
+    void setUp() {
+        doAnswer(
+                        call -> {
+                            mailed.add(call.getArgument(1));
+                            return true;
+                        })
+                .when(mailer)
+                .sendChangeCode(any(), anyString(), anyInt());
+        var s = db.lock();
+        s.setOpeningHours(null);
+        s.setOnlineReservations(true);
+        area = new Area();
+        area.setName("Change " + UUID.randomUUID());
+        db.save(area);
+        for (int i = 0; i < 2; i++) {
+            var t = new RestaurantTable();
+            t.setArea(area);
+            t.setCode("C-" + UUID.randomUUID().toString().substring(0, 8));
+            t.setCapacity(6);
+            t.setStatus(TableStatus.AVAILABLE);
+            db.save(t);
+        }
+        at = LocalDateTime.now(ZoneId.of(s.getTimezone())).plusDays(2).withHour(19).withMinute(0);
+    }
+
+    Map<String, Object> booking(String phone, String email) {
+        return new HashMap<>(
+                map(
+                        "name",
+                        "Khoa",
+                        "phone",
+                        phone,
+                        "email",
+                        email,
+                        "date",
+                        at.toLocalDate().toString(),
+                        "time",
+                        at.format(DateTimeFormatter.ofPattern("HH:mm")),
+                        "guests",
+                        2,
+                        "areaId",
+                        id(area),
+                        "items",
+                        List.of()));
+    }
+
+    Reservation byCode(Object code) {
+        return db.query(Reservation.class, "from Reservation r where r.code = ?1", code).getFirst();
+    }
+
+    /** Asks for a code through the duplicate slot and returns a grant token. */
+    String grant(Map<String, Object> slot) {
+        var sent = changes.sendCode(slot);
+        assertEquals(60L, ((Number) sent.get("resendAfterSeconds")).longValue());
+        var verified = new HashMap<>(slot);
+        verified.put("otp", mailed.getLast());
+        return changes.verify(verified).get("token").toString();
+    }
+
+    @Test
+    void guestChangesTheDuplicateBookingAfterTheMailedCode() {
+        var input = booking("0911222333", "khoa.le@example.com");
+        var created = reservations.createPublic(input);
+        var slot = map("phone", "+84 911 222 333", "date", input.get("date"), "time", "19:30");
+
+        var sent = changes.sendCode(slot);
+        assertEquals("k***e@example.com", sent.get("email"));
+        var again = assertThrows(ApiException.class, () -> changes.sendCode(slot));
+        assertEquals(429, again.getStatus().value());
+
+        var wrong = new HashMap<>(slot);
+        wrong.put("otp", "000000".equals(mailed.getLast()) ? "111111" : "000000");
+        var e = assertThrows(ApiException.class, () -> changes.verify(wrong));
+        assertTrue(e.getMessage().contains("Còn 4 lần"));
+
+        var right = new HashMap<>(slot);
+        right.put("otp", mailed.getLast());
+        var verified = changes.verify(right);
+        String token = verified.get("token").toString();
+        assertEquals(created.get("code"), ((Map<?, ?>) verified.get("reservation")).get("code"));
+
+        var edit = booking("0000000000", "khoa.le@example.com");
+        edit.put("token", token);
+        edit.put("guests", 4);
+        edit.put("time", "20:00");
+        var view = changes.change(edit);
+        assertEquals(4, view.get("guests"));
+        assertEquals("20:00", view.get("time"));
+        var r = byCode(created.get("code"));
+        assertEquals("0911222333", r.getPhone(), "the phone never changes");
+        var log =
+                db.query(
+                        AuditLog.class,
+                        "from AuditLog h where h.targetId=?1 and h.action='guest-change'",
+                        r.getId());
+        assertTrue(log.getFirst().getDescription().contains("2 → 4 khách"));
+        assertFalse(
+                db.query(
+                                Notification.class,
+                                "from Notification n where n.kind='RESERVATION_CHANGED' and"
+                                        + " n.body like ?1",
+                                "%" + r.getCode() + "%")
+                        .isEmpty());
+        var spent = assertThrows(ApiException.class, () -> changes.change(edit));
+        assertEquals(403, spent.getStatus().value());
+    }
+
+    @Test
+    void bookingWithoutEmailCannotBeChangedOnline() {
+        var input = booking("0911222334", "");
+        reservations.createPublic(input);
+        var slot = map("phone", "0911222334", "date", input.get("date"), "time", input.get("time"));
+        var e = assertThrows(ApiException.class, () -> changes.sendCode(slot));
+        assertTrue(e.getMessage().contains("không có email"));
+    }
+
+    @Test
+    void paidBookingKeepsItsDayAndDishes() {
+        var s = db.lock();
+        s.setDepositRatePercent(50);
+        var category = new MenuCategory();
+        category.setName("Change " + UUID.randomUUID());
+        db.save(category);
+        var dish = new MenuItem();
+        dish.setName("Cua");
+        dish.setCategory(category);
+        dish.setPrice(new BigDecimal("200000"));
+        db.save(dish);
+        var input = booking("0911222335", "paid@example.com");
+        input.put("items", List.of(map("dishId", id(dish), "quantity", 1)));
+        var r = byCode(reservations.createPublic(input).get("code"));
+        var p = new Payment();
+        p.setReservation(r);
+        p.setAmount(r.getDepositAmount());
+        p.setMethod(Payment.Method.PAYOS);
+        p.setStatus(Payment.Status.COMPLETED);
+        p.setPaidAt(Instant.now());
+        db.save(p);
+        r.getPayments().add(p);
+        var slot = map("code", r.getCode(), "phone", "0911222335");
+
+        var nextDay = new HashMap<>(input);
+        nextDay.put("token", grant(slot));
+        nextDay.put("date", at.toLocalDate().plusDays(1).toString());
+        var day = assertThrows(ApiException.class, () -> changes.change(nextDay));
+        assertEquals("date", day.getField());
+
+        var moreFood = new HashMap<>(input);
+        moreFood.put("token", nextDay.get("token"));
+        moreFood.put("items", List.of(map("dishId", id(dish), "quantity", 2)));
+        var food = assertThrows(ApiException.class, () -> changes.change(moreFood));
+        assertEquals("items", food.getField());
+
+        var later = new HashMap<>(input);
+        later.put("token", nextDay.get("token"));
+        later.put("time", "20:30");
+        assertEquals("20:30", changes.change(later).get("time"));
+    }
+
+    @Test
+    void changesStopTwoHoursBeforeArrivalAndAfterThreeTimes() {
+        var input = booking("0911222336", "limit@example.com");
+        var r = byCode(reservations.createPublic(input).get("code"));
+        var slot = map("code", r.getCode(), "phone", "0911222336");
+        for (int guests = 3; guests <= 5; guests++) {
+            var edit = new HashMap<>(input);
+            edit.put("token", grant(slot));
+            edit.put("guests", guests);
+            changes.change(edit);
+            // The resend wait is per booking; a test does not wait 60 seconds.
+            mailed.clear();
+            forgetResendWait(r);
+        }
+        var fourth = assertThrows(ApiException.class, () -> changes.sendCode(slot));
+        assertTrue(fourth.getMessage().contains("3 lần"));
+
+        var soon =
+                byCode(
+                        reservations
+                                .createPublic(booking("0911222337", "soon@example.com"))
+                                .get("code"));
+        soon.setStartsAt(Instant.now().plusSeconds(3600));
+        soon.setEndsAt(soon.getStartsAt().plusSeconds(7200));
+        var late =
+                assertThrows(
+                        ApiException.class,
+                        () -> changes.sendCode(map("code", soon.getCode(), "phone", "0911222337")));
+        assertTrue(late.getMessage().contains("2 giờ"));
+    }
+
+    @Autowired com.vertex.restosphere.service.impl.ReservationChangeCodes codes;
+
+    void forgetResendWait(Reservation r) {
+        codes.useClock(java.time.Clock.offset(codes.clock(), java.time.Duration.ofSeconds(61)));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void resetClock() {
+        codes.useClock(java.time.Clock.systemUTC());
+    }
+}

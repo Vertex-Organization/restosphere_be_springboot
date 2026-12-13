@@ -62,6 +62,34 @@ public class ReservationMailer {
         deliver(mail, r.getEmail(), r.getCode(), render(r, s, subject, body, items));
     }
 
+    /**
+     * Sends the one-time code a guest needs to change their booking online. It is a security mail,
+     * so it goes out even when booking notifications are turned off. Returns whether it was queued.
+     */
+    public boolean sendChangeCode(Reservation r, String code, int validMinutes) {
+        var mail = sender.getIfAvailable();
+        if (mail == null || !notBlank(r.getEmail())) return false;
+        var s = db.lock();
+        var items =
+                db.query(
+                        ReservationItem.class,
+                        "from ReservationItem i join fetch i.menuItem where i.reservation=?1",
+                        r);
+        String body =
+                "Mã xác thực (OTP) để đổi thông tin lịch đặt bàn của bạn là "
+                        + code
+                        + ". Mã có hiệu lực trong "
+                        + validMinutes
+                        + " phút. Không chia sẻ mã này cho bất kỳ ai. Nếu bạn không yêu cầu đổi"
+                        + " lịch, hãy bỏ qua email này.";
+        deliver(
+                mail,
+                r.getEmail(),
+                r.getCode(),
+                render(r, s, "Mã xác thực đổi lịch đặt bàn: " + code, body, items));
+        return true;
+    }
+
     /** Returns whether the email was queued; SMTP delivery itself happens in the background. */
     public boolean sendWelcome(Customer c) {
         var mail = sender.getIfAvailable();

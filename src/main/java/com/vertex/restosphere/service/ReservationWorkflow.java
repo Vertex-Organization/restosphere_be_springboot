@@ -19,6 +19,18 @@ public interface ReservationWorkflow {
 
     Map<String, Object> cancelPublic(Map<String, Object> input);
 
+    /**
+     * Lịch khách muốn tự đổi: theo mã + số điện thoại, hoặc theo số điện thoại + khung giờ bị trùng
+     * (khách vừa bị chặn đặt trùng nên chưa biết mã).
+     */
+    Reservation findForChange(Map<String, Object> input);
+
+    /** Ném lỗi nếu khách không còn được tự đổi lịch này online. */
+    void requireGuestChangeAllowed(Reservation r);
+
+    /** Khách tự đổi lịch (đã xác thực OTP qua email). Trả về thông tin công khai mới. */
+    Map<String, Object> changePublic(Reservation r, Map<String, Object> input);
+
     int expireNoShows();
 
     /**
