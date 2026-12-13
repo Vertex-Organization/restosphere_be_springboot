@@ -149,20 +149,13 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         ? Reservation.Source.WEB
                         : counter ? Reservation.Source.WALK_IN : Reservation.Source.PHONE);
         fill(r, input, web);
-        var duplicates = web ? overlappingSamePhone(r) : List.<Reservation>of();
-        if (!duplicates.isEmpty() && !Boolean.TRUE.equals(input.get("confirmDuplicate")))
-            throw duplicateConflict(duplicates.getFirst());
+        if (web) {
+            var duplicates = overlappingSamePhone(r);
+            if (!duplicates.isEmpty()) throw duplicateConflict(duplicates.getFirst());
+        }
         r.setCode(newCode(Instant.now()));
         db.save(r);
         history(r, actor, "CREATED", web ? "Khách đặt bàn qua web" : "Tạo lịch đặt");
-        if (!duplicates.isEmpty())
-            history(
-                    r,
-                    null,
-                    "duplicate-phone",
-                    "Khách xác nhận đặt thêm dù trùng giờ với "
-                            + String.join(
-                                    ", ", duplicates.stream().map(Reservation::getCode).toList()));
         var tableIds = tableIds(input);
         if (!web && !tableIds.isEmpty()) assign(r, tableIds);
         replaceItems(r, input, web);
@@ -172,8 +165,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         return r;
     }
 
-    // Not a block: a second overlapping web booking on one phone is usually a double submit, so the
-    // guest is asked once; the other booking's code is never revealed to an anonymous caller.
+    // A block: one phone holds at most one active web booking per time slot, so a double submit or a
+    // second booking for the same slot is refused. The other booking's code is never revealed to an
+    // anonymous caller.
     private List<Reservation> overlappingSamePhone(Reservation r) {
         return db.query(
                 Reservation.class,
@@ -189,10 +183,13 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         var at =
                 other.getStartsAt()
                         .atZone(ZoneId.of(db.lock().getTimezone()))
-                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM"));
+                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy"));
         return new ApiException(
                 org.springframework.http.HttpStatus.CONFLICT,
-                "Số điện thoại này đã có lịch đặt lúc " + at + " trùng khung giờ.",
+                "Số điện thoại này đã có lịch đặt lúc "
+                        + at
+                        + " trùng khung giờ. Mỗi số điện thoại chỉ được đặt một lịch trong cùng"
+                        + " khung giờ.",
                 DUPLICATE_FIELD);
     }
 
