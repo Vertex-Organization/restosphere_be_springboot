@@ -82,7 +82,15 @@ public class ReservationMapper {
                         .toList(),
                 "history",
                 history.stream()
-                        .map(h -> map("at", h.getCreatedAt(), "text", h.getDescription()))
+                        .map(
+                                h ->
+                                        map(
+                                                "at",
+                                                h.getCreatedAt(),
+                                                "text",
+                                                h.getDescription(),
+                                                "action",
+                                                h.getAction()))
                         .toList());
     }
 
