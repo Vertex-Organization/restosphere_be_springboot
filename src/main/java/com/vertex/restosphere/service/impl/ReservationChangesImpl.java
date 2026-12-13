@@ -24,7 +24,7 @@ public class ReservationChangesImpl implements ReservationChanges {
     @Override
     public Map<String, Object> sendCode(Map<String, Object> input) {
         var r = reservations.findForChange(input);
-        reservations.requireGuestChangeAllowed(r);
+        requireAllowed(r, input);
         if (r.getEmail() == null || r.getEmail().isBlank())
             throw ApiException.conflict(
                     "Lịch này không có email nên không đổi online được. Vui lòng gọi nhà hàng"
@@ -48,7 +48,7 @@ public class ReservationChangesImpl implements ReservationChanges {
     @Override
     public Map<String, Object> verify(Map<String, Object> input) {
         var r = reservations.findForChange(input);
-        reservations.requireGuestChangeAllowed(r);
+        requireAllowed(r, input);
         String token = codes.verify(id(r), required(input, "otp", 10));
         return map("token", token, "reservation", reservations.publicView(r));
     }
@@ -60,6 +60,28 @@ public class ReservationChangesImpl implements ReservationChanges {
         var view = reservations.changePublic(r, input);
         codes.spend(token);
         return view;
+    }
+
+    @Override
+    public Map<String, Object> cancel(Map<String, Object> input) {
+        String token = text(input, "token");
+        var r = db.get(Reservation.class, codes.reservationFor(token));
+        var view = reservations.cancelByGuest(r, text(input, "reason"));
+        codes.spend(token);
+        return view;
+    }
+
+    // Cancelling is allowed up to the booking time; changing has the stricter guest-change rules.
+    private void requireAllowed(Reservation r, Map<String, Object> input) {
+        if (!"cancel".equals(text(input, "purpose"))) {
+            reservations.requireGuestChangeAllowed(r);
+            return;
+        }
+        boolean open =
+                r.getStatus() == Reservation.Status.PENDING
+                        || r.getStatus() == Reservation.Status.CONFIRMED;
+        if (!open || !r.getStartsAt().isAfter(java.time.Instant.now()))
+            throw ApiException.conflict("Lịch này không còn hủy được.");
     }
 
     private String hotline() {

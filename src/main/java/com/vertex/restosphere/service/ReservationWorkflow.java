@@ -31,6 +31,15 @@ public interface ReservationWorkflow {
     /** Khách tự đổi lịch (đã xác thực OTP qua email). Trả về thông tin công khai mới. */
     Map<String, Object> changePublic(Reservation r, Map<String, Object> input);
 
+    /**
+     * Khách tra cứu bằng mã đặt bàn (ra đúng lịch đó) hoặc số điện thoại (ra mọi lịch của số đó,
+     * lịch sắp tới gần nhất trước). Chỉ trả thông tin an toàn để hiện công khai.
+     */
+    Map<String, Object> search(Map<String, Object> input);
+
+    /** Khách tự hủy lịch sau khi xác thực OTP. */
+    Map<String, Object> cancelByGuest(Reservation r, String reason);
+
     int expireNoShows();
 
     /**

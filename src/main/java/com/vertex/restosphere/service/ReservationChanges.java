@@ -13,4 +13,7 @@ public interface ReservationChanges {
 
     /** Lưu thay đổi bằng token đã nhận khi xác thực OTP. */
     Map<String, Object> change(Map<String, Object> input);
+
+    /** Hủy lịch bằng token đã nhận khi xác thực OTP. */
+    Map<String, Object> cancel(Map<String, Object> input);
 }

@@ -58,6 +58,20 @@ public class ReservationController {
         return service.cancelPublic(input);
     }
 
+    @PostMapping("/search")
+    public Map<String, Object> search(
+            @RequestBody Map<String, Object> input, HttpServletRequest req) {
+        limiter.check(req);
+        return service.search(input);
+    }
+
+    @PostMapping("/change/cancel")
+    public Map<String, Object> cancelWithCode(
+            @RequestBody Map<String, Object> input, HttpServletRequest req) {
+        limiter.check(req);
+        return changes.cancel(input);
+    }
+
     // A guest changes their own booking only after a one-time code mailed to the booking's email.
     @PostMapping("/change/otp")
     public Map<String, Object> sendChangeCode(

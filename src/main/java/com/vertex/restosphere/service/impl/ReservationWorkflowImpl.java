@@ -569,16 +569,157 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
 
     @Override
     public Map<String, Object> cancelPublic(Map<String, Object> input) {
-        var r = find(input);
-        command("cancel", map("id", id(r), "reason", required(input, "reason", 1000)), null);
+        return cancelByGuest(find(input), required(input, "reason", 1000));
+    }
+
+    @Override
+    public Map<String, Object> cancelByGuest(Reservation r, String reason) {
+        if (reason == null || reason.isBlank() || reason.length() > 1000)
+            throw invalid("reason", "Vui lòng nhập lý do hủy (tối đa 1000 ký tự).");
+        command("cancel", map("id", id(r), "reason", reason.trim()), null);
         var s = db.lock();
         s.setRevision(s.getRevision() + 1);
         db.flush();
         return publicView(r);
     }
 
+    static final java.util.regex.Pattern BOOKING_CODE =
+            java.util.regex.Pattern.compile("(?i)RS-\\d{6}-\\d{3,}");
+    static final int SEARCH_LIMIT = 20;
+
+    // Anyone may search, so a result never carries the phone, email, note or full name, and a
+    // phone search hides the booking codes: the codes, with the phone, are what the old cancel
+    // endpoint trusts. Changing or cancelling from here always goes through the emailed code.
+    @Override
+    public Map<String, Object> search(Map<String, Object> input) {
+        var s = db.lock();
+        String query = required(input, "query", 40).trim();
+        boolean byCode = BOOKING_CODE.matcher(query).matches();
+        List<Reservation> found;
+        if (byCode) {
+            found =
+                    db.query(
+                            Reservation.class,
+                            "from Reservation r where upper(r.code)=?1",
+                            query.toUpperCase());
+        } else {
+            String phone = normalizePhone(query);
+            if (!phone.matches("\\+?[0-9]{8,15}"))
+                throw invalid("query", "Nhập mã đặt bàn (ví dụ RS-131226-001) hoặc số điện thoại.");
+            found =
+                    db.query(
+                            Reservation.class,
+                            "from Reservation r where r.phone in ?1",
+                            phoneVariants(phone));
+        }
+        var now = Instant.now();
+        var zone = ZoneId.of(s.getTimezone());
+        // Upcoming bookings first, nearest first; then past ones, most recent first.
+        var sorted =
+                found.stream()
+                        .sorted(
+                                Comparator.comparing((Reservation r) -> r.getStartsAt().isBefore(now))
+                                        .thenComparing(
+                                                (a, b) ->
+                                                        a.getStartsAt().isBefore(now)
+                                                                ? b.getStartsAt()
+                                                                        .compareTo(a.getStartsAt())
+                                                                : a.getStartsAt()
+                                                                        .compareTo(b.getStartsAt())))
+                        .limit(SEARCH_LIMIT)
+                        .map(r -> searchView(r, byCode, now, zone))
+                        .toList();
+        return map("byCode", byCode, "results", sorted);
+    }
+
+    private Map<String, Object> searchView(
+            Reservation r, boolean showCode, Instant now, ZoneId zone) {
+        var local = r.getStartsAt().atZone(zone);
+        String blocked = null;
+        try {
+            requireGuestChangeAllowed(r);
+            if (r.getEmail() == null || r.getEmail().isBlank())
+                blocked = "Lịch không có email, vui lòng gọi nhà hàng để đổi.";
+        } catch (ApiException e) {
+            blocked = e.getMessage();
+        }
+        boolean upcoming = r.getStartsAt().isAfter(now);
+        boolean open =
+                r.getStatus() == Reservation.Status.PENDING
+                        || r.getStatus() == Reservation.Status.CONFIRMED;
+        var items =
+                db
+                        .query(
+                                ReservationItem.class,
+                                "from ReservationItem i join fetch i.menuItem where"
+                                        + " i.reservation=?1",
+                                r)
+                        .stream()
+                        .map(
+                                i ->
+                                        map(
+                                                "name",
+                                                i.getMenuItem().getName(),
+                                                "quantity",
+                                                i.getQuantity()))
+                        .toList();
+        return map(
+                "ref",
+                id(r),
+                "code",
+                showCode ? r.getCode() : maskedCode(r.getCode()),
+                "status",
+                r.getStatus(),
+                "date",
+                local.toLocalDate(),
+                "time",
+                local.toLocalTime().toString(),
+                "guests",
+                r.getGuestCount(),
+                "areaName",
+                r.areaName(),
+                "name",
+                maskedName(r.getCustomerName()),
+                "items",
+                items,
+                "depositAmount",
+                r.getDepositAmount(),
+                "depositPaid",
+                paidDeposit(r),
+                "upcoming",
+                upcoming,
+                "changeable",
+                upcoming && blocked == null,
+                "changeBlockedReason",
+                upcoming ? blocked : "Lịch đã qua, không đổi được.",
+                "cancellable",
+                upcoming && open);
+    }
+
+    static String maskedCode(String code) {
+        int cut = code.lastIndexOf('-');
+        return cut < 0 ? "***" : code.substring(0, cut + 1) + "***";
+    }
+
+    /** "Lê Minh Khoa" shown as "L. M. Khoa": enough for the guest to recognise, little to others. */
+    static String maskedName(String name) {
+        var words = name.trim().split("\\s+");
+        var out = new ArrayList<String>();
+        for (int i = 0; i < words.length; i++)
+            out.add(i == words.length - 1 ? words[i] : words[i].charAt(0) + ".");
+        return String.join(" ", out);
+    }
+
     @Override
     public Reservation findForChange(Map<String, Object> input) {
+        if (!text(input, "ref").isEmpty()) {
+            try {
+                return db.get(Reservation.class, text(input, "ref"));
+            } catch (RuntimeException e) {
+                throw new ApiException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Không tìm thấy lịch đặt.");
+            }
+        }
         if (!text(input, "code").isEmpty()) return find(input);
         var s = db.lock();
         String phone = phone(input);
