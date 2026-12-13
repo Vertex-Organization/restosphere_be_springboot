@@ -76,6 +76,8 @@ public class SecurityConfig {
                                                 "/api/v1/reservations/change",
                                                 "/api/v1/reservations/change/otp",
                                                 "/api/v1/reservations/change/verify",
+                                                "/api/v1/reservations/change/cancel",
+                                                "/api/v1/reservations/search",
                                                 "/api/v1/customers/register")
                                         .permitAll()
                                         .requestMatchers(HttpMethod.POST, PAYOS_WEBHOOK)
