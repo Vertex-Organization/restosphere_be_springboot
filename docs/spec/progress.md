@@ -33,6 +33,7 @@
 | Rà menu quản lý và cấu hình (10/12) | Xong | (chỉ docs) | `b0f1e4d` | `353e343` |
 | Rà admin, web khách đọc cấu hình, bong bóng, logo, lỗi giỏ đặt trước (10/12, lần 2) | Xong | `feat(restaurant): public profile...` (migration V16) | `46467be` | |
 | Trình chỉnh sửa mặt bằng bàn kéo thả (11/12) | Xong | `feat(floor-plan): ...` (migration V17) | (cùng ngày) | |
+| Tối ưu thao tác phục vụ (12/12): chạm món để thêm, lọc icon ngang, nhận/mở bàn vào thẳng gọi món, ghép/tách không duyệt, chỉ hủy món SERVED xin TN/QL duyệt | Chưa commit | (chưa commit) | (chưa commit) | (chưa commit) |
 
 Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restophere-fe-web`, mobile là `restosphere-fe-mobile`; cả ba commit thẳng `develop`.
 
@@ -53,7 +54,7 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 - 8 test đỏ cũ (`ManagerTableApiIntegrationTests`) đã sửa 11/12: `CatalogApiIntegrationTests` để sót khu giữ vùng mặt bằng 1 trong database test dùng chung (giờ dọn sau mỗi test), và một kỳ vọng còn theo sức chứa 4 ô cũ. Toàn bộ 526 test xanh.
 - Chưa kiểm giới hạn thời hạn link payOS.
 - Thông báo khi hệ thống tự hủy đơn (T3) dùng chung tiêu đề "Khách hủy đặt bàn" của `RESERVATION_CANCELLED`.
-- Mobile ghép/tách bàn còn ghi cứng "chờ duyệt" dù backend đã trả `executed`: `session-operations.tsx`, `store/workspace-api.ts`.
+- 12/12: ghép/tách không còn duyệt (waiter làm ngay, thu ngân nhận `TABLE_CHANGED`); mobile đã bỏ chữ "chờ duyệt". Hủy món SUBMITTED/PREPARING/READY ngay với lý do; chỉ SERVED tạo `CANCEL_ITEM` chờ TN/QL duyệt (thay T20). Icon lọc danh mục đoán theo tên (chưa có cột icon). `ManagerTableApiIntegrationTests.positionsSwapBusyTablesAndSurviveAreaRename` đỏ sẵn trên code gốc (409 thành 200), chưa sửa. Chưa thử trên thiết bị thật.
 - Đơn check-in tạm đứng tên lễ tân (cột `orders.waiter_id` NOT NULL), waiter nhận bàn thì đổi tên.
 - T8: màn waiter mobile và kịch bản thiết bị thật chưa kiểm; lễ tân (mobile) đã làm.
 - `docs/spec` chỉ cập nhật ở repo backend; bản sao docs ở web/mobile chưa đồng bộ.

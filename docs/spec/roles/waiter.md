@@ -2,7 +2,7 @@
 
 ## 1. Mục tiêu và phạm vi
 
-Waiter phụ trách bàn từ lúc khách ngồi đến lúc dọn xong: mở bàn cho khách vãng lai, nhận bàn khách đặt, gọi món, bưng món, hủy món chưa làm, đổi/ghép/tách bàn, báo thu ngân khi khách muốn thanh toán, dọn bàn.
+Waiter phụ trách bàn từ lúc khách ngồi đến lúc dọn xong: mở bàn cho khách vãng lai, nhận bàn khách đặt, gọi món, bưng món, hủy món (chỉ món đã ra SERVED mới xin duyệt), đổi/ghép/tách bàn, báo thu ngân khi khách muốn thanh toán, dọn bàn.
 
 Ngoài phạm vi: thu tiền, áp giảm giá, đặt bàn trước.
 
@@ -25,7 +25,7 @@ Giao diện: mobile `restosphere-fe-mobile/src/app/waiter/`. Phần lớn lệnh
 
 Các lệnh khác: `request-cancel` (hủy món), `request-priority` (ưu tiên đơn).
 
-**Giao diện danh sách bàn [ĐÃ LÀM 10/12]:** thẻ bàn hiện mã bàn một dòng (dài thì cắt "…"), huy hiệu "N bàn" khi ghép, chấm màu và chữ trạng thái (xanh lá đang phục vụ, vàng chờ tiếp nhận, đỏ chờ thanh toán, xám còn lại), viền trái mảnh theo màu trạng thái, một dòng số món chưa ra và tổng tiền, rồi các huy hiệu cảnh báo ("Chờ duyệt ghép/tách", "Chờ tiếp nhận", "Có món sẵn"). Trên danh sách có ô lọc "Của tôi/Tất cả" và hàng lọc nhanh theo trạng thái (Tất cả, Chờ tiếp nhận, Đang phục vụ, Chờ thanh toán) kèm số lượng. Màn thực đơn chọn danh mục bằng ô xổ xuống, mặc định "Tất cả danh mục". Logic ở `tableTone`, `matchesTableFilter`, `tableCardSummary` (`features/waiter/selectors.ts`).
+**Giao diện danh sách bàn [ĐÃ LÀM 10/12]:** thẻ bàn hiện mã bàn một dòng (dài thì cắt "…"), huy hiệu "N bàn" khi ghép, chấm màu và chữ trạng thái (xanh lá đang phục vụ, vàng chờ tiếp nhận, đỏ chờ thanh toán, xám còn lại), viền trái mảnh theo màu trạng thái, một dòng số món chưa ra và tổng tiền, rồi các huy hiệu cảnh báo ("Chờ duyệt ghép/tách", "Chờ tiếp nhận", "Có món sẵn"). Trên danh sách có ô lọc "Của tôi/Tất cả" và hàng lọc nhanh theo trạng thái (Tất cả, Chờ tiếp nhận, Đang phục vụ, Chờ thanh toán) kèm số lượng. Màn gọi món **[ĐÃ LÀM 12/12]**: hàng icon cuộn ngang chỉ 6 nút lọc: Tất cả, Hải sản, Lẩu, Nước uống, Có cồn, Món khác (xếp nhóm theo tên món và tên danh mục, `features/menu/category-icon.ts`). Trong danh sách, món cùng nguyên liệu chính đứng chung dưới một tiêu đề nhỏ ("Cua", "Tôm", "Cá"...). Chạm vào món là thêm 1 phần (không còn nút "Thêm", không xổ chi tiết món); món đã có trong giỏ hiện nút "−", số lượng và nút "Ghi chú" mở ngay hộp ghi chú của món đó, ghi chú đã lưu hiện dưới tên món. Nhận bàn hoặc mở bàn xong thì vào thẳng màn gọi món của bàn đó. Logic ở `tableTone`, `matchesTableFilter`, `tableCardSummary` (`features/waiter/selectors.ts`).
 
 ## 3. Luồng nghiệp vụ
 
@@ -56,8 +56,9 @@ Các lệnh khác: `request-cancel` (hủy món), `request-priority` (ưu tiên 
 **Bàn ghép [ĐÃ CHỐT, ĐÃ LÀM]:** món gọi cho nhóm ghép thuộc về hóa đơn, không gắn với bàn. Màn chi tiết có một danh sách món chung (không tab/chip theo bàn) và một nút "Gọi món" không hỏi bàn. Lệnh `add-draft`/`edit-draft`/`remove-draft`/`submit` gửi `sessionId` của bất kỳ bàn nào trong nhóm, backend đưa vào bàn đại diện (giỏ và đợt gọi nằm ở đó). `serve`, `request-cancel`, `request-priority` nhận món/đơn của cả hóa đơn. Snapshot: đơn có `billId` và `tableCode` là bàn đại diện; giỏ có `billId`; hóa đơn có `representativeSessionId`, `representativeTableId`, `tableCount`.
 
 ### 3.4 Hủy món (`request-cancel`)
-**Quyết định của nhóm: không cần duyệt.** Chỉ hủy được món `SUBMITTED` (bếp chưa bắt đầu), chỉ trên bàn của mình, bắt buộc có lý do. Món sang `CANCELLED`, hóa đơn tính lại, bếp nhận `ITEM_CANCELLED`. Món bếp đã bắt đầu thì chỉ bếp mới từ chối được.
-**[ĐÃ CHỐT, ĐÃ LÀM T20]** món đã vào `PREPARING` hoặc `READY` thì **không hủy được**. Backend trả 409 "Món đã làm, không hủy được. Hãy báo khách nhà hàng đã chế biến món này."; mobile chỉ hiện nút "Hủy món" với món `SUBMITTED`, món đã làm hiện dòng "Món đã làm, không hủy được".
+Chỉ trên bàn của mình, bắt buộc có lý do.
+- **[ĐÃ CHỐT, ĐÃ LÀM 12/12, thay T20]** Món **chưa ra** (`SUBMITTED`, `PREPARING`, `READY`): hủy ngay, không cần duyệt (khách không cần nữa). Món sang `CANCELLED`, hóa đơn tính lại, bếp nhận `ITEM_CANCELLED`.
+- Món **đã ra** (`SERVED`, ví dụ ăn rồi mới thấy lỗi): tạo yêu cầu `CANCEL_ITEM` chờ **thu ngân hoặc quản lý** duyệt; món giữ trạng thái tới khi duyệt. Duyệt thì món `CANCELLED` và bị trừ khỏi hóa đơn cuối; từ chối thì giữ nguyên. Waiter nhận `REQUEST_DECIDED`. Mobile: nút "Hủy món" cho mọi món còn tính tiền; với món đã ra nút xác nhận là "Gửi yêu cầu hủy".
 
 ### 3.5 Ưu tiên đơn (`request-priority`)
 Đánh dấu một đợt gọi là ưu tiên kèm lý do; bếp nhận `PRIORITY`.
@@ -79,18 +80,17 @@ Không cần duyệt. Phiên chưa đóng, bàn của mình, bàn mới AVAILABL
 **⚠ CHƯA ĐÁP ỨNG:** không kiểm tra bàn mới có đơn đặt sắp đến.
 
 ### 3.10 Ghép bàn
-**Quy tắc đã chốt:** cả hai bàn đã gọi món → gửi yêu cầu, chờ thu ngân hoặc quản lý duyệt. Các trường hợp khác (0 hoặc 1 bàn đã gọi món) → ghép ngay. "Đã gọi món" = có món đã gửi bếp và chưa bị hủy (không tính giỏ nháp, món hủy, bị từ chối, VOIDED); với bill nhiều bàn thì xét món của cả bill.
+**Quy tắc đã chốt [12/12]:** waiter ghép ngay, không ai duyệt, kể cả khi cả hai bàn đã gọi món. Thu ngân nhận `TABLE_CHANGED`.
 **Điều kiện chung:** hai phiên đều OPEN, đều do waiter này phụ trách, khác hóa đơn; cả hai hóa đơn chưa giảm giá, chưa có thanh toán (ngoài cọc), không có QR chờ, không có yêu cầu giảm giá chờ duyệt.
 **Kết quả:** các bàn của hóa đơn nguồn chuyển sang hóa đơn đích; hóa đơn nguồn `VOIDED`; cọc vẫn được tính.
 **Bàn đại diện [ĐÃ CHỐT, ĐÃ LÀM]:** nhóm ghép chỉ hiện "{bàn đại diện} · ghép N bàn", bấm mới xổ danh sách bàn. `merge-requests` và `merge` nhận thêm `representativeTableId` (tùy chọn, phải là bàn của nhóm sau ghép, sai thì 400); để trống thì backend chọn bàn đã có món, nếu không thì bàn đại diện đã chọn trước, nếu không thì bàn đầu tiên. Đổi sau bằng `POST /table-sessions/{id}/representative` `{tableId}`: chỉ waiter phụ trách (403), bàn phải thuộc nhóm (400), hóa đơn phải OPEN; giỏ chưa gửi chuyển theo bàn đại diện.
-**[ĐÃ LÀM, T6]** Waiter vẫn gọi `POST /table-sessions/{id}/merge-requests`; backend tự quyết. Cần duyệt → 201 và yêu cầu `PENDING` (`executed: false`). Không cần duyệt → 200, đã ghép ngay, không tạo yêu cầu, response `executed: true` kèm `billId`, `billCode`. `POST /table-sessions/{id}/merge` (trực tiếp) cho waiter khi không cần duyệt; cần duyệt thì 409. Luật chặn (giảm giá, đã thanh toán, QR chờ, bàn người khác) giữ nguyên.
+**[ĐÃ LÀM 12/12]** `POST /table-sessions/{id}/merge-requests` của waiter luôn ghép ngay: 200, `executed: true` kèm `billId`, `billCode`. `POST .../merge` cũng vậy. Luật chặn (giảm giá, đã thanh toán, QR chờ, bàn người khác) giữ nguyên.
 
 ### 3.11 Tách bàn
-**Quy tắc đã chốt:** bàn gốc đã gọi món → gửi yêu cầu chờ duyệt; chưa gọi món → tách ngay.
+**Quy tắc đã chốt [12/12]:** waiter tách ngay, không ai duyệt. Thu ngân nhận `TABLE_CHANGED` (đường dẫn là hóa đơn mới).
 **Điều kiện:** phiên OPEN của mình; bàn đích khác bàn gốc, AVAILABLE và trống; số khách chuyển sang từ 1 đến ít hơn số khách hiện tại; món chuyển phải đã gửi bếp và chưa bị hủy; số lượng tách ≤ số lượng món. Cùng điều kiện hóa đơn như ghép.
 **Kết quả:** bàn mới có phiên và hóa đơn riêng; món được chuyển (hoặc tách số lượng); hai hóa đơn tính lại. Với hóa đơn ghép, món chuyển được chọn trong mọi món của hóa đơn, không chỉ món của bàn đang tách.
-**[ĐÃ LÀM, T6]** Như ghép: gọi `POST /table-sessions/{id}/split-requests`. Bàn gốc đã gọi món → 201, chờ duyệt (`executed: false`); chưa gọi món → 200, đã tách ngay (`executed: true`, `billId` là hóa đơn mới).
-**⚠ CHƯA ĐÁP ỨNG (mobile):** màn ghép/tách của mobile còn ghi cứng "yêu cầu sẽ chờ duyệt"; cần đọc `executed` để báo "đã ghép/tách".
+**[ĐÃ LÀM 12/12]** `POST /table-sessions/{id}/split-requests` luôn tách ngay: 200, `executed: true`, `billId` là hóa đơn mới. Mobile đã bỏ chữ "chờ duyệt", nút là "Ghép bàn" / "Tách bàn".
 
 ## 4. Quy tắc và ràng buộc
 - Mỗi waiter có tối đa một giỏ nháp trên mỗi phiên (ràng buộc DB).

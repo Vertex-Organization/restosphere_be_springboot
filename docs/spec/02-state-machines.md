@@ -149,18 +149,18 @@ Entity: `entity/ApprovalRequest.java`. Trạng thái: `PENDING → APPROVED / RE
 | BILL_ADJUSTMENT | Thu ngân | Quản lý | Món chuyển VOIDED | Không làm giai đoạn này [ĐÃ CHỐT] |
 | PAYMENT_VOID | Thu ngân | Quản lý | Giao dịch VOIDED, bill mở lại, phiên về `OPEN`, bàn về `OCCUPIED` **[ĐÃ LÀM, T21]** | Chỉ giao dịch tiền mặt; web thu ngân có nút xin hủy |
 | MENU_STATUS | Bếp | Quản lý | Đổi trạng thái món | Bếp đã gửi được; **quản lý chưa có UI duyệt** |
-| MERGE_TABLE / SPLIT_TABLE | Waiter | Thu ngân hoặc Quản lý | Thực hiện ghép/tách | Thông báo thu ngân và quản lý (`TABLE_CHANGE_REQUEST`), kết quả về waiter (`TABLE_CHANGE_DECIDED`) |
-| CANCEL_ITEM | (không ai) | | | **Không dùng.** Waiter hủy món chưa làm trực tiếp. Giữ trong enum vì có CHECK constraint. |
+| MERGE_TABLE / SPLIT_TABLE | Admin (waiter không còn tạo, 12/12) | Thu ngân hoặc Quản lý | Thực hiện ghép/tách | Yêu cầu cũ còn PENDING vẫn duyệt được |
+| CANCEL_ITEM | Waiter (món SERVED, kèm lý do) **[ĐÃ LÀM 12/12]** | Thu ngân hoặc Quản lý (không giới hạn hạn mức) | Món CANCELLED, bill tính lại (trừ khỏi hóa đơn cuối) | Món chưa ra (SUBMITTED/PREPARING/READY) waiter hủy ngay, không tạo yêu cầu. Báo thu ngân `CANCEL_ITEM_REQUEST`, quản lý `APPROVAL`; kết quả về waiter `REQUEST_DECIDED`. Thu ngân duyệt qua `POST /cashier/requests/{id}/decision` |
 | RESERVATION | (không ai) | | | **Không dùng.** |
 
 **Incident (sự cố, không qua ApprovalRequest) [ĐÃ LÀM, T13]:** `OPEN → ACKNOWLEDGED → RESOLVED → CLOSED`. `RESOLVED` chỉ đi tiếp được sang `CLOSED`, giữ nguyên người xử lý, cách xử lý và giờ xử lý. `CLOSED` không mở lại. Chỉ quản lý đổi trạng thái.
 
 **[QUYẾT ĐỊNH MỚI, cần sửa code]** Màn duyệt của quản lý phải tải **mọi loại** yêu cầu PENDING (bỏ lọc `type=CANCEL_ITEM` ở `restophere-fe-web/src/api/manager/itemCancels.ts`).
 
-**[ĐÃ LÀM, T6] Ghép/tách bàn:**
-- **Ghép:** nếu **cả hai bàn đều đã gọi món** (có món không thuộc DRAFT/CANCELLED/REJECTED/VOIDED) thì waiter gửi yêu cầu chờ duyệt. Ngược lại waiter ghép trực tiếp.
-- **Tách:** nếu bàn gốc **đã gọi món** thì gửi yêu cầu chờ duyệt. Ngược lại tách trực tiếp.
-- Ghép khi chỉ một trong hai bàn đã gọi món: **không cần duyệt** (phiếu T6 ghi "ngược lại ghép ngay"), vì không có hai hóa đơn có tiền bị gộp.
-- Cách chạy: waiter gọi `merge-requests` / `split-requests`; backend tự chọn. Cần duyệt → 201, tạo yêu cầu PENDING (`executed: false`). Không cần duyệt → 200, làm ngay, không tạo yêu cầu (`executed: true`, kèm `billId`, `billCode`). API trực tiếp `/merge`, `/split` cho WAITER khi không cần duyệt, cần duyệt thì 409; ADMIN luôn làm trực tiếp được. Đổi bàn (move) thì waiter làm trực tiếp, không cần duyệt.
+**[ĐÃ CHỐT, ĐÃ LÀM 12/12] Ghép/tách bàn không cần duyệt** (thay quy tắc T6):
+- Waiter ghép và tách **trực tiếp** trong mọi trường hợp, kể cả khi các bàn đã gọi món.
+- `merge-requests` / `split-requests` của waiter luôn trả 200, `executed: true`, kèm `billId`, `billCode`; không tạo yêu cầu. `/merge`, `/split` không còn trả 409 "cần duyệt".
+- Thu ngân được báo ngay (`TABLE_CHANGED`, `path` = id hóa đơn giữ lại hoặc hóa đơn mới) để màn thu ngân theo kịp.
+- Đổi bàn (move) như cũ, không cần duyệt.
 - Luật chặn giữ nguyên trong mọi trường hợp: không ghép/tách khi bill đã giảm giá, đã có thanh toán (trừ cọc), đang có QR chờ, hoặc đang có yêu cầu giảm giá chờ duyệt.
 - **[ĐÃ LÀM] Bàn đại diện:** sau khi ghép, hóa đơn giữ `representative_session_id` (bàn đã chọn; không chọn thì bàn có món, rồi bàn đại diện cũ, rồi bàn đầu tiên). Đổi bằng `POST /table-sessions/{id}/representative`, không cần duyệt, không đổi trạng thái hóa đơn hay phiên. Giỏ nháp của các bàn khác trong nhóm dồn về bàn đại diện. Món của hóa đơn ghép không gắn với bàn: mọi đợt gọi mới nằm ở bàn đại diện.

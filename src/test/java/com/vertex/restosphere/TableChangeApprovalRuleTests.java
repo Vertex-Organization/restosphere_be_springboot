@@ -23,7 +23,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
-/** T6: merge/split need approval only when money is involved; otherwise the waiter does it. */
+/** Waiters merge and split at once, with or without dishes; only the bill rules still block. */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 @Transactional
@@ -152,16 +152,15 @@ class TableChangeApprovalRuleTests {
     }
 
     @Test
-    void mergeWithDishesOnBothTablesWaitsForApproval() {
+    void mergeWithDishesOnBothTablesAlsoHappensAtOnce() {
         var a = withDish();
         var b = withDish();
 
         var out = requests.requestMerge(waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
 
-        assertFalse(out.executed());
-        assertEquals(ApprovalRequest.Status.PENDING, out.status());
-        assertNotEquals(a.getBill().getId(), b.getBill().getId());
-        assertEquals(1, pendingRequests());
+        assertTrue(out.executed());
+        assertEquals(a.getBill().getId(), b.getBill().getId());
+        assertEquals(0, pendingRequests());
     }
 
     @Test
@@ -195,7 +194,7 @@ class TableChangeApprovalRuleTests {
     }
 
     @Test
-    void splitFromATableWithDishesWaitsForApproval() {
+    void splitFromATableWithDishesAlsoHappensAtOnce() {
         var a = session();
         var item = line(a, OrderItem.Status.SERVED);
         var free = table(TableStatus.AVAILABLE);
@@ -210,40 +209,25 @@ class TableChangeApprovalRuleTests {
                                 List.of(new SplitItemRequest(item.getId(), BigDecimal.ONE)),
                                 null));
 
-        assertFalse(out.executed());
-        assertEquals(TableStatus.AVAILABLE, free.getStatus());
-        assertEquals(3, a.getGuestCount());
-        assertEquals(1, pendingRequests());
+        assertTrue(out.executed());
+        assertEquals(TableStatus.OCCUPIED, free.getStatus());
+        assertEquals(2, a.getGuestCount());
+        assertEquals(0, pendingRequests());
     }
 
     @Test
-    void theDirectEndpointsLetAWaiterDoWhatNeedsNoApprovalAndRefuseTheRest() {
-        var a = session();
-        var b = session();
+    void theDirectEndpointsLetAWaiterMergeAndSplitTablesWithDishes() {
         var c = withDish();
         var d = withDish();
         var free = table(TableStatus.AVAILABLE);
 
-        var merged = sessionsService.merge(waiter.getId(), a.getId(), b.getId());
-        assertEquals(a.getBill().getId(), merged.billId());
+        var merged = sessionsService.merge(waiter.getId(), c.getId(), d.getId());
+        assertEquals(c.getBill().getId(), merged.billId());
+        assertEquals(c.getBill().getId(), d.getBill().getId());
 
-        var blocked =
-                assertThrows(
-                        ApiException.class,
-                        () -> sessionsService.merge(waiter.getId(), c.getId(), d.getId()));
-        assertEquals(409, blocked.getStatus().value());
-        assertNotEquals(c.getBill().getId(), d.getBill().getId());
-
-        var split = sessionsService.split(waiter.getId(), a.getId(), free.getId(), List.of(), 1);
+        var split = sessionsService.split(waiter.getId(), c.getId(), free.getId(), List.of(), 1);
         assertEquals(TableStatus.OCCUPIED, free.getStatus());
-        assertNotNull(split.billId());
-        var busy = table(TableStatus.AVAILABLE);
-        var refused =
-                assertThrows(
-                        ApiException.class,
-                        () -> sessionsService.split(waiter.getId(), c.getId(), busy.getId(), List.of(), 1));
-        assertEquals(409, refused.getStatus().value());
-        assertEquals(TableStatus.AVAILABLE, busy.getStatus());
+        assertNotEquals(c.getBill().getId(), split.billId());
     }
 
     @Test

@@ -58,6 +58,14 @@ class TableChangeRequestTests {
         return waiter;
     }
 
+    Employee admin;
+
+    // Waiters merge/split at once now; only an admin request still waits for approval.
+    Employee asker() {
+        admin = admin == null ? user(Role.ADMIN) : admin;
+        return admin;
+    }
+
     RestaurantTable table(TableStatus status) {
         if (area == null) {
             area = new Area();
@@ -190,7 +198,7 @@ class TableChangeRequestTests {
 
         var res =
                 requests.requestMerge(
-                        waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
 
         var r = stored(res.id());
         assertEquals(ApprovalRequest.Type.MERGE_TABLE, r.getType());
@@ -198,7 +206,7 @@ class TableChangeRequestTests {
         assertEquals("TABLE_SESSION", r.getTargetType());
         assertEquals(a.getId(), r.getTargetId());
         assertTrue(r.getPayload().contains(b.getId().toString()));
-        assertEquals(waiter.getId(), r.getRequestedBy().getId());
+        assertEquals(asker().getId(), r.getRequestedBy().getId());
         assertEquals(b.getId(), res.otherSessionId());
         assertNotEquals(a.getBill().getId(), b.getBill().getId());
         assertEquals(Bill.Status.OPEN, oldBill.getStatus());
@@ -212,7 +220,7 @@ class TableChangeRequestTests {
         var item = dish(a, "100000");
         var free = table(TableStatus.AVAILABLE);
 
-        var res = requests.requestSplit(waiter.getId(), a.getId(), split(a, free, item));
+        var res = requests.requestSplit(asker().getId(), a.getId(), split(a, free, item));
 
         var r = stored(res.id());
         assertEquals(ApprovalRequest.Type.SPLIT_TABLE, r.getType());
@@ -297,7 +305,7 @@ class TableChangeRequestTests {
                 status(
                         () ->
                                 requests.requestMerge(
-                                        waiter.getId(),
+                                        asker().getId(),
                                         a.getId(),
                                         new TableMergeRequest(a.getId(), null))));
         assertEquals(
@@ -305,13 +313,13 @@ class TableChangeRequestTests {
                 status(
                         () ->
                                 requests.requestSplit(
-                                        waiter.getId(), a.getId(), split(a, busy, item))));
+                                        asker().getId(), a.getId(), split(a, busy, item))));
         assertEquals(
                 400,
                 status(
                         () ->
                                 requests.requestSplit(
-                                        waiter.getId(),
+                                        asker().getId(),
                                         a.getId(),
                                         new TableSplitRequest(
                                                 table(TableStatus.AVAILABLE).getId(),
@@ -323,7 +331,7 @@ class TableChangeRequestTests {
                 status(
                         () ->
                                 requests.requestSplit(
-                                        waiter.getId(),
+                                        asker().getId(),
                                         a.getId(),
                                         new TableSplitRequest(
                                                 table(TableStatus.AVAILABLE).getId(),
@@ -336,7 +344,7 @@ class TableChangeRequestTests {
                 status(
                         () ->
                                 requests.requestMerge(
-                                        waiter.getId(),
+                                        asker().getId(),
                                         a.getId(),
                                         new TableMergeRequest(b.getId(), null))));
         assertEquals(
@@ -354,14 +362,14 @@ class TableChangeRequestTests {
         var c = openSession();
         var item = dish(a, "100000");
         var free = table(TableStatus.AVAILABLE);
-        requests.requestMerge(waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+        requests.requestMerge(asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
 
         var merge =
                 assertThrows(
                         ApiException.class,
                         () ->
                                 requests.requestMerge(
-                                        waiter.getId(),
+                                        asker().getId(),
                                         a.getId(),
                                         new TableMergeRequest(c.getId(), null)));
         assertEquals(HttpStatus.CONFLICT, merge.getStatus());
@@ -371,7 +379,7 @@ class TableChangeRequestTests {
                 status(
                         () ->
                                 requests.requestMerge(
-                                        waiter.getId(),
+                                        asker().getId(),
                                         c.getId(),
                                         new TableMergeRequest(b.getId(), null))));
         assertEquals(
@@ -379,7 +387,7 @@ class TableChangeRequestTests {
                 status(
                         () ->
                                 requests.requestSplit(
-                                        waiter.getId(),
+                                        asker().getId(),
                                         b.getId(),
                                         split(b, free, dish(b, "1000")))));
         assertEquals(
@@ -387,11 +395,11 @@ class TableChangeRequestTests {
                 status(
                         () ->
                                 requests.requestSplit(
-                                        waiter.getId(), a.getId(), split(a, free, item))));
+                                        asker().getId(), a.getId(), split(a, free, item))));
         assertDoesNotThrow(
                 () ->
                         requests.requestSplit(
-                                waiter.getId(), c.getId(), split(c, free, dish(c, "1000"))));
+                                asker().getId(), c.getId(), split(c, free, dish(c, "1000"))));
     }
 
     @Test
@@ -400,7 +408,7 @@ class TableChangeRequestTests {
         var b = openSession();
         dish(a, "100000");
         var menu = dish(b, "50000").getMenuItem();
-        requests.requestMerge(waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+        requests.requestMerge(asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
 
         assertDoesNotThrow(() -> waiterService.addDraft(a.getId(), menu.getId(), waiter));
         assertEquals(TableSession.Status.OPEN, a.getStatus());
@@ -413,13 +421,13 @@ class TableChangeRequestTests {
         dish(a, "100000");
         var res =
                 requests.requestMerge(
-                        waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
 
-        var out = requests.withdraw(waiter.getId(), a.getId(), res.id());
+        var out = requests.withdraw(asker().getId(), a.getId(), res.id());
 
         assertEquals(ApprovalRequest.Status.WITHDRAWN, out.status());
         assertEquals(ApprovalRequest.Status.WITHDRAWN, stored(res.id()).getStatus());
-        assertEquals(409, status(() -> requests.withdraw(waiter.getId(), a.getId(), res.id())));
+        assertEquals(409, status(() -> requests.withdraw(asker().getId(), a.getId(), res.id())));
     }
 
     @Test
@@ -428,13 +436,13 @@ class TableChangeRequestTests {
         var b = openSession();
         var res =
                 requests.requestMerge(
-                        waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
         var other = user(Role.WAITER);
         var cashier = user(Role.CASHIER);
 
         assertEquals(403, status(() -> requests.withdraw(other.getId(), a.getId(), res.id())));
         assertEquals(403, status(() -> requests.withdraw(cashier.getId(), a.getId(), res.id())));
-        assertEquals(404, status(() -> requests.withdraw(waiter.getId(), b.getId(), res.id())));
+        assertEquals(404, status(() -> requests.withdraw(asker().getId(), b.getId(), res.id())));
         assertEquals(ApprovalRequest.Status.PENDING, stored(res.id()).getStatus());
         assertDoesNotThrow(() -> requests.withdraw(user(Role.ADMIN).getId(), a.getId(), res.id()));
     }
@@ -448,7 +456,7 @@ class TableChangeRequestTests {
         var oldBill = b.getBill();
         var res =
                 requests.requestMerge(
-                        waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
         var cashier = user(Role.CASHIER);
 
         var out = requests.decide(cashier.getId(), res.id(), approve());
@@ -463,7 +471,7 @@ class TableChangeRequestTests {
                 db.query(
                         Notification.class,
                         "from Notification n where n.kind='TABLE_CHANGE_DECIDED' and n.recipient=?1",
-                        waiter);
+                        asker());
         assertEquals(1, told.size());
         assertTrue(told.get(0).getTitle().contains("đã được duyệt"));
     }
@@ -473,7 +481,7 @@ class TableChangeRequestTests {
         var a = openSession();
         var item = dish(a, "100000");
         var free = table(TableStatus.AVAILABLE);
-        var res = requests.requestSplit(waiter.getId(), a.getId(), split(a, free, item));
+        var res = requests.requestSplit(asker().getId(), a.getId(), split(a, free, item));
         var manager = user(Role.MANAGER);
 
         var out =
@@ -501,7 +509,7 @@ class TableChangeRequestTests {
 
         var res =
                 requests.requestSplit(
-                        waiter.getId(),
+                        asker().getId(),
                         a.getId(),
                         new TableSplitRequest(free.getId(), 1, null, null));
 
@@ -527,7 +535,7 @@ class TableChangeRequestTests {
         var b = openSession();
         var res =
                 requests.requestMerge(
-                        waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
         var manager = user(Role.MANAGER);
 
         assertEquals(400, status(() -> requests.decide(manager.getId(), res.id(), reject(null))));
@@ -550,12 +558,12 @@ class TableChangeRequestTests {
                 db.query(
                         Notification.class,
                         "from Notification n where n.kind='TABLE_CHANGE_DECIDED' and n.recipient=?1",
-                        waiter);
+                        asker());
         assertEquals("Khách chưa muốn ghép", told.get(0).getBody());
         assertDoesNotThrow(
                 () ->
                         requests.requestMerge(
-                                waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null)));
+                                asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null)));
     }
 
     @Test
@@ -567,7 +575,7 @@ class TableChangeRequestTests {
         var free = table(TableStatus.AVAILABLE);
         var merge =
                 requests.requestMerge(
-                        waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
         var cashier = user(Role.CASHIER);
         var qr = new Payment();
         qr.setBill(b.getBill());
@@ -593,8 +601,8 @@ class TableChangeRequestTests {
                         .size());
 
         qr.setStatus(Payment.Status.CANCELLED);
-        requests.withdraw(waiter.getId(), a.getId(), merge.id());
-        var splitReq = requests.requestSplit(waiter.getId(), a.getId(), split(a, free, item));
+        requests.withdraw(asker().getId(), a.getId(), merge.id());
+        var splitReq = requests.requestSplit(asker().getId(), a.getId(), split(a, free, item));
         free.setStatus(TableStatus.OCCUPIED);
         var busy =
                 assertThrows(
@@ -616,7 +624,7 @@ class TableChangeRequestTests {
         var free = table(TableStatus.AVAILABLE);
         var res =
                 requests.requestSplit(
-                        waiter.getId(),
+                        asker().getId(),
                         a.getId(),
                         new TableSplitRequest(free.getId(), 1, lines(item, "2"), null));
         item.setQuantity(BigDecimal.ONE);
@@ -639,7 +647,7 @@ class TableChangeRequestTests {
         var b = openSession();
         var res =
                 requests.requestMerge(
-                        waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
         var cashier = user(Role.CASHIER);
 
         assertEquals(403, status(() -> requests.decide(waiter.getId(), res.id(), approve())));
@@ -674,7 +682,7 @@ class TableChangeRequestTests {
         var b = openSession();
         var res =
                 requests.requestMerge(
-                        waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
         var cashier = user(Role.CASHIER);
         var manager = user(Role.MANAGER);
         db.flush();
@@ -782,7 +790,7 @@ class TableChangeRequestTests {
         var a = openSession();
         var b = openSession();
         var free = table(TableStatus.AVAILABLE);
-        requests.requestMerge(waiter.getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+        requests.requestMerge(asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
 
         var blocked =
                 assertThrows(
@@ -798,24 +806,24 @@ class TableChangeRequestTests {
     }
 
     @Test
-    void waitersCannotMergeOrSplitDirectlyOnceMoneyIsOnTheTable() {
+    void waitersMergeAndSplitDirectlyEvenWithMoneyAndTheCashierIsTold() {
         var a = openSession();
         var b = openSession();
         var item = dish(a, "100000");
+        dish(b, "50000");
         var free = table(TableStatus.AVAILABLE);
 
+        sessionsService.merge(waiter.getId(), a.getId(), b.getId());
+        assertEquals(a.getBill().getId(), b.getBill().getId());
+        var split =
+                sessionsService.split(waiter.getId(), a.getId(), free.getId(), lines(item, "1"), 1);
+        assertNotEquals(a.getBill().getId(), split.billId());
         assertEquals(
-                409, status(() -> sessionsService.merge(waiter.getId(), a.getId(), b.getId())));
-        assertEquals(
-                409,
-                status(
-                        () ->
-                                sessionsService.split(
-                                        waiter.getId(),
-                                        a.getId(),
-                                        free.getId(),
-                                        lines(item, "1"),
-                                        1)));
-        assertNotEquals(a.getBill().getId(), b.getBill().getId());
+                2,
+                db.query(
+                                Notification.class,
+                                "from Notification n where n.kind='TABLE_CHANGED' and n.audienceRole=?1",
+                                Role.CASHIER)
+                        .size());
     }
 }

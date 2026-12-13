@@ -4,7 +4,7 @@
 
 Bếp nhận món waiter gửi, làm theo thứ tự (ưu tiên đơn được đánh dấu), báo món xong để waiter bưng, từ chối món không làm được, báo món hết hoặc có lại, và báo sự cố cho quản lý.
 
-Ngoài phạm vi: sửa giá, thêm món mới, hủy món theo yêu cầu khách (waiter làm khi bếp chưa bắt đầu).
+Ngoài phạm vi: sửa giá, thêm món mới, hủy món theo yêu cầu khách (waiter hủy ngay với lý do khi món SUBMITTED/PREPARING/READY; SERVED cần thu ngân hoặc quản lý duyệt).
 
 ## 2. Màn hình và API
 
@@ -27,7 +27,7 @@ Waiter gửi bếp → bếp nhận `NEW_ORDER`. Mỗi đợt gọi hiển thị
 
 ### 3.2 Bắt đầu làm (`start`)
 **Điều kiện:** món `SUBMITTED`; version khớp (chọn nhiều món một lúc được, không trùng món).
-**Kết quả:** món `PREPARING`, ghi đầu bếp và giờ bắt đầu. Từ lúc này waiter **không hủy được** món nữa.
+**Kết quả:** món `PREPARING`, ghi đầu bếp và giờ bắt đầu. Waiter vẫn hủy ngay với lý do khi món SUBMITTED/PREPARING/READY; chỉ món SERVED cần thu ngân hoặc quản lý duyệt.
 
 ### 3.3 Làm xong (`complete`)
 **Điều kiện:** món `PREPARING`; version khớp.
@@ -73,7 +73,7 @@ Quy tắc: khách đặt trước đến nơi là món đã sẵn sàng. Thiết
 | Nhận | Khi nào |
 | --- | --- |
 | `NEW_ORDER` | Waiter gửi đợt gọi mới |
-| `ITEM_CANCELLED` | Waiter hủy món chưa làm |
+| `ITEM_CANCELLED` | Waiter hủy món chưa ra (SUBMITTED/PREPARING/READY) với lý do |
 | `PRIORITY` | Waiter đánh dấu ưu tiên |
 | `INCIDENT_REPLY` | Quản lý phản hồi sự cố |
 | `REQUEST_DECIDED` | Quản lý quyết định yêu cầu đổi trạng thái món |

@@ -51,7 +51,7 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         var plan =
                 changes.checkMerge(
                         user, sessionId, req.otherSessionId(), req.representativeTableId());
-        if (user.getRole() == Role.WAITER && !changes.needsApproval(plan)) {
+        if (user.getRole() == Role.WAITER) {
             var change = changes.merge(plan);
             writes.commit(user, "merge-sessions");
             return TableChangeRequestResponse.done(
@@ -92,7 +92,7 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         List<SplitItemRequest> items = req.items() == null ? List.of() : req.items();
         var plan =
                 changes.checkSplit(user, sessionId, req.targetTableId(), items, req.guestCount());
-        if (user.getRole() == Role.WAITER && !changes.needsApproval(plan)) {
+        if (user.getRole() == Role.WAITER) {
             var change = changes.split(plan);
             writes.commit(user, "split-session");
             return TableChangeRequestResponse.done(

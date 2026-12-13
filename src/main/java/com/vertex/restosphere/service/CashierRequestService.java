@@ -1,5 +1,6 @@
 package com.vertex.restosphere.service;
 
+import com.vertex.restosphere.dto.request.ApprovalDecisionRequest;
 import com.vertex.restosphere.dto.request.CashierAdjustmentRequestRequest;
 import com.vertex.restosphere.dto.request.CashierReasonRequest;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
@@ -14,6 +15,8 @@ public interface CashierRequestService {
             UUID actorId, UUID billId, CashierAdjustmentRequestRequest req);
 
     CashierRequestResponse requestVoid(UUID actorId, UUID paymentId, CashierReasonRequest req);
+
+    CashierRequestResponse decide(UUID actorId, UUID requestId, ApprovalDecisionRequest req);
 
     CashierRequestResponse withdraw(UUID actorId, UUID requestId);
 }

@@ -2,6 +2,7 @@ package com.vertex.restosphere.service.impl;
 
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.util.Values;
+import com.vertex.restosphere.dto.request.ApprovalDecisionRequest;
 import com.vertex.restosphere.dto.request.CashierAdjustmentRequestRequest;
 import com.vertex.restosphere.dto.request.CashierReasonRequest;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
@@ -20,6 +21,7 @@ import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.BillingWorkflow;
 import com.vertex.restosphere.service.CashierRequestService;
 import com.vertex.restosphere.service.RestaurantLock;
+import com.vertex.restosphere.service.TableChangeRequestService;
 import com.vertex.restosphere.service.WorkspaceCommit;
 import com.vertex.restosphere.service.WorkspaceStore;
 import java.util.ArrayList;
@@ -40,6 +42,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
                     ApprovalRequest.Type.DISCOUNT,
                     ApprovalRequest.Type.BILL_ADJUSTMENT,
                     ApprovalRequest.Type.PAYMENT_VOID,
+                    ApprovalRequest.Type.CANCEL_ITEM,
                     ApprovalRequest.Type.MERGE_TABLE,
                     ApprovalRequest.Type.SPLIT_TABLE);
     private static final Set<OrderItem.Status> REMOVED = OrderItem.NOT_BILLABLE;
@@ -56,6 +59,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     private final PaymentRepository payments;
     private final OrderItemRepository orderItems;
     private final TableSessionRepository tableSessions;
+    private final TableChangeRequestService tableChanges;
 
     @Transactional(readOnly = true)
     @Override
@@ -121,6 +125,31 @@ public class CashierRequestServiceImpl implements CashierRequestService {
         writes.commit(user, "request-void");
         store.flush();
         return CashierRequestResponse.from(r, payment.getBill().getId(), payment.getId(), null);
+    }
+
+    /** Cashier decides a waiter's merge/split or dish cancellation. */
+    @Transactional
+    @Override
+    public CashierRequestResponse decide(UUID actorId, UUID requestId, ApprovalDecisionRequest req) {
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        restaurantLock.acquire();
+        ApprovalRequest r = store.get(ApprovalRequest.class, requestId.toString());
+        if (PendingTableChanges.TYPES.contains(r.getType())) {
+            tableChanges.decide(actorId, requestId, req);
+            return toResponses(List.of(r)).getFirst();
+        }
+        if (r.getType() != ApprovalRequest.Type.CANCEL_ITEM) {
+            throw ApiException.notFound("Request");
+        }
+        boolean approve = Boolean.TRUE.equals(req.approve());
+        String note = req.reason() == null ? "" : req.reason().strip();
+        if (note.length() > 200 || (!approve && note.length() < 5)) {
+            throw ApiException.badRequest("reason", "Lý do phải từ 5 đến 200 ký tự.");
+        }
+        billing.decide(requestId, approve, note.isEmpty() ? null : note, user);
+        writes.commit(user, approve ? "approve-cancel-item" : "reject-cancel-item");
+        store.flush();
+        return toResponses(List.of(r)).getFirst();
     }
 
     @Transactional

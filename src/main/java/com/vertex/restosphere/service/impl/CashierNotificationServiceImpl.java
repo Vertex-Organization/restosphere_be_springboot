@@ -120,7 +120,8 @@ public class CashierNotificationServiceImpl implements CashierNotificationServic
                         n -> {
                             boolean decision =
                                     "REQUEST_DECIDED".equals(n.getKind())
-                                            || "TABLE_CHANGE_REQUEST".equals(n.getKind());
+                                            || "TABLE_CHANGE_REQUEST".equals(n.getKind())
+                                            || "CANCEL_ITEM_REQUEST".equals(n.getKind());
                             return new CashierNotificationResponse(
                                     n.getId(),
                                     n.getKind(),

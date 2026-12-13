@@ -35,9 +35,12 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class WaiterServiceImpl implements WaiterService {
 
-    // Once the kitchen starts a dish only the kitchen can drop it (reject).
+    // Cancelled at once until the dish reaches the guest; a served dish needs a manager or cashier.
     private static final Set<OrderItem.Status> CANCELLABLE =
-            EnumSet.of(OrderItem.Status.SUBMITTED);
+            EnumSet.of(
+                    OrderItem.Status.SUBMITTED,
+                    OrderItem.Status.PREPARING,
+                    OrderItem.Status.READY);
     private static final int MAX_NOTE = 1000;
     private static final Map<String, String> PREORDER_REMOVAL_REASONS =
             Map.of("CUSTOMER_DROPPED", "Khách bỏ", "SOLD_OUT", "Hết món");
@@ -256,9 +259,27 @@ public class WaiterServiceImpl implements WaiterService {
     public void requestCancel(UUID sessionId, UUID itemId, String reason, Employee waiter) {
         TableSession session = requireOrderingOpen(ownSession(sessionId, waiter));
         OrderItem item = sessionItem(session, itemId);
-        if (!CANCELLABLE.contains(item.getStatus()))
-            throw ApiException.conflict(
-                    "Món đã làm, không hủy được. Hãy báo khách nhà hàng đã chế biến món này.");
+        if (OrderItem.NOT_BILLABLE.contains(item.getStatus()))
+            throw ApiException.conflict("Món đã bị hủy hoặc bỏ khỏi hóa đơn.");
+        String table = session.getBill().representativeCode(session);
+        if (!CANCELLABLE.contains(item.getStatus())) {
+            // The guest already has the dish: a manager or cashier decides.
+            ApprovalRequest r =
+                    billing.request(
+                            ApprovalRequest.Type.CANCEL_ITEM,
+                            "ORDER_ITEM",
+                            item.getId(),
+                            Values.whole(item.getUnitPrice().multiply(item.getQuantity())),
+                            reason,
+                            waiter);
+            events.notify(
+                    Role.CASHIER,
+                    "CANCEL_ITEM_REQUEST",
+                    "Yêu cầu hủy món",
+                    item.getItemName() + " · Bàn " + table + " · " + reason,
+                    id(r));
+            return;
+        }
         item.setStatus(OrderItem.Status.CANCELLED);
         item.setRejectionReason(reason);
         billing.recalculate(billing.bill(session));
@@ -266,7 +287,7 @@ public class WaiterServiceImpl implements WaiterService {
                 Role.KITCHEN,
                 "ITEM_CANCELLED",
                 "Món đã bị hủy",
-                item.getItemName() + " · Bàn " + session.getBill().representativeCode(session),
+                item.getItemName() + " · Bàn " + table,
                 id(item.getOrder()));
     }
 

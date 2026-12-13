@@ -145,30 +145,33 @@ class WaiterQaReproTests {
     }
 
     @Test
-    @DisplayName("Món bếp đã làm thì phục vụ không hủy được nữa")
-    void startedItemCannotBeCancelledByWaiter() {
+    @DisplayName("Món chưa ra (đang làm, đã xong) hủy ngay; món đã ra mới chờ duyệt")
+    void onlyAServedDishCancelGoesToApproval() {
         var session = openSession(waiter);
-        for (var status :
-                List.of(
-                        OrderItem.Status.PREPARING,
-                        OrderItem.Status.READY,
-                        OrderItem.Status.SERVED)) {
+        for (var status : List.of(OrderItem.Status.PREPARING, OrderItem.Status.READY)) {
             var item = orderItem(session, status);
             when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
 
-            var error =
-                    assertThrows(
-                            ApiException.class,
-                            () ->
-                                    waiterService.requestCancel(
-                                            session.getId(), item.getId(), "Khách đổi ý", waiter));
-            assertEquals(409, error.getStatus().value());
-            assertEquals(
-                    "Món đã làm, không hủy được. Hãy báo khách nhà hàng đã chế biến món này.",
-                    error.getMessage());
-            assertEquals(status, item.getStatus());
+            waiterService.requestCancel(session.getId(), item.getId(), "Khách không cần", waiter);
+
+            assertEquals(OrderItem.Status.CANCELLED, item.getStatus());
         }
         verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());
+
+        var served = orderItem(session, OrderItem.Status.SERVED);
+        when(db.get(eq(OrderItem.class), anyString())).thenReturn(served);
+        waiterService.requestCancel(session.getId(), served.getId(), "Món bị lỗi", waiter);
+
+        assertEquals(OrderItem.Status.SERVED, served.getStatus());
+        verify(billingMock)
+                .request(
+                        eq(ApprovalRequest.Type.CANCEL_ITEM),
+                        eq("ORDER_ITEM"),
+                        eq(served.getId()),
+                        any(),
+                        eq("Món bị lỗi"),
+                        eq(waiter));
+        verify(events).notify(eq(Role.CASHIER), eq("CANCEL_ITEM_REQUEST"), any(), any(), any());
     }
 
     @Test
@@ -255,15 +258,16 @@ class WaiterQaReproTests {
     }
 
     @Test
-    @DisplayName("WTR-050: không duyệt hủy món đã phục vụ")
-    void wtr050CannotCancelServedItem() {
+    @DisplayName("Món đã ra mà có vấn đề: duyệt hủy thì bỏ khỏi hóa đơn")
+    void approvedCancelOfServedItemLeavesTheBill() {
         var billing = billingWorkflow();
         var item = orderItem(openSession(waiter), OrderItem.Status.SERVED);
         var request = cancelRequest(item, BigDecimal.ONE);
 
-        assertThrows(
-                ApiException.class,
-                () -> billing.decide(request.getId(), true, "Đồng ý", manager()));
+        billing.decide(request.getId(), true, "Món bị lỗi", manager());
+
+        assertEquals(OrderItem.Status.CANCELLED, item.getStatus());
+        assertTrue(OrderItem.NOT_BILLABLE.contains(item.getStatus()));
     }
 
     private BillingWorkflowImpl billingWorkflow() {

@@ -78,8 +78,9 @@ Nhà hàng chỉ nhận **tiền mặt** và **QR payOS** (cả hóa đơn lẫn
 - Rút yêu cầu chưa duyệt: `POST /cashier/requests/{id}/withdraw` (đã có UI).
 **[ĐÃ LÀM, T21]** Web: nút "Xin hủy giao dịch" ở `CashierTransactionPage` (lý do ≥ 5 ký tự), ẩn khi không phải tiền mặt, ca đã đóng hoặc đã có yêu cầu chờ duyệt; quản lý duyệt ở màn Yêu cầu (T12).
 
-### 3.9 Duyệt ghép/tách bàn
-Thu ngân xem yêu cầu của waiter (mô tả bàn, món, số khách) và duyệt hoặc từ chối (từ chối phải có lý do). Duyệt thì hệ thống thực hiện ngay; waiter nhận `TABLE_CHANGE_DECIDED`. Quản lý cũng duyệt được, ai bấm trước thì có hiệu lực.
+### 3.9 Ghép/tách bàn và duyệt hủy món **[ĐÃ LÀM 12/12]**
+- Ghép/tách: waiter tự làm, không chờ duyệt. Thu ngân nhận `TABLE_CHANGED` (đường dẫn là hóa đơn còn lại hoặc hóa đơn mới) để theo kịp. Yêu cầu ghép/tách cũ còn treo vẫn duyệt được như trước.
+- Hủy món đã ra (SERVED): waiter gửi `CANCEL_ITEM` kèm lý do; thu ngân nhận `CANCEL_ITEM_REQUEST`, thấy yêu cầu trong màn Yêu cầu ("Hủy N× tên món"), duyệt hoặc từ chối (từ chối cần lý do 5–200 ký tự) qua `POST /cashier/requests/{id}/decision`. Duyệt thì món `CANCELLED`, hóa đơn trừ món đó. Quản lý cũng duyệt được, ai bấm trước thì có hiệu lực.
 
 ### 3.10 Đóng ca
 **Điều kiện:** ca của chính mình, đang mở; **không còn giao dịch payOS PENDING** trong ca.
@@ -96,7 +97,9 @@ Thu ngân xem yêu cầu của waiter (mô tả bàn, món, số khách) và duy
 
 | Nhận | Khi nào |
 | --- | --- |
-| `TABLE_CHANGE_REQUEST` | Waiter xin ghép/tách |
+| `TABLE_CHANGE_REQUEST` | Yêu cầu ghép/tách cũ (admin) |
+| `TABLE_CHANGED` | Waiter đã ghép/tách bàn |
+| `CANCEL_ITEM_REQUEST` | Waiter xin hủy món đã ra (SERVED) |
 | `REQUEST_DECIDED` | Quản lý quyết định yêu cầu của thu ngân |
 
 | Gửi | Đến |

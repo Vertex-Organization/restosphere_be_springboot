@@ -352,9 +352,6 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                     OrderItem.Status.VOIDED)
                             .contains(item.getStatus()))
                         throw ApiException.conflict("Line already removed");
-                    if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM
-                            && item.getStatus() == OrderItem.Status.SERVED)
-                        throw ApiException.conflict("Món đã được phục vụ, không thể hủy.");
                     item.setStatus(
                             r.getType() == ApprovalRequest.Type.CANCEL_ITEM
                                     ? OrderItem.Status.CANCELLED

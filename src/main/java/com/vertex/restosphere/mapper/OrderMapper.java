@@ -105,10 +105,11 @@ public class OrderMapper {
                 i.getServedAt(),
                 "servedBy",
                 id(i.getServedBy()),
+                // One column holds the reason; the status says who gave it (kitchen or waiter).
                 "rejectionReason",
-                i.getRejectionReason(),
+                i.getStatus() == OrderItem.Status.REJECTED ? i.getRejectionReason() : null,
                 "cancellationReason",
-                i.getRejectionReason(),
+                i.getStatus() == OrderItem.Status.REJECTED ? null : i.getRejectionReason(),
                 "history",
                 history.stream()
                         .map(

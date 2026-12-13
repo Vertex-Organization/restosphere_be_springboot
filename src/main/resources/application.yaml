@@ -85,7 +85,8 @@ app:
     timeout: ${PAYOS_TIMEOUT:10s}
 
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8081}
+    # Ho tro pattern (*). Mac dinh them IP LAN de Expo web/dien thoai cung Wi-Fi goi duoc API.
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8081,http://192.168.*.*:8081,http://10.*.*.*:8081}
 
 springdoc:
   api-docs:

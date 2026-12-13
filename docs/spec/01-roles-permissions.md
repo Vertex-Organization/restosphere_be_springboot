@@ -30,15 +30,16 @@ Cột: KH = Khách (web, không đăng nhập) · AD = ADMIN · QL = MANAGER · 
 | Mở bàn khách vãng lai |  |  |  |  | ✓ (đúng khu) |  |  |  |
 | Nhận bàn khách đặt đã check-in |  |  |  |  | ✓ (đúng khu) |  |  |  |
 | Thêm/sửa/xóa món trong giỏ, gửi bếp |  |  |  |  | ✓ (bàn có người phụ trách) |  |  |  |
-| Hủy món bếp chưa làm |  |  |  |  | ✓ (bàn của mình) |  |  |  |
+| Hủy món chưa ra (kèm lý do) |  |  |  |  | ✓ (bàn của mình) |  |  |  |
+| Hủy món đã ra (kèm lý do) |  |  |  |  | Y (bàn của mình) |  |  | TN hoặc QL |
 | Phục vụ món đã xong |  |  |  |  | ✓ (bất kỳ bàn) |  |  |  |
 | Yêu cầu ưu tiên đơn |  |  |  |  | ✓ |  |  |  |
 | Dọn bàn |  |  |  |  | ✓ |  |  |  |
 | Đổi bàn |  |  |  |  | ✓ |  |  |  |
-| Ghép bàn |  |  |  |  | ✓ hoặc Y (xem quy tắc dưới) |  |  | TN hoặc QL |
-| Tách bàn |  |  |  |  | ✓ hoặc Y (xem quy tắc dưới) |  |  | TN hoặc QL |
+| Ghép bàn |  |  |  |  | ✓ |  |  |  |
+| Tách bàn |  |  |  |  | ✓ |  |  |  |
 
-**Quy tắc ghép/tách [ĐÃ LÀM, T6]:** ghép khi **cả hai bàn đã gọi món** thì cần duyệt; tách khi **bàn gốc đã gọi món** thì cần duyệt; các trường hợp khác waiter làm trực tiếp. Chi tiết trong `02-state-machines.md` mục 7.
+**Quy tắc ghép/tách [ĐÃ CHỐT, ĐÃ LÀM 12/12]:** waiter tự ghép/tách, không ai duyệt; thu ngân nhận thông báo `TABLE_CHANGED`. Chi tiết trong `02-state-machines.md` mục 7.
 
 ## 3. Bếp
 
@@ -63,7 +64,8 @@ Cột: KH = Khách (web, không đăng nhập) · AD = ADMIN · QL = MANAGER · 
 | Hủy giao dịch đã thu (chưa có UI) |  |  |  |  |  |  | Y | QL |
 | Chuyển khoản thủ công (hóa đơn) |  |  |  |  |  |  |  | Đã chốt: không nhận |
 | Bấm "Kiểm tra lại" payOS |  |  | ✓ | ✓ | ✓ |  | ✓ |  |
-| Duyệt ghép/tách bàn |  |  | ✓ |  |  |  | ✓ |  |
+| Duyệt ghép/tách bàn (chỉ yêu cầu cũ còn treo) |  |  | ✓ |  |  |  | ✓ |  |
+| Duyệt hủy món đã ra (SERVED) |  |  | ✓ |  |  |  | ✓ |  |
 
 ## 5. Quản lý và quản trị
 

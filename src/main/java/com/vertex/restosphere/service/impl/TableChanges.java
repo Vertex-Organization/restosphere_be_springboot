@@ -21,6 +21,7 @@ import com.vertex.restosphere.repository.PaymentRepository;
 import com.vertex.restosphere.repository.RestaurantTableRepository;
 import com.vertex.restosphere.repository.TableSessionRepository;
 import com.vertex.restosphere.service.BillingWorkflow;
+import com.vertex.restosphere.service.ServiceWorkflow;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -45,6 +46,7 @@ public class TableChanges {
             TableSession from, RestaurantTable table, List<SplitLine> lines, int guestCount) {}
 
     private final BillingWorkflow billing;
+    private final ServiceWorkflow events;
     private final TableSessionRepository sessions;
     private final RestaurantTableRepository tables;
     private final OrderRepository orders;
@@ -99,16 +101,6 @@ public class TableChanges {
                                         .anyMatch(i -> !OrderItem.NOT_BILLABLE.contains(i.getStatus())));
     }
 
-    /** Merge needs approval only when both bills already carry dishes (two bills with money). */
-    public boolean needsApproval(MergePlan plan) {
-        return hasBilledDish(plan.target().getBill()) && hasBilledDish(plan.source().getBill());
-    }
-
-    /** Split needs approval only when the table being split already carries dishes. */
-    public boolean needsApproval(SplitPlan plan) {
-        return hasBilledDish(plan.from().getBill());
-    }
-
     public SessionChangeResponse merge(MergePlan plan) {
         Bill keep = plan.target().getBill();
         Bill voided = plan.source().getBill();
@@ -133,6 +125,13 @@ public class TableChanges {
                 representative == null ? keep.primarySession() : representative);
         moveCarts(keep);
         billing.recalculate(keep);
+        // Waiters merge without approval; the cashier is told so the bill on the till follows.
+        events.notify(
+                Role.CASHIER,
+                "TABLE_CHANGED",
+                "Đã ghép bàn",
+                "Bàn " + keep.tableCodes() + " · hóa đơn " + keep.getCode(),
+                keep.getId().toString());
         return new SessionChangeResponse(plan.target().getId(), keep.getId(), keep.getCode());
     }
 
@@ -242,6 +241,17 @@ public class TableChanges {
         plan.table().setStatus(TableStatus.OCCUPIED);
         billing.recalculate(old);
         billing.recalculate(bill);
+        events.notify(
+                Role.CASHIER,
+                "TABLE_CHANGED",
+                "Đã tách bàn",
+                "Bàn "
+                        + from.getTable().getCode()
+                        + " tách sang bàn "
+                        + plan.table().getCode()
+                        + " · hóa đơn mới "
+                        + bill.getCode(),
+                bill.getId().toString());
         return new SessionChangeResponse(session.getId(), bill.getId(), bill.getCode());
     }
 
