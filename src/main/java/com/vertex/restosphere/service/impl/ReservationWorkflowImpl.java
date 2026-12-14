@@ -36,6 +36,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     static final Map<String, String> HISTORY_LABELS =
             Map.ofEntries(
                     Map.entry("edit", "Cập nhật lịch đặt"),
+                    Map.entry("guest-change", "Khách đổi thông tin"),
                     Map.entry("assign", "Gán / đổi bàn"),
                     Map.entry("reservation.move", "Quản lý đổi bàn"),
                     Map.entry("confirm", "Xác nhận"),
@@ -56,6 +57,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     static final int NO_TABLE_WARNING_MINUTES = 30;
     static final String NO_TABLE_WARNING = "no-table-warning";
     static final String DUPLICATE_FIELD = "duplicate";
+    static final int GUEST_CHANGE_LIMIT = 3;
+    static final int GUEST_CHANGE_CUTOFF_HOURS = 2;
+    static final String GUEST_CHANGE = "guest-change";
     static final java.util.regex.Pattern HOURS =
             java.util.regex.Pattern.compile(
                     "(\\d{1,2})[:h](\\d{2})\\s*[-–]\\s*(\\d{1,2})[:h](\\d{2})");
@@ -151,20 +155,13 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         ? Reservation.Source.WEB
                         : counter ? Reservation.Source.WALK_IN : Reservation.Source.PHONE);
         fill(r, input, web);
-        var duplicates = web ? overlappingSamePhone(r) : List.<Reservation>of();
-        if (!duplicates.isEmpty() && !Boolean.TRUE.equals(input.get("confirmDuplicate")))
-            throw duplicateConflict(duplicates.getFirst());
+        if (web) {
+            var duplicates = overlappingSamePhone(r);
+            if (!duplicates.isEmpty()) throw duplicateConflict(duplicates.getFirst());
+        }
         r.setCode(newCode(Instant.now()));
         db.save(r);
         history(r, actor, "CREATED", web ? "Khách đặt bàn qua web" : "Tạo lịch đặt");
-        if (!duplicates.isEmpty())
-            history(
-                    r,
-                    null,
-                    "duplicate-phone",
-                    "Khách xác nhận đặt thêm dù trùng giờ với "
-                            + String.join(
-                                    ", ", duplicates.stream().map(Reservation::getCode).toList()));
         var tableIds = tableIds(input);
         if (!web && !tableIds.isEmpty()) assign(r, tableIds);
         replaceItems(r, input, web);
@@ -174,8 +171,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         return r;
     }
 
-    // Not a block: a second overlapping web booking on one phone is usually a double submit, so the
-    // guest is asked once; the other booking's code is never revealed to an anonymous caller.
+    // A block: one phone holds at most one active web booking per time slot, so a double submit
+    // or a second booking for the same slot is refused. The other booking's code is never revealed
+    // to an anonymous caller.
     private List<Reservation> overlappingSamePhone(Reservation r) {
         return db.query(
                 Reservation.class,
@@ -191,10 +189,13 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         var at =
                 other.getStartsAt()
                         .atZone(ZoneId.of(db.lock().getTimezone()))
-                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM"));
+                        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy"));
         return new ApiException(
                 org.springframework.http.HttpStatus.CONFLICT,
-                "Số điện thoại này đã có lịch đặt lúc " + at + " trùng khung giờ.",
+                "Số điện thoại này đã có lịch đặt lúc "
+                        + at
+                        + " trùng khung giờ. Mỗi số điện thoại chỉ được đặt một lịch trong cùng"
+                        + " khung giờ.",
                 DUPLICATE_FIELD);
     }
 
@@ -570,12 +571,358 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
 
     @Override
     public Map<String, Object> cancelPublic(Map<String, Object> input) {
-        var r = find(input);
-        command("cancel", map("id", id(r), "reason", required(input, "reason", 1000)), null);
+        return cancelByGuest(find(input), required(input, "reason", 1000));
+    }
+
+    @Override
+    public Map<String, Object> cancelByGuest(Reservation r, String reason) {
+        if (reason == null || reason.isBlank() || reason.length() > 1000)
+            throw invalid("reason", "Vui lòng nhập lý do hủy (tối đa 1000 ký tự).");
+        command("cancel", map("id", id(r), "reason", reason.trim()), null);
         var s = db.lock();
         s.setRevision(s.getRevision() + 1);
         db.flush();
         return publicView(r);
+    }
+
+    static final java.util.regex.Pattern BOOKING_CODE =
+            java.util.regex.Pattern.compile("(?i)RS-\\d{6}-\\d{3,}");
+    static final int SEARCH_LIMIT = 20;
+
+    // Anyone may search, so a result never carries the phone, email, note or full name, and a
+    // phone search hides the booking codes: the codes, with the phone, are what the old cancel
+    // endpoint trusts. Changing or cancelling from here always goes through the emailed code.
+    @Override
+    public Map<String, Object> search(Map<String, Object> input) {
+        var s = db.lock();
+        String query = required(input, "query", 40).trim();
+        boolean byCode = BOOKING_CODE.matcher(query).matches();
+        List<Reservation> found;
+        if (byCode) {
+            found =
+                    db.query(
+                            Reservation.class,
+                            "from Reservation r where upper(r.code)=?1",
+                            query.toUpperCase());
+        } else {
+            String phone = normalizePhone(query);
+            if (!phone.matches("\\+?[0-9]{8,15}"))
+                throw invalid("query", "Nhập mã đặt bàn (ví dụ RS-131226-001) hoặc số điện thoại.");
+            found =
+                    db.query(
+                            Reservation.class,
+                            "from Reservation r where r.phone in ?1",
+                            phoneVariants(phone));
+        }
+        var now = Instant.now();
+        var zone = ZoneId.of(s.getTimezone());
+        // Upcoming bookings first, nearest first; then past ones, most recent first.
+        var sorted =
+                found.stream()
+                        .sorted(
+                                Comparator.comparing((Reservation r) -> r.getStartsAt().isBefore(now))
+                                        .thenComparing(
+                                                (a, b) ->
+                                                        a.getStartsAt().isBefore(now)
+                                                                ? b.getStartsAt()
+                                                                        .compareTo(a.getStartsAt())
+                                                                : a.getStartsAt()
+                                                                        .compareTo(b.getStartsAt())))
+                        .limit(SEARCH_LIMIT)
+                        .map(r -> searchView(r, byCode, now, zone))
+                        .toList();
+        return map("byCode", byCode, "results", sorted);
+    }
+
+    private Map<String, Object> searchView(
+            Reservation r, boolean showCode, Instant now, ZoneId zone) {
+        var local = r.getStartsAt().atZone(zone);
+        String blocked = null;
+        try {
+            requireGuestChangeAllowed(r);
+            if (r.getEmail() == null || r.getEmail().isBlank())
+                blocked = "Lịch không có email, vui lòng gọi nhà hàng để đổi.";
+        } catch (ApiException e) {
+            blocked = e.getMessage();
+        }
+        boolean upcoming = r.getStartsAt().isAfter(now);
+        boolean open =
+                r.getStatus() == Reservation.Status.PENDING
+                        || r.getStatus() == Reservation.Status.CONFIRMED;
+        var items =
+                db
+                        .query(
+                                ReservationItem.class,
+                                "from ReservationItem i join fetch i.menuItem where"
+                                        + " i.reservation=?1",
+                                r)
+                        .stream()
+                        .map(
+                                i ->
+                                        map(
+                                                "name",
+                                                i.getMenuItem().getName(),
+                                                "quantity",
+                                                i.getQuantity()))
+                        .toList();
+        return map(
+                "ref",
+                id(r),
+                "code",
+                showCode ? r.getCode() : maskedCode(r.getCode()),
+                "status",
+                r.getStatus(),
+                "date",
+                local.toLocalDate(),
+                "time",
+                local.toLocalTime().toString(),
+                "guests",
+                r.getGuestCount(),
+                "areaName",
+                r.areaName(),
+                "name",
+                maskedName(r.getCustomerName()),
+                "items",
+                items,
+                "depositAmount",
+                r.getDepositAmount(),
+                "depositPaid",
+                paidDeposit(r),
+                "upcoming",
+                upcoming,
+                "changeable",
+                upcoming && blocked == null,
+                "changeBlockedReason",
+                upcoming ? blocked : "Lịch đã qua, không đổi được.",
+                "cancellable",
+                upcoming && open);
+    }
+
+    static String maskedCode(String code) {
+        int cut = code.lastIndexOf('-');
+        return cut < 0 ? "***" : code.substring(0, cut + 1) + "***";
+    }
+
+    /** "Lê Minh Khoa" shown as "L. M. Khoa": enough for the guest to recognise, little to others. */
+    static String maskedName(String name) {
+        var words = name.trim().split("\\s+");
+        var out = new ArrayList<String>();
+        for (int i = 0; i < words.length; i++)
+            out.add(i == words.length - 1 ? words[i] : words[i].charAt(0) + ".");
+        return String.join(" ", out);
+    }
+
+    @Override
+    public Reservation findForChange(Map<String, Object> input) {
+        if (!text(input, "ref").isEmpty()) {
+            try {
+                return db.get(Reservation.class, text(input, "ref"));
+            } catch (RuntimeException e) {
+                throw new ApiException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Không tìm thấy lịch đặt.");
+            }
+        }
+        if (!text(input, "code").isEmpty()) return find(input);
+        var s = db.lock();
+        String phone = phone(input);
+        Instant start;
+        try {
+            start =
+                    LocalDateTime.parse(
+                                    required(input, "date", 10) + "T" + required(input, "time", 5))
+                            .atZone(ZoneId.of(s.getTimezone()))
+                            .toInstant();
+        } catch (DateTimeException e) {
+            throw invalid("time", "Ngày giờ đặt bàn không hợp lệ.");
+        }
+        int duration =
+                input.containsKey("durationMinutes")
+                        ? integer(input, "durationMinutes", 15, 720)
+                        : SITTING_MINUTES;
+        return db
+                .query(
+                        Reservation.class,
+                        "from Reservation o where o.phone in ?1 and o.status in ?2 and o.startsAt<?3"
+                                + " and o.endsAt>?4 order by o.startsAt",
+                        phoneVariants(phone),
+                        ACTIVE,
+                        start.plusSeconds(duration * 60L),
+                        start)
+                .stream()
+                .findFirst()
+                .orElseThrow(
+                        () ->
+                                new ApiException(
+                                        org.springframework.http.HttpStatus.NOT_FOUND,
+                                        "Không tìm thấy lịch đặt trùng giờ của số điện thoại"
+                                                + " này."));
+    }
+
+    @Override
+    public void requireGuestChangeAllowed(Reservation r) {
+        if (r.getStatus() != Reservation.Status.PENDING
+                && r.getStatus() != Reservation.Status.CONFIRMED)
+            throw ApiException.conflict(
+                    "Lịch này không còn đổi được (đã đón khách, đã hủy hoặc đã qua giờ).");
+        if (r.getStartsAt()
+                .isBefore(Instant.now().plus(Duration.ofHours(GUEST_CHANGE_CUTOFF_HOURS))))
+            throw ApiException.conflict(
+                    "Chỉ đổi thông tin online trước giờ hẹn ít nhất "
+                            + GUEST_CHANGE_CUTOFF_HOURS
+                            + " giờ. Vui lòng gọi nhà hàng.");
+        if (guestChanges(r) >= GUEST_CHANGE_LIMIT)
+            throw ApiException.conflict(
+                    "Lịch này đã đổi "
+                            + GUEST_CHANGE_LIMIT
+                            + " lần, không đổi online thêm được. Vui lòng gọi nhà hàng.");
+    }
+
+    private int guestChanges(Reservation r) {
+        return db.query(
+                        AuditLog.class,
+                        "from AuditLog h where h.targetId=?1 and h.action=?2",
+                        r.getId(),
+                        GUEST_CHANGE)
+                .size();
+    }
+
+    // What a guest may change on their own: everything but the phone while the booking is pending
+    // and unpaid; after a deposit only the time on the same day, guests, note, name and email; once
+    // confirmed the preorder is fixed (the kitchen plans around it). A moved confirmed booking is
+    // seated again, or goes back to reception when no table fits.
+    @Override
+    public Map<String, Object> changePublic(Reservation r, Map<String, Object> input) {
+        var s = db.lock();
+        requireGuestChangeAllowed(r);
+        var zone = ZoneId.of(s.getTimezone());
+        boolean paid = paidDeposit(r);
+        boolean pending = r.getStatus() == Reservation.Status.PENDING;
+        var oldStart = r.getStartsAt();
+        int oldGuests = r.getGuestCount();
+        var oldArea = r.getArea();
+        String oldAreaName = r.areaName(),
+                oldNote = r.getNote(),
+                oldName = r.getCustomerName(),
+                oldEmail = r.getEmail(),
+                oldItems = itemsSummary(r);
+        var in = new HashMap<>(input);
+        in.put("phone", r.getPhone());
+        in.remove("startsAt");
+        // Checked before anything on the booking changes.
+        if (paid && !text(in, "date").equals(oldStart.atZone(zone).toLocalDate().toString()))
+            throw invalid("date", "Lịch đã trả cọc chỉ đổi được giờ trong cùng ngày.");
+        if (paid && !text(in, "areaId").equals(Objects.toString(id(oldArea), "")))
+            throw invalid("areaId", "Lịch đã trả cọc không đổi được khu.");
+        if (!pending || paid) requireSameWebItems(r, in);
+        fill(r, in, true);
+        var others = overlappingSamePhone(r).stream().filter(o -> !o.equals(r)).toList();
+        if (!others.isEmpty()) throw duplicateConflict(others.getFirst());
+        if (pending && !paid) {
+            replaceItems(r, in, true);
+            db.flush();
+            recalculateDeposit(r, oldStart);
+        }
+
+        var changes = new ArrayList<String>();
+        var stamp = java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
+        if (!oldStart.equals(r.getStartsAt()))
+            changes.add(
+                    oldStart.atZone(zone).format(stamp)
+                            + " → "
+                            + r.getStartsAt().atZone(zone).format(stamp));
+        if (oldGuests != r.getGuestCount())
+            changes.add(oldGuests + " → " + r.getGuestCount() + " khách");
+        if (!Objects.equals(id(oldArea), id(r.getArea())))
+            changes.add("khu " + oldAreaName + " → " + r.areaName());
+        String items = itemsSummary(r);
+        if (!items.equals(oldItems))
+            changes.add("món: " + (items.isEmpty() ? "bỏ hết món đặt trước" : items));
+        if (!Objects.equals(oldNote, r.getNote())) changes.add("ghi chú mới");
+        if (!Objects.equals(oldName, r.getCustomerName()))
+            changes.add("tên " + oldName + " → " + r.getCustomerName());
+        if (!Objects.equals(oldEmail, r.getEmail())) changes.add("email mới");
+        if (changes.isEmpty()) throw ApiException.conflict("Bạn chưa thay đổi thông tin nào.");
+
+        boolean moved =
+                !oldStart.equals(r.getStartsAt())
+                        || oldGuests != r.getGuestCount()
+                        || !Objects.equals(id(oldArea), id(r.getArea()));
+        boolean reseat = moved && !assignments(r).isEmpty();
+        if (reseat) {
+            assignments(r).forEach(db::remove);
+            db.flush();
+        }
+        if (reseat && r.getStatus() == Reservation.Status.CONFIRMED) {
+            try {
+                autoAssign(r);
+            } catch (ApiException e) {
+                r.setStatus(Reservation.Status.PENDING);
+                changes.add("chờ lễ tân xếp lại bàn");
+            }
+        }
+        if (r.getDepositAmount() != null && r.awaitingDeposit()) openOnlineDepositLink(r, s);
+
+        String summary = String.join(" · ", changes);
+        history(r, null, GUEST_CHANGE, "Khách đổi: " + summary);
+        service.notify(
+                Role.RECEPTIONIST,
+                "RESERVATION_CHANGED",
+                "Khách đổi thông tin lịch đặt",
+                r.getCode() + " · " + r.getCustomerName() + " · " + summary,
+                id(r));
+        mailer.send(
+                r,
+                "Lịch đặt bàn đã được thay đổi",
+                "Lịch đặt bàn của bạn vừa được thay đổi ("
+                        + summary
+                        + "). Nếu không phải bạn thực hiện, vui lòng liên hệ nhà hàng ngay.");
+        s.setRevision(s.getRevision() + 1);
+        db.flush();
+        return publicView(r);
+    }
+
+    private String itemsSummary(Reservation r) {
+        if (r.getId() == null) return "";
+        return String.join(
+                ", ",
+                db
+                        .query(
+                                ReservationItem.class,
+                                "from ReservationItem i join fetch i.menuItem where"
+                                        + " i.reservation=?1 order by i.menuItem.name",
+                                r)
+                        .stream()
+                        .map(
+                                i ->
+                                        i.getMenuItem().getName()
+                                                + " x"
+                                                + i.getQuantity()
+                                                        .stripTrailingZeros()
+                                                        .toPlainString())
+                        .toList());
+    }
+
+    private void requireSameWebItems(Reservation r, Map<String, Object> input) {
+        var wanted = new HashMap<String, BigDecimal>();
+        for (var line : lines(input, "items")) {
+            var quantity = number(line, "quantity");
+            validateQuantity(quantity);
+            wanted.merge(required(line, "dishId", 100), quantity, BigDecimal::add);
+        }
+        var current = new HashMap<String, BigDecimal>();
+        for (var i :
+                db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r))
+            current.merge(id(i.getMenuItem()), i.getQuantity(), BigDecimal::add);
+        boolean same =
+                wanted.keySet().equals(current.keySet())
+                        && wanted.entrySet().stream()
+                                .allMatch(
+                                        e -> e.getValue().compareTo(current.get(e.getKey())) == 0);
+        if (!same)
+            throw invalid(
+                    "items",
+                    "Lịch đã xác nhận hoặc đã cọc không đổi được món đặt trước online. Muốn đổi món"
+                            + " vui lòng gọi nhà hàng.");
     }
 
     Reservation find(Map<String, Object> input) {

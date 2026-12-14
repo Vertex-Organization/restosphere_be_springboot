@@ -838,7 +838,7 @@ class ReceptionWorkflowTests {
     }
 
     @Test
-    void overlappingWebBookingOnOnePhoneAsksBeforeCreating() {
+    void overlappingWebBookingOnOnePhoneIsRefused() {
         var area = area("Dup");
         table(area, 4);
         table(area, 4);
@@ -860,17 +860,13 @@ class ReceptionWorkflowTests {
         var later = groupInput(at.plusHours(3), area, 2);
         later.put("phone", "0903111222");
         assertDoesNotThrow(() -> reservations.createPublic(later));
+        // There is no way around it: the old confirm flag no longer lets a second booking through.
         again.put("confirmDuplicate", true);
-        var second = byCode(reservations.createPublic(again).get("code").toString());
-        assertTrue(
-                db.query(
-                                AuditLog.class,
-                                "from AuditLog h where h.targetId=?1 and h.action=?2",
-                                second.getId(),
-                                "duplicate-phone")
-                        .getFirst()
-                        .getDescription()
-                        .contains(first.get("code").toString()));
+        assertThrows(ApiException.class, () -> reservations.createPublic(again));
+        // A cancelled booking frees its slot.
+        reservations.cancelPublic(
+                Map.of("code", first.get("code"), "phone", "0903111222", "reason", "Đổi lịch"));
+        assertDoesNotThrow(() -> reservations.createPublic(again));
     }
 
     Map<String, Object> groupInput(LocalDateTime at, Area area, int guests) {
