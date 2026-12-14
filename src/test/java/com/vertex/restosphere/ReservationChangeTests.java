@@ -270,7 +270,20 @@ class ReservationChangeTests {
         String token = changes.verify(verify).get("token").toString();
         var cancelled = changes.cancel(map("token", token, "reason", "Bận đột xuất"));
         assertEquals(Reservation.Status.CANCELLED, cancelled.get("status"));
+        // Reception tells a guest's own cancellation apart from the restaurant's.
+        var logs =
+                db.query(AuditLog.class, "from AuditLog h where h.targetId=?1", r.getId()).stream()
+                        .sorted(com.vertex.restosphere.mapper.ReservationMapper.HISTORY_ORDER)
+                        .toList();
+        @SuppressWarnings("unchecked")
+        var history =
+                (List<Map<String, Object>>)
+                        staffMapper.toStaffMap(r, null, List.of(), logs).get("history");
+        assertEquals("cancel", history.getLast().get("action"));
+        assertEquals(false, history.getLast().get("byStaff"));
     }
+
+    @Autowired com.vertex.restosphere.mapper.ReservationMapper staffMapper;
 
     @Autowired com.vertex.restosphere.service.impl.ReservationChangeCodes codes;
 

@@ -90,7 +90,10 @@ public class ReservationMapper {
                                                 "text",
                                                 h.getDescription(),
                                                 "action",
-                                                h.getAction()))
+                                                h.getAction(),
+                                                // false: the guest or the system did it.
+                                                "byStaff",
+                                                h.getActor() != null))
                         .toList());
     }
 
