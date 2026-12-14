@@ -30,6 +30,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     private final ClosedDayService closedDays;
     private final TableOpener opener;
     private final com.vertex.restosphere.service.BillingWorkflow billing;
+    private final com.vertex.restosphere.repository.ApprovalRequestRepository approvals;
     // Lazy: PayosPayments confirms reservations through this class, so a direct reference loops.
     private final org.springframework.beans.factory.ObjectProvider<PayosPayments> payosPayments;
     static final Map<String, String> HISTORY_LABELS =
@@ -40,6 +41,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     Map.entry("confirm", "Xác nhận"),
                     Map.entry("reject", "Từ chối"),
                     Map.entry("cancel", "Hủy lịch"),
+                    Map.entry("cancel-request", "Xin hủy lịch"),
                     Map.entry("no-show", "Không đến"),
                     Map.entry("check-in", "Khách đã đến"),
                     Map.entry("deposit-link", "Tạo link thu cọc payOS"),
@@ -1108,6 +1110,12 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             case "cancel" -> {
                 require(r, Reservation.Status.PENDING, Reservation.Status.CONFIRMED);
                 required(c, "reason", 1000);
+                // Staff never cancel alone: the guest may already have paid a deposit that is not
+                // refunded. A manager decides; the guest and the system cancel directly.
+                if (actor != null && actor.getRole() == Role.RECEPTIONIST) {
+                    requestCancel(r, text(c, "reason"), actor);
+                    return;
+                }
                 dropPreorder(r);
                 r.setStatus(Reservation.Status.CANCELLED);
                 if (actor == null)
@@ -1169,6 +1177,37 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 actor,
                 type,
                 text(c, "reason").isEmpty() ? label : label + ": " + text(c, "reason"));
+    }
+
+    private void requestCancel(Reservation r, String reason, Employee actor) {
+        if (approvals.existsByTypeAndTargetIdAndStatus(
+                ApprovalRequest.Type.RESERVATION, r.getId(), ApprovalRequest.Status.PENDING))
+            throw ApiException.conflict("Đã có yêu cầu hủy đang chờ quản lý duyệt.");
+        var request =
+                billing.request(
+                        ApprovalRequest.Type.RESERVATION,
+                        "RESERVATION",
+                        r.getId(),
+                        paidDeposit(r) ? r.getDepositAmount() : null,
+                        reason,
+                        actor);
+        service.notify(
+                Role.MANAGER,
+                "RESERVATION_CANCEL_REQUEST",
+                "Lễ tân xin hủy đặt bàn",
+                r.getCode() + " · " + reason + (paidDeposit(r) ? " · khách đã cọc" : ""),
+                id(request));
+        history(r, actor, "cancel-request", "Xin hủy, chờ quản lý duyệt: " + reason);
+    }
+
+    @Override
+    public void cancelApproved(Reservation r, String reason, Employee manager) {
+        if (r.getStatus() != Reservation.Status.PENDING
+                && r.getStatus() != Reservation.Status.CONFIRMED)
+            throw ApiException.conflict("Đặt bàn không còn ở trạng thái hủy được.");
+        // Same path as a guest cancelling, so dishes, email and the deposit note stay in one place.
+        command("cancel", map("id", id(r), "reason", reason), null);
+        history(r, manager, "cancel-approved", "Quản lý duyệt hủy: " + reason);
     }
 
     // Check-in: one session per assigned table, all sharing ONE bill; the deposit rides on that

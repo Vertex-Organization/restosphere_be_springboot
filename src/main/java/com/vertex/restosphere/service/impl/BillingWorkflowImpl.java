@@ -24,6 +24,10 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     private final PayosLinks links;
     private final ServiceWorkflow events;
     private final DiscountCodes discountCodes;
+    // Lazy: ReservationWorkflowImpl depends on this class, so a direct reference loops.
+    private final org.springframework.beans.factory.ObjectProvider<
+                    com.vertex.restosphere.service.ReservationWorkflow>
+            reservations;
 
     @Override
     public Bill open() {
@@ -329,6 +333,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         if (approve
                 && user.getRole() == Role.MANAGER
                 && r.getType() != ApprovalRequest.Type.CANCEL_ITEM
+                && r.getType() != ApprovalRequest.Type.RESERVATION
                 && r.getAmount() != null
                 && r.getAmount().compareTo(BigDecimal.valueOf(db.lock().getManagerApprovalLimit()))
                         > 0) throw ApiException.conflict("Approval exceeds manager limit");
@@ -384,21 +389,33 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                 case MENU_STATUS ->
                         db.get(MenuItem.class, r.getTargetId().toString())
                                 .setStatus(r.getMenuStatus());
-                case RESERVATION -> {
-                    var reservation = db.get(Reservation.class, r.getTargetId().toString());
-                    if (reservation.getStatus() == Reservation.Status.PENDING
-                            && !db.query(
-                                            ReservationTable.class,
-                                            "from ReservationTable a where a.reservation=?1",
-                                            reservation)
-                                    .isEmpty()) reservation.setStatus(Reservation.Status.CONFIRMED);
-                }
+                case RESERVATION ->
+                        reservations
+                                .getObject()
+                                .cancelApproved(
+                                        db.get(Reservation.class, r.getTargetId().toString()),
+                                        r.getReason(),
+                                        user);
             }
         r.setStatus(approve ? ApprovalRequest.Status.APPROVED : ApprovalRequest.Status.REJECTED);
         r.setDecidedBy(user);
         r.setDecidedAt(Instant.now());
         r.setDecisionNote(reason);
         if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) notifyCancelDecision(r, approve);
+        if (r.getType() == ApprovalRequest.Type.RESERVATION) notifyReservationDecision(r, approve);
+    }
+
+    private void notifyReservationDecision(ApprovalRequest r, boolean approved) {
+        var reservation = db.get(Reservation.class, r.getTargetId().toString());
+        var n = new Notification();
+        n.setRecipient(r.getRequestedBy());
+        n.setKind("REQUEST_DECIDED");
+        n.setTitle(
+                (approved ? "Quản lý đã duyệt hủy đặt bàn " : "Quản lý từ chối hủy đặt bàn ")
+                        + reservation.getCode());
+        n.setBody(r.getDecisionNote() == null ? "" : r.getDecisionNote());
+        n.setPath(id(reservation));
+        db.save(n);
     }
 
     private void notifyCancelDecision(ApprovalRequest r, boolean approved) {

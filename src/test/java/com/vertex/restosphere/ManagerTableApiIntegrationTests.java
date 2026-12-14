@@ -298,9 +298,9 @@ class ManagerTableApiIntegrationTests {
                                 .header(HttpHeaders.AUTHORIZATION, token)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
-                                        "{\"areaId\":\"%s\",\"floorSlot\":6}"
+                                        "{\"areaId\":\"%s\",\"floorSlot\":12}"
                                                 .formatted(areaB.getId())))
-                .andExpect(status().isConflict());
+                .andExpect(status().isBadRequest());
     }
 
     @Test

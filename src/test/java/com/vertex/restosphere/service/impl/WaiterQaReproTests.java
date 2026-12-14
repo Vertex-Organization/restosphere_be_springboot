@@ -278,7 +278,8 @@ class WaiterQaReproTests {
                 new DiscountCodes(
                         mock(
                                 com.vertex.restosphere.repository.DiscountCodeRedemptionRepository
-                                        .class)));
+                                        .class)),
+                mock(org.springframework.beans.factory.ObjectProvider.class));
     }
 
     private TableSession openSession(Employee owner) {

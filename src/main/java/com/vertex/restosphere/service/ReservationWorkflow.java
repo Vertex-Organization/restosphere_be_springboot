@@ -38,6 +38,9 @@ public interface ReservationWorkflow {
 
     void command(String type, Map<String, Object> c, Employee actor);
 
+    /** Quản lý đã duyệt yêu cầu hủy của lễ tân: hủy đặt bàn thật sự (món đặt trước, email, cọc). */
+    void cancelApproved(Reservation r, String reason, Employee manager);
+
     ReservationTable assignment(Reservation r);
 
     void history(Reservation r, Employee actor, String action, String description);

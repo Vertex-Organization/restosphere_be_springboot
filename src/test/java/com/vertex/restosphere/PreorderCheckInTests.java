@@ -9,6 +9,7 @@ import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
 import com.vertex.restosphere.entity.*;
 import com.vertex.restosphere.exception.ApiException;
+import com.vertex.restosphere.service.BillingWorkflow;
 import com.vertex.restosphere.service.ReservationWorkflow;
 import com.vertex.restosphere.service.WaiterService;
 import com.vertex.restosphere.service.WorkspaceService;
@@ -34,6 +35,7 @@ class PreorderCheckInTests {
     @Autowired WorkspaceService workspace;
     @Autowired ReservationWorkflow reservations;
     @Autowired WaiterService waiters;
+    @Autowired BillingWorkflow billing;
 
     Employee reception;
     Employee waiter;
@@ -67,6 +69,19 @@ class PreorderCheckInTests {
         salad = dish("Goi", "30000");
         tea = dish("Tra", "20000");
         pie = dish("Banh", "40000");
+    }
+
+    /** Reception asks, a manager approves: only then is the booking really cancelled. */
+    void cancelWithApproval(Reservation r, String reason) {
+        workspace.command(id(reception), map("type", "cancel", "id", id(r), "reason", reason));
+        var request =
+                db.query(
+                                ApprovalRequest.class,
+                                "from ApprovalRequest a where a.type=?1 and a.targetId=?2",
+                                ApprovalRequest.Type.RESERVATION,
+                                r.getId())
+                        .getFirst();
+        billing.decide(request.getId(), true, "Đồng ý hủy", staff(Role.MANAGER));
     }
 
     Employee staff(Role role) {
@@ -350,8 +365,7 @@ class PreorderCheckInTests {
         var r = withKitchenStates(List.of(first), 2);
         item(r, tea).setStatus(ReservationItem.Status.WAITING);
 
-        workspace.command(
-                id(reception), map("type", "cancel", "id", id(r), "reason", "Khách báo hủy"));
+        cancelWithApproval(r, "Khách báo hủy");
 
         assertThat(item(r, crab).getStatus()).isEqualTo(ReservationItem.Status.CANCELLED);
         assertThat(item(r, tea).getStatus()).isEqualTo(ReservationItem.Status.CANCELLED);
@@ -365,8 +379,7 @@ class PreorderCheckInTests {
         var r = confirmed(List.of(line(crab, 1)));
         r.setStartsAt(Instant.now().plusSeconds(5 * 3600L));
 
-        workspace.command(
-                id(reception), map("type", "cancel", "id", id(r), "reason", "Khách báo hủy"));
+        cancelWithApproval(r, "Khách báo hủy");
 
         assertThat(item(r, crab).getStatus()).isEqualTo(ReservationItem.Status.CANCELLED);
         assertThat(kitchenNotices("PREORDER_CANCELLED", r)).isZero();

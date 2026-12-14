@@ -253,7 +253,7 @@ public class ManagerApprovalServiceImpl implements ManagerApprovalService {
             case CANCEL_ITEM -> "Hủy món";
             case BILL_ADJUSTMENT -> "Điều chỉnh hóa đơn";
             case PAYMENT_VOID -> "Hủy thanh toán";
-            case RESERVATION -> "Đặt bàn đặc biệt";
+            case RESERVATION -> "Hủy đặt bàn";
             case MENU_STATUS -> "Trạng thái món";
             case MERGE_TABLE -> "Ghép bàn";
             case SPLIT_TABLE -> "Tách bàn";

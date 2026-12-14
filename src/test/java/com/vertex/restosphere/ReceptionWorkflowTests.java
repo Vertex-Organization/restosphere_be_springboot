@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -34,6 +35,7 @@ class ReceptionWorkflowTests {
     @Autowired WorkspaceStore db;
     @Autowired WorkspaceService workspace;
     @Autowired ReservationWorkflow reservations;
+    @Autowired BillingWorkflow billing;
     @Autowired MockMvc mvc;
     @MockitoSpyBean ReservationMailer mailer;
 
@@ -999,6 +1001,93 @@ class ReceptionWorkflowTests {
         assertEquals(Reservation.Status.CONFIRMED, booking.getStatus());
     }
 
+    void cancelWithApproval(Employee reception, Reservation r, String reason) {
+        run(reception, "type", "cancel", "id", id(r), "reason", reason);
+        var request = cancelRequest(r);
+        billing.decide(request.getId(), true, "Đồng ý hủy", user(Role.MANAGER));
+    }
+
+    ApprovalRequest cancelRequest(Reservation r) {
+        return db.query(
+                        ApprovalRequest.class,
+                        "from ApprovalRequest a where a.type=?1 and a.targetId=?2 order by a.createdAt desc",
+                        ApprovalRequest.Type.RESERVATION,
+                        r.getId())
+                .getFirst();
+    }
+
+    @Test
+    void receptionCancelOnlyAsksAndTheBookingStaysUntilAManagerApproves() {
+        var reception = user(Role.RECEPTIONIST);
+        var area = area("Cancel approval");
+        var booking = staffBooking(reception, area, table(area, 4), 1800, 120, "0902000101");
+        booking.setStatus(Reservation.Status.CONFIRMED);
+
+        run(reception, "type", "cancel", "id", id(booking), "reason", "Khách báo hủy");
+
+        assertEquals(Reservation.Status.CONFIRMED, booking.getStatus(), "not cancelled yet");
+        var request = cancelRequest(booking);
+        assertEquals(ApprovalRequest.Status.PENDING, request.getStatus());
+        assertEquals(reception.getId(), request.getRequestedBy().getId());
+        assertTrue(
+                db.query(
+                                Notification.class,
+                                "from Notification n where n.kind='RESERVATION_CANCEL_REQUEST'"
+                                        + " and n.audienceRole=?1",
+                                Role.MANAGER)
+                        .stream()
+                        .anyMatch(n -> n.getBody().contains(booking.getCode())));
+        var again =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                run(reception, "type", "cancel", "id", id(booking), "reason", "Lại"));
+        assertEquals(HttpStatus.CONFLICT, again.getStatus(), "one pending request per booking");
+    }
+
+    @Test
+    void managerApprovalCancelsTheBookingAndTellsReception() {
+        var reception = user(Role.RECEPTIONIST);
+        var manager = user(Role.MANAGER);
+        var area = area("Cancel approved");
+        var booking = staffBooking(reception, area, table(area, 4), 1800, 120, "0902000102");
+        booking.setStatus(Reservation.Status.CONFIRMED);
+        run(reception, "type", "cancel", "id", id(booking), "reason", "Khách báo hủy");
+
+        billing.decide(cancelRequest(booking).getId(), true, "Đồng ý hủy", manager);
+
+        assertEquals(Reservation.Status.CANCELLED, booking.getStatus());
+        assertEquals(ApprovalRequest.Status.APPROVED, cancelRequest(booking).getStatus());
+        assertTrue(hasKind(reception, "staff", "notifications", "REQUEST_DECIDED"));
+    }
+
+    @Test
+    void managerRejectingKeepsTheBookingAndReceptionCanAskAgain() {
+        var reception = user(Role.RECEPTIONIST);
+        var area = area("Cancel rejected");
+        var booking = staffBooking(reception, area, table(area, 4), 1800, 120, "0902000103");
+        booking.setStatus(Reservation.Status.CONFIRMED);
+        run(reception, "type", "cancel", "id", id(booking), "reason", "Khách báo hủy");
+
+        billing.decide(cancelRequest(booking).getId(), false, "Khách đã cọc", user(Role.MANAGER));
+
+        assertEquals(Reservation.Status.CONFIRMED, booking.getStatus());
+        run(reception, "type", "cancel", "id", id(booking), "reason", "Hỏi lại");
+        assertEquals(ApprovalRequest.Status.PENDING, cancelRequest(booking).getStatus());
+    }
+
+    @Test
+    void theGuestStillCancelsDirectlyWithoutApproval() {
+        var area = area("Guest cancel");
+        table(area, 4);
+        var created = reservations.createPublic(webBooking(area, "0902000104", List.of()));
+        var booking = byCode(created.get("code").toString());
+
+        reservations.cancelPublic(
+                map("code", booking.getCode(), "phone", "0902000104", "reason", "Bận"));
+
+        assertEquals(Reservation.Status.CANCELLED, booking.getStatus());
+    }
     void assertFieldError(Employee staff, Map<String, Object> body, String field) throws Exception {
         var request =
                 MockMvcRequestBuilders.post(
@@ -1127,7 +1216,7 @@ class ReceptionWorkflowTests {
 
         reservations.cancelPublic(
                 map("code", byGuest.getCode(), "phone", "0905000004", "reason", "Bận"));
-        run(reception, "type", "cancel", "id", id(byStaff), "reason", "Bếp sự cố");
+        cancelWithApproval(reception, byStaff, "Bếp sự cố");
 
         for (var r : List.of(byGuest, byStaff)) {
             org.mockito.Mockito.verify(mailer)
@@ -1257,7 +1346,7 @@ class ReceptionWorkflowTests {
         assertNull(reservations.assignment(waiting));
         assertEquals(1, notifications("NO_TABLE_SOON", waiting).size(), "warned once");
 
-        reservations.command("cancel", map("id", id(holder), "reason", "Đổi lịch"), reception);
+        reservations.command("cancel", map("id", id(holder), "reason", "Đổi lịch"), null);
         reservations.expireNoShows();
         assertEquals(only, reservations.assignment(waiting).getTable());
         assertEquals(1, notifications("TABLE_AUTO_ASSIGNED", waiting).size());
