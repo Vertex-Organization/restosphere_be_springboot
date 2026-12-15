@@ -203,8 +203,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     @Override
     public Reservation create(Map<String, Object> input, Employee actor, boolean web) {
         var r = new Reservation();
-        // A counter booking (guest at the desk, visit on another day) is source WALK_IN but stays
-        // PENDING; input.counter marks it. Guests seated right now are opened by a waiter instead.
+        // A counter booking (guest at the desk, visit on another day) is source WALK_IN; input.counter
+        // marks it. Guests seated right now are opened by a waiter instead.
         boolean counter = !web && Boolean.TRUE.equals(input.get("counter"));
         r.setSource(
                 web
@@ -224,7 +224,23 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         requireDepositForPreorder(r);
         // Phone bookings get the link right away to be sent to the guest; counter ones on demand.
         if (!web && !counter) tryOpenDepositLink(r, actor);
+        if (!web) confirmStaffBooking(r, actor);
         return r;
+    }
+
+    // Reception made the booking with the guest, so there is nothing left to approve: it is
+    // CONFIRMED at once. One that still owes a deposit stays PENDING and is confirmed when the
+    // deposit is paid (confirmAfterDeposit); one with no free table stays PENDING for reception.
+    private void confirmStaffBooking(Reservation r, Employee actor) {
+        if (r.getStatus() != Reservation.Status.PENDING || r.awaitingDeposit()) return;
+        if (assignment(r) == null) {
+            try {
+                autoAssign(r);
+            } catch (ApiException e) {
+                return;
+            }
+        }
+        command("confirm", map("id", id(r)), actor);
     }
 
     // A block: one phone holds at most one active web booking per time slot, so a double submit
@@ -563,6 +579,14 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         "Giờ đến và thời lượng phải nằm trong giờ mở cửa ("
                                 + db.lock().getOpeningHours()
                                 + ").");
+            // Web and reception share one last arrival: a full sitting before closing (21:30).
+            int last = hours[1] - SITTING_MINUTES;
+            if (m > last)
+                throw invalid(
+                        startField,
+                        "Giờ đến muộn nhất là "
+                                + String.format("%02d:%02d", (last / 60) % 24, last % 60)
+                                + ".");
         }
         r.setStartsAt(start);
         r.setEndsAt(start.plusSeconds(duration * 60L));
@@ -1590,6 +1614,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     @Override
     public void command(String type, Map<String, Object> c, Employee actor) {
         var r = db.get(Reservation.class, required(c, "id", 100));
+        // A booking reception made is already CONFIRMED (confirmStaffBooking): confirming it again
+        // from a screen that has not refreshed yet changes nothing.
+        if ("confirm".equals(type) && r.getStatus() == Reservation.Status.CONFIRMED) return;
         switch (type) {
             case "edit" -> {
                 require(r, Reservation.Status.PENDING, Reservation.Status.CONFIRMED);

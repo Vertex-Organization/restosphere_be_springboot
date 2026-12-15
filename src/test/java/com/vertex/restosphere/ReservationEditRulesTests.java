@@ -183,8 +183,12 @@ class ReservationEditRulesTests {
     }
 
     @Test
-    void addingDishesToABookingWithoutDepositCreatesOne() {
+    void addingDishesToAPendingBookingWithoutDepositCreatesOne() {
         var r = book(List.of());
+        assertEquals(
+                Reservation.Status.CONFIRMED, r.getStatus(), "reception's own booking is confirmed");
+        // Still PENDING when no table was free yet: the preorder then asks for a deposit.
+        r.setStatus(Reservation.Status.PENDING);
         assertNull(r.getDepositAmount());
 
         edit(r, r.getStartsAt(), List.of(line(crab, 1)));

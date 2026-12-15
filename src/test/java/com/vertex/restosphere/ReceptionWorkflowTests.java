@@ -1368,7 +1368,12 @@ class ReceptionWorkflowTests {
                                 id(area)),
                         reception,
                         false);
+        // Reception's booking took the other table and was confirmed at once; that table then
+        // breaks, so the booking is left PENDING with no table, as when none was free.
         broken.setStatus(TableStatus.OUT_OF_SERVICE);
+        db.remove(reservations.assignment(waiting));
+        db.flush();
+        waiting.setStatus(Reservation.Status.PENDING);
 
         reservations.expireNoShows();
         reservations.expireNoShows();

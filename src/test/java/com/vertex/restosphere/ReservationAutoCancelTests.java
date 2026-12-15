@@ -94,6 +94,16 @@ class ReservationAutoCancelTests {
         return db.get(Reservation.class, created);
     }
 
+    /**
+     * Reception's own booking without deposit is confirmed at once; one left PENDING (a web booking
+     * not yet approved, or no free table) is what the auto-cancel is for.
+     */
+    Reservation pending(Reservation r) {
+        assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
+        r.setStatus(Reservation.Status.PENDING);
+        return r;
+    }
+
     Reservation lateBy(Reservation r, int minutes) {
         r.setStartsAt(Instant.now().minusSeconds(minutes * 60L));
         return r;
@@ -109,7 +119,7 @@ class ReservationAutoCancelTests {
 
     @Test
     void pendingWithoutDepositPastNoShowTimeIsCancelledAndTheTableIsFreeAgain() {
-        var r = lateBy(book(List.of()), 31);
+        var r = lateBy(pending(book(List.of())), 31);
         assertEquals(Reservation.Status.PENDING, r.getStatus());
         assertThrows(
                 ApiException.class,
@@ -128,7 +138,7 @@ class ReservationAutoCancelTests {
 
     @Test
     void pendingStillInsideTheWaitingTimeIsKept() {
-        var r = lateBy(book(List.of()), 29);
+        var r = lateBy(pending(book(List.of())), 29);
 
         reservations.expireNoShows();
 

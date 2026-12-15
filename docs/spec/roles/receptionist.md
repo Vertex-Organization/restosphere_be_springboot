@@ -31,7 +31,9 @@ Giao diện: mobile `restosphere-fe-mobile/src/app/reception/`. Mọi lệnh g�
 **Kết quả:**
 - Nguồn `PHONE`: nếu cần cọc thì tạo link payOS ngay để gửi khách.
 - Nguồn `WALK_IN` (tại quầy): chỉ tạo link khi lễ tân bấm.
-- Trạng thái `PENDING`.
+- Không cần cọc: lịch **tự thành `CONFIRMED`** (hệ thống tự xếp bàn nếu lễ tân chưa chọn), lễ tân không phải bấm xác nhận lại [ĐÃ LÀM 15/12]. Không còn bàn trống thì lịch ở `PENDING` để lễ tân xếp.
+- Cần cọc: ở `PENDING` đến khi nhận cọc, rồi tự `CONFIRMED` như đơn web.
+- Giờ đến muộn nhất giống web: giờ đóng cửa trừ 120 phút (21:30 khi đóng 23:30). Mobile chọn giờ bằng bánh xe cuộn (cả Android) [ĐÃ LÀM 15/12].
 
 **Lỗi:** gửi `walkIn = true` sẽ bị từ chối với thông báo "Lễ tân không xếp bàn cho khách vãng lai. Hãy nhờ Phục vụ mở bàn."
 
