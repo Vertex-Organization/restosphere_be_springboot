@@ -131,6 +131,24 @@ public class KitchenServiceImpl implements KitchenService {
                 trimmed);
     }
 
+    /** A dish a waiter asked to cancel is frozen until a manager or cashier decides. */
+    private void requireNoPendingCancel(OrderItem item) {
+        boolean pending =
+                !store.query(
+                                ApprovalRequest.class,
+                                "from ApprovalRequest r where r.type=?1 and r.status=?2 and"
+                                        + " r.targetId=?3",
+                                ApprovalRequest.Type.CANCEL_ITEM,
+                                ApprovalRequest.Status.PENDING,
+                                item.getId())
+                        .isEmpty();
+        if (pending) {
+            throw ApiException.conflict(
+                    "Món đang chờ duyệt hủy, chưa thể bắt đầu, hoàn thành hay từ chối. Đợi quản lý"
+                            + " hoặc thu ngân quyết định.");
+        }
+    }
+
     private static void requireTransition(String type, OrderItem item) {
         boolean allowed =
                 switch (type) {
@@ -166,6 +184,7 @@ public class KitchenServiceImpl implements KitchenService {
                 throw ApiException.conflict("Item changed; refresh");
             }
             requireTransition(type, item);
+            requireNoPendingCancel(item);
             items.add(item);
         }
         for (OrderItem item : items) {

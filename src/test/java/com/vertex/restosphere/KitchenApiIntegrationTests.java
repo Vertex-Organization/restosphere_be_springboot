@@ -480,6 +480,36 @@ class KitchenApiIntegrationTests {
     }
 
     @Test
+    void dishWithAPendingCancelRequestCannotBeStartedCompletedOrRejected() throws Exception {
+        Fixture f = fixture();
+        Order o = persist(order(f.session, 1));
+        OrderItem waiting = persist(item(o, f.menu, OrderItem.Status.SUBMITTED));
+        OrderItem cooking = persist(item(o, f.menu, OrderItem.Status.PREPARING));
+        for (OrderItem i : List.of(waiting, cooking)) {
+            ApprovalRequest r = new ApprovalRequest();
+            r.setType(ApprovalRequest.Type.CANCEL_ITEM);
+            r.setTargetType("ORDER_ITEM");
+            r.setTargetId(i.getId());
+            r.setReason("Khách đổi ý");
+            r.setRequestedBy(waiter);
+            persist(r);
+        }
+
+        kitchenPost(kitchenToken, "/items/start", items(waiting)).andExpect(status().isConflict());
+        kitchenPost(kitchenToken, "/items/complete", items(cooking))
+                .andExpect(status().isConflict());
+        kitchenPost(
+                        kitchenToken,
+                        "/items/" + cooking.getId() + "/reject",
+                        rejectJson(reload(cooking).getVersion(), "Het hang"))
+                .andExpect(status().isConflict());
+
+        // Nothing moved.
+        assertThat(reload(cooking).getStatus()).isEqualTo(OrderItem.Status.PREPARING);
+        assertThat(reload(waiting).getStatus()).isEqualTo(OrderItem.Status.SUBMITTED);
+    }
+
+    @Test
     void boardShowsWhoAskedToCancelACookingDishAndWhoApproved() throws Exception {
         Fixture f = fixture();
         Order o = persist(order(f.session, 1));
