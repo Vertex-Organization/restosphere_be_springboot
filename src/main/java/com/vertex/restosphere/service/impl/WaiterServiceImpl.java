@@ -39,6 +39,8 @@ public class WaiterServiceImpl implements WaiterService {
     // ready or served, a manager or cashier must approve; until then the dish stays as it is.
     private static final Set<OrderItem.Status> CANCELLABLE = EnumSet.of(OrderItem.Status.SUBMITTED);
     private static final int MAX_NOTE = 1000;
+    // A dish note has to fit the kitchen ticket; the apps stop typing at the same length.
+    static final int MAX_DISH_NOTE = 120;
     private static final Map<String, String> PREORDER_REMOVAL_REASONS =
             Map.of("CUSTOMER_DROPPED", "Khách bỏ", "SOLD_OUT", "Hết món");
 
@@ -178,7 +180,8 @@ public class WaiterServiceImpl implements WaiterService {
         OrderItem draft = ownDraft(session, waiter, draftId);
         String cleanNote = note == null ? "" : note.trim();
         validateQuantity(quantity);
-        if (cleanNote.length() > MAX_NOTE) throw invalid("Note too long");
+        if (cleanNote.length() > MAX_DISH_NOTE)
+            throw invalid("note", "Ghi chú món tối đa " + MAX_DISH_NOTE + " ký tự.");
         draft.setQuantity(quantity);
         draft.setNote(cleanNote);
     }

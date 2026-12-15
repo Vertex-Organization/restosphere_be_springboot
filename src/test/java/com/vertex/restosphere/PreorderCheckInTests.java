@@ -361,6 +361,27 @@ class PreorderCheckInTests {
     }
 
     @Test
+    void aDishNoteLongerThan120CharactersIsRefused() {
+        var r = withKitchenStates(List.of(first), 2);
+        checkIn(r, 2);
+        var session = sessionAt(r, first);
+        waiters.accept(session.getId(), waiter);
+        var line = orderItem(r, crab);
+
+        var error =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                waiters.editDraft(
+                                        session.getId(),
+                                        line.getId(),
+                                        line.getQuantity(),
+                                        "x".repeat(121),
+                                        waiter));
+        assertThat(error.getMessage()).contains("120");
+    }
+
+    @Test
     void cancellingABookingCancelsOnlyTheDishesNotStartedAndTellsTheKitchen() {
         var r = withKitchenStates(List.of(first), 2);
         item(r, tea).setStatus(ReservationItem.Status.WAITING);
