@@ -21,7 +21,6 @@ PASSWORD = "Demo@123456"
 ADMIN = "admin@restosphere.demo"
 STAFF = [
     ("manager@restosphere.demo", "Trần Minh Quân", "MANAGER", "0901000001"),
-    ("letan@restosphere.demo", "Lê Thu Trang", "RECEPTIONIST", "0901000002"),
     ("phucvu@restosphere.demo", "Nguyễn Văn Nam", "WAITER", "0901000003"),
     ("phucvu2@restosphere.demo", "Phạm Thu Hà", "WAITER", "0901000004"),
     ("bep@restosphere.demo", "Võ Đức Huy", "KITCHEN", "0901000005"),
@@ -72,7 +71,6 @@ class Demo:
                 self.admin,
             )
         self.manager = login("manager@restosphere.demo")
-        self.reception = login("letan@restosphere.demo")
         self.waiter = login("phucvu@restosphere.demo")
         self.waiter2 = login("phucvu2@restosphere.demo")
         self.kitchen = login("bep@restosphere.demo")
@@ -120,6 +118,22 @@ class Demo:
                 "startsAt": utc(now - datetime.timedelta(days=1)),
                 "endsAt": utc(now + datetime.timedelta(days=60)),
                 "usageLimit": 100,
+            },
+            self.manager,
+        )
+        # Shown to guests right after they sign up as members; cashier asks for their phone.
+        call(
+            "POST",
+            "/api/v1/manager/discount-codes",
+            {
+                "code": "THANHVIEN15",
+                "mode": "PERCENT",
+                "value": 15,
+                "minSubtotal": 300000,
+                "maxDiscount": 300000,
+                "startsAt": utc(now - datetime.timedelta(days=1)),
+                "endsAt": utc(now + datetime.timedelta(days=60)),
+                "memberOnly": True,
             },
             self.manager,
         )
@@ -228,64 +242,6 @@ class Demo:
         session = self.open_table("B02", 3, "Anh Khoa")
         self.cook_and_serve(session, self.order(session, [("Bò lúc lắc", 1), ("Cơm chiên hải sản", 2), ("Nước suối", 3)]))
 
-    def reservation(self, name, phone, start, guests, tables=(), preorder=()):
-        area = next((t["areaId"] for t in self.tables.values() if t["code"] in tables[:1]), "")
-        data = {
-            "customer": {"name": name, "phone": phone},
-            "startsAt": utc(start),
-            "guests": guests,
-            "areaId": area,
-            "notes": "",
-        }
-        if tables:
-            data["tableIds"] = [self.table(code) for code in tables]
-        if preorder:
-            data["preorder"] = [{"menuItemId": self.dish(n), "quantity": q} for n, q in preorder]
-        return command(self.reception, type="create", input=data)["reservationId"]
-
-    def pay_deposit_cash(self, reservation):
-        command(self.reception, type="deposit-cash", id=reservation)
-        due = call("GET", "/api/v1/cashier/deposits/pending", token=self.cashier)
-        deposit = next(d for d in due if reservation in (d.get("id"), d.get("reservationId")))
-        amount = deposit.get("amount", deposit.get("depositAmount"))
-        call(
-            "POST",
-            "/api/v1/cashier/reservations/%s/deposit/cash" % reservation,
-            {"tendered": amount, "idempotencyKey": str(uuid.uuid4())},
-            self.cashier,
-        )
-
-    def reservations(self):
-        now = datetime.datetime.now(VIETNAM).replace(second=0, microsecond=0)
-        soon = now + datetime.timedelta(minutes=45)
-        soon -= datetime.timedelta(minutes=soon.minute % 5)
-        # 1) Sap den, da coc, co mon dat truoc: demo le tan check-in va bep lam truoc.
-        first = self.reservation(
-            "Nguyễn Hoàng Anh", "0912345678", soon, 4, ("B03",), [("Lẩu Thái hải sản", 1), ("Tôm sốt tỏi", 1)]
-        )
-        self.pay_deposit_cash(first)
-        # 2) Doan dong, hai ban phong rieng, da xac nhan.
-        tonight = soon + datetime.timedelta(hours=4)
-        second = self.reservation("Công ty Sao Mai", "0987654321", tonight, 14, ("C01", "C04"))
-        command(self.reception, type="confirm", id=second)
-        # 3) Khach dat tren web cho toi mai, dang cho le tan xac nhan.
-        tomorrow = (now + datetime.timedelta(days=1)).replace(hour=19, minute=0)
-        call(
-            "POST",
-            "/api/v1/reservations",
-            {
-                "name": "Trần Bảo Ngọc",
-                "phone": "0933222111",
-                "email": "",
-                "guests": 2,
-                "areaId": "",
-                "date": tomorrow.strftime("%Y-%m-%d"),
-                "time": tomorrow.strftime("%H:%M"),
-                "note": "Sinh nhật, xin bàn gần cửa sổ",
-            },
-        )
-        return soon, tonight
-
 
 def main():
     if hasattr(sys.stdout, "reconfigure"):
@@ -301,9 +257,6 @@ def main():
     print("2 hoa don da thanh toan: xong")
     demo.live_tables()
     print("Ban B01 dang an, ban B02 cho tinh tien: xong")
-    soon, tonight = demo.reservations()
-    print("3 lich dat: %s (da coc, ban B03), %s (doan 14), toi mai 19:00 (web)"
-          % (soon.strftime("%H:%M"), tonight.strftime("%H:%M")))
     print("\nMat khau chung: " + PASSWORD)
     for email, name, role, _ in [(ADMIN, "Administrator", "ADMIN", "")] + STAFF:
         print("  %-13s %s" % (role, email))
