@@ -36,6 +36,45 @@ class ReservationMailerTests {
     }
 
     @Test
+    void welcomeEmailListsMemberCodesTheMemberCanUse() {
+        var settings = new RestaurantSettings();
+        settings.setName("Sea's Crown");
+        var c = new com.vertex.restosphere.entity.Customer();
+        c.setFullName("Mai");
+        c.setPhone("0901234567");
+        var percent =
+                new com.vertex.restosphere.dto.response.MemberOfferResponse(
+                        "THANHVIEN10",
+                        com.vertex.restosphere.common.enums.DiscountMode.PERCENT,
+                        new BigDecimal("10.00"),
+                        new BigDecimal("300000"),
+                        new BigDecimal("50000"),
+                        Instant.parse("2026-12-31T17:00:00Z"));
+        var amount =
+                new com.vertex.restosphere.dto.response.MemberOfferResponse(
+                        "GIAM50K",
+                        com.vertex.restosphere.common.enums.DiscountMode.AMOUNT,
+                        new BigDecimal("50000"),
+                        BigDecimal.ZERO,
+                        null,
+                        Instant.parse("2027-01-15T17:00:00Z"));
+
+        var mail = ReservationMailer.renderWelcome(c, settings, List.of(percent, amount));
+
+        assertTrue(
+                mail.text()
+                        .contains(
+                                "Mã THANHVIEN10: Giảm 10% (tối đa 50.000đ) cho hóa đơn từ"
+                                        + " 300.000đ, hạn đến 31/12/2026"),
+                mail.text());
+        assertTrue(mail.text().contains("Mã GIAM50K: Giảm 50.000đ, hạn đến 15/01/2027"));
+        assertTrue(mail.html().contains("thu ngân"), "tells the member how to use the code");
+        assertFalse(
+                ReservationMailer.renderWelcome(c, settings).html().contains("thu ngân"),
+                "no code wording without codes");
+    }
+
+    @Test
     void rendersDetailsInRestaurantTimezoneAndEscapesHtml() {
         var settings = new RestaurantSettings();
         settings.setName("Sea's Crown");

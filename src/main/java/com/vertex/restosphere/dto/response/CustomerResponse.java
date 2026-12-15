@@ -10,6 +10,7 @@ import java.util.UUID;
 /**
  * {@code recentReservations} chỉ có ở API chi tiết; danh sách trả về mảng rỗng. {@code
  * welcomeEmailSent} chỉ có khi đăng ký/thêm mới (true = đã xếp hàng gửi thư), các API khác là null.
+ * {@code memberOffers} chỉ có khi đăng ký/thêm mới: các mã dành cho thành viên đang dùng được.
  */
 public record CustomerResponse(
         UUID id,
@@ -24,7 +25,8 @@ public record CustomerResponse(
         long reservationCount,
         Instant lastVisitAt,
         List<RecentReservation> recentReservations,
-        Boolean welcomeEmailSent) {
+        Boolean welcomeEmailSent,
+        List<MemberOfferResponse> memberOffers) {
 
     public record RecentReservation(
             UUID id,

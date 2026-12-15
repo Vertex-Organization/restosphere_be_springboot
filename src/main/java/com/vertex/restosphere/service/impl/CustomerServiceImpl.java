@@ -8,12 +8,16 @@ import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.dto.request.CustomerRequest;
 import com.vertex.restosphere.dto.response.CustomerPageResponse;
 import com.vertex.restosphere.dto.response.CustomerResponse;
+import com.vertex.restosphere.dto.response.MemberOfferResponse;
 import com.vertex.restosphere.entity.AuditLog;
+import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Customer;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.AuditLogRepository;
+import com.vertex.restosphere.repository.BillRepository;
 import com.vertex.restosphere.repository.CustomerRepository;
+import com.vertex.restosphere.repository.DiscountCodeRepository;
 import com.vertex.restosphere.repository.ReservationRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.CustomerService;
@@ -42,6 +46,8 @@ public class CustomerServiceImpl implements CustomerService {
     private final AuditLogRepository auditLogs;
     private final CurrentUserService currentUser;
     private final ReservationMailer mailer;
+    private final DiscountCodeRepository discountCodes;
+    private final BillRepository bills;
 
     @Transactional
     @Override
@@ -49,7 +55,8 @@ public class CustomerServiceImpl implements CustomerService {
         var c = new Customer();
         apply(c, req, false);
         customers.saveAndFlush(c);
-        return created(c, mailer.sendWelcome(c));
+        var offers = memberOffers();
+        return created(c, mailer.sendWelcome(c, offers), offers);
     }
 
     @Transactional(readOnly = true)
@@ -95,7 +102,7 @@ public class CustomerServiceImpl implements CustomerService {
                                                 r.getStatus()))
                         .toList();
         var stats = statsByPhone(List.of(c)).getOrDefault(c.getPhone(), Stats.NONE);
-        return toResponse(c, stats, recent, null);
+        return toResponse(c, stats, recent, null, null);
     }
 
     @Transactional
@@ -105,9 +112,10 @@ public class CustomerServiceImpl implements CustomerService {
         var c = new Customer();
         apply(c, req, true);
         customers.saveAndFlush(c);
-        boolean sent = mailer.sendWelcome(c);
+        var offers = memberOffers();
+        boolean sent = mailer.sendWelcome(c, offers);
         audit(actor, "CUSTOMER_CREATED", c, "Thêm thành viên " + c.getFullName());
-        return created(c, sent);
+        return created(c, sent, offers);
     }
 
     @Transactional
@@ -132,6 +140,27 @@ public class CustomerServiceImpl implements CustomerService {
                 c,
                 (c.isEnabled() ? "Mở khóa" : "Khóa") + " thành viên " + c.getFullName());
         return get(actorId, id);
+    }
+
+    /**
+     * Mã dành cho thành viên mà người vừa đăng ký dùng được ngay: đang bật, trong thời gian áp dụng
+     * và còn lượt (tính cả lượt đang nằm trên hóa đơn chưa thanh toán, giống lúc áp mã).
+     */
+    private List<MemberOfferResponse> memberOffers() {
+        var now = Instant.now();
+        return discountCodes
+                .findByMemberOnlyTrueAndActiveTrueAndStartsAtLessThanEqualAndEndsAtAfterOrderByEndsAtAsc(
+                        now, now)
+                .stream()
+                .filter(
+                        code ->
+                                code.getUsageLimit() == null
+                                        || code.getUsedCount()
+                                                        + bills.countByDiscountCodeIdAndStatus(
+                                                                code.getId(), Bill.Status.OPEN)
+                                                < code.getUsageLimit())
+                .map(MemberOfferResponse::from)
+                .toList();
     }
 
     private Employee requireManager(UUID actorId) {
@@ -221,19 +250,21 @@ public class CustomerServiceImpl implements CustomerService {
         auditLogs.save(log);
     }
 
-    private static CustomerResponse created(Customer c, boolean welcomeEmailSent) {
-        return toResponse(c, Stats.NONE, List.of(), welcomeEmailSent);
+    private static CustomerResponse created(
+            Customer c, boolean welcomeEmailSent, List<MemberOfferResponse> offers) {
+        return toResponse(c, Stats.NONE, List.of(), welcomeEmailSent, offers);
     }
 
     private static CustomerResponse toResponse(Customer c, Stats stats) {
-        return toResponse(c, stats, List.of(), null);
+        return toResponse(c, stats, List.of(), null, null);
     }
 
     private static CustomerResponse toResponse(
             Customer c,
             Stats stats,
             List<CustomerResponse.RecentReservation> recent,
-            Boolean welcomeEmailSent) {
+            Boolean welcomeEmailSent,
+            List<MemberOfferResponse> offers) {
         return new CustomerResponse(
                 c.getId(),
                 c.getFullName(),
@@ -247,6 +278,7 @@ public class CustomerServiceImpl implements CustomerService {
                 stats.count(),
                 stats.lastVisitAt(),
                 recent,
-                welcomeEmailSent);
+                welcomeEmailSent,
+                offers);
     }
 }

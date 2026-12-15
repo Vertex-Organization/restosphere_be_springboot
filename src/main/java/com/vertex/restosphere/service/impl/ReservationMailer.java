@@ -1,6 +1,8 @@
 package com.vertex.restosphere.service.impl;
 
+import com.vertex.restosphere.common.enums.DiscountMode;
 import com.vertex.restosphere.common.util.Values;
+import com.vertex.restosphere.dto.response.MemberOfferResponse;
 import com.vertex.restosphere.entity.Customer;
 import com.vertex.restosphere.entity.Reservation;
 import com.vertex.restosphere.entity.ReservationItem;
@@ -91,20 +93,27 @@ public class ReservationMailer {
     }
 
     /** Returns whether the email was queued; SMTP delivery itself happens in the background. */
-    public boolean sendWelcome(Customer c) {
+    public boolean sendWelcome(Customer c, List<MemberOfferResponse> offers) {
         var mail = sender.getIfAvailable();
         var s = db.lock();
         if (mail == null || !s.isEmailNotifications() || !notBlank(c.getEmail())) return false;
-        deliver(mail, c.getEmail(), "member " + c.getId(), renderWelcome(c, s));
+        deliver(mail, c.getEmail(), "member " + c.getId(), renderWelcome(c, s, offers));
         return true;
     }
 
     static Content renderWelcome(Customer c, RestaurantSettings s) {
+        return renderWelcome(c, s, List.of());
+    }
+
+    static Content renderWelcome(
+            Customer c, RestaurantSettings s, List<MemberOfferResponse> offers) {
         var zone = ZoneId.of(s.getTimezone());
         var rows = new ArrayList<String[]>();
         rows.add(new String[] {"Số điện thoại", c.getPhone()});
         var joined = c.getCreatedAt() == null ? Instant.now() : c.getCreatedAt();
         rows.add(new String[] {"Ngày tham gia", joined.atZone(zone).format(DATE)});
+        for (var offer : offers)
+            rows.add(new String[] {"Mã " + offer.code(), describeOffer(offer, zone)});
         var contact = contact(s);
         boolean customLogo = notBlank(s.getLogoUrl());
         String logo = customLogo ? s.getLogoUrl() : "cid:" + LOGO_CID;
@@ -113,7 +122,11 @@ public class ReservationMailer {
                 "Chúc mừng quý khách đã trở thành thành viên của "
                         + s.getName()
                         + ". Cảm ơn quý khách đã đồng hành cùng nhà hàng, chúng tôi rất mong được"
-                        + " đón tiếp quý khách trong những lần ghé thăm sắp tới.";
+                        + " đón tiếp quý khách trong những lần ghé thăm sắp tới."
+                        + (offers.isEmpty()
+                                ? ""
+                                : " Quý khách có thể dùng ngay các mã giảm giá dành cho thành viên"
+                                        + " bên dưới khi thanh toán tại nhà hàng.");
         return new Content(
                 "[" + s.getName() + "] " + title,
                 text(s.getName(), c.getFullName(), body, rows, contact),
@@ -125,7 +138,7 @@ public class ReservationMailer {
                         c.getFullName(),
                         body,
                         rows,
-                        MEMBER_NOTE,
+                        offers.isEmpty() ? MEMBER_NOTE : MEMBER_OFFER_NOTE,
                         contact),
                 !customLogo && DEFAULT_LOGO.exists());
     }
@@ -133,6 +146,27 @@ public class ReservationMailer {
     private static final String RESERVATION_NOTE =
             "Vui lòng giữ mã đặt bàn để tra cứu hoặc hủy lịch trên trang web của nhà hàng. Rất hân"
                     + " hạnh được đón tiếp quý khách.";
+    private static final String MEMBER_OFFER_NOTE =
+            "Khi thanh toán, quý khách báo mã và số điện thoại thành viên cho thu ngân. Mỗi mã thành"
+                    + " viên dùng được một lần cho mỗi thành viên.";
+
+    /** Ví dụ: "Giảm 10% (tối đa 50.000đ) cho hóa đơn từ 300.000đ, hạn đến 31/12/2026". */
+    static String describeOffer(MemberOfferResponse o, ZoneId zone) {
+        var out = new StringBuilder("Giảm ");
+        if (o.mode() == DiscountMode.PERCENT) {
+            out.append(o.value().stripTrailingZeros().toPlainString()).append('%');
+            if (o.maxDiscount() != null)
+                out.append(" (tối đa ").append(money(o.maxDiscount())).append(')');
+        } else {
+            out.append(money(o.value()));
+        }
+        if (o.minSubtotal() != null && o.minSubtotal().signum() > 0)
+            out.append(" cho hóa đơn từ ").append(money(o.minSubtotal()));
+        // endsAt is exclusive; show the last moment the code still works.
+        out.append(", hạn đến ").append(o.endsAt().minusSeconds(1).atZone(zone).format(DATE));
+        return out.toString();
+    }
+
     private static final String MEMBER_NOTE =
             "Khi đặt bàn, quý khách chỉ cần dùng số điện thoại này để nhà hàng nhận ra và phục vụ"
                     + " chu đáo hơn.";
