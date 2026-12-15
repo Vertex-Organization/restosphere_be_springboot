@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
+import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Area;
 import com.vertex.restosphere.entity.AuditLog;
 import com.vertex.restosphere.entity.Bill;
@@ -476,6 +477,45 @@ class KitchenApiIntegrationTests {
                     }
                     return q.getSingleResult();
                 });
+    }
+
+    @Test
+    void boardShowsWhoAskedToCancelACookingDishAndWhoApproved() throws Exception {
+        Fixture f = fixture();
+        Order o = persist(order(f.session, 1));
+        OrderItem cooking = persist(item(o, f.menu, OrderItem.Status.PREPARING));
+        OrderItem cancelled = persist(item(o, f.menu, OrderItem.Status.CANCELLED));
+        Employee manager = saveUser("k1-manager@restosphere.test", Role.MANAGER);
+
+        ApprovalRequest pending = new ApprovalRequest();
+        pending.setType(ApprovalRequest.Type.CANCEL_ITEM);
+        pending.setTargetType("ORDER_ITEM");
+        pending.setTargetId(cooking.getId());
+        pending.setReason("Khách đổi ý");
+        pending.setRequestedBy(waiter);
+        persist(pending);
+        ApprovalRequest approved = new ApprovalRequest();
+        approved.setType(ApprovalRequest.Type.CANCEL_ITEM);
+        approved.setTargetType("ORDER_ITEM");
+        approved.setTargetId(cancelled.getId());
+        approved.setReason("Khách chờ lâu");
+        approved.setRequestedBy(waiter);
+        approved.setStatus(ApprovalRequest.Status.APPROVED);
+        approved.setDecidedBy(manager);
+        approved.setDecidedAt(Instant.now());
+        persist(approved);
+
+        String body = list(null);
+        String byId = "$[0].items[?(@.id=='%s')].cancel.%s";
+        List<String> status = JsonPath.read(body, byId.formatted(cooking.getId(), "status"));
+        List<String> asked = JsonPath.read(body, byId.formatted(cooking.getId(), "requestedByName"));
+        assertThat(status).containsExactly("PENDING");
+        assertThat(asked).containsExactly("WAITER");
+        List<String> done = JsonPath.read(body, byId.formatted(cancelled.getId(), "status"));
+        List<String> approver =
+                JsonPath.read(body, byId.formatted(cancelled.getId(), "decidedByName"));
+        assertThat(done).containsExactly("APPROVED");
+        assertThat(approver).containsExactly("MANAGER");
     }
 
     private String list(String itemStatus) throws Exception {

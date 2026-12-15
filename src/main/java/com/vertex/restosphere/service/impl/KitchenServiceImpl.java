@@ -92,7 +92,7 @@ public class KitchenServiceImpl implements KitchenService {
                                 .toList());
 
         Map<UUID, ApprovalRequest> cancels =
-                pendingCancels(
+                cancelRequests(
                         itemsByOrder.values().stream()
                                 .flatMap(List::stream)
                                 .map(OrderItem::getId)
@@ -207,7 +207,7 @@ public class KitchenServiceImpl implements KitchenService {
         orderItems.flush();
         List<UUID> ids = items.stream().map(OrderItem::getId).toList();
         Map<UUID, List<AuditLog>> logs = history(ids);
-        Map<UUID, ApprovalRequest> cancels = pendingCancels(ids);
+        Map<UUID, ApprovalRequest> cancels = cancelRequests(ids);
         return items.stream()
                 .map(
                         i ->
@@ -409,20 +409,46 @@ public class KitchenServiceImpl implements KitchenService {
                 .collect(Collectors.groupingBy(AuditLog::getTargetId));
     }
 
-    /** Waiters' cancel requests still waiting for a manager or cashier, by dish. */
-    private Map<UUID, ApprovalRequest> pendingCancels(List<UUID> itemIds) {
+    /**
+     * Waiters' cancel requests by dish: the pending one if any, else the approved one, so the board
+     * can warn about a pending cancel and the history can show who asked and who approved.
+     */
+    private Map<UUID, ApprovalRequest> cancelRequests(List<UUID> itemIds) {
         if (itemIds.isEmpty()) {
             return Map.of();
         }
         return store
                 .query(
                         ApprovalRequest.class,
-                        "from ApprovalRequest r where r.type=?1 and r.status=?2 and r.targetId in ?3",
+                        "from ApprovalRequest r where r.type=?1 and r.status in ?2 and r.targetId"
+                                + " in ?3 order by r.createdAt",
                         ApprovalRequest.Type.CANCEL_ITEM,
-                        ApprovalRequest.Status.PENDING,
+                        List.of(ApprovalRequest.Status.PENDING, ApprovalRequest.Status.APPROVED),
                         itemIds)
                 .stream()
-                .collect(Collectors.toMap(ApprovalRequest::getTargetId, r -> r, (a, b) -> a));
+                .collect(
+                        Collectors.toMap(
+                                ApprovalRequest::getTargetId,
+                                r -> r,
+                                (a, b) -> a.getStatus() == ApprovalRequest.Status.PENDING ? a : b));
+    }
+
+    private static KitchenOrderItemResponse.Cancel cancel(ApprovalRequest r) {
+        if (r == null) {
+            return null;
+        }
+        Employee by = r.getRequestedBy();
+        Employee decider = r.getDecidedBy();
+        return new KitchenOrderItemResponse.Cancel(
+                r.getId(),
+                r.getStatus().name(),
+                r.getReason(),
+                r.getCreatedAt(),
+                by == null ? null : by.getId(),
+                by == null ? null : by.getFullName(),
+                r.getDecidedAt(),
+                decider == null ? null : decider.getId(),
+                decider == null ? null : decider.getFullName());
     }
 
     private KitchenOrderResponse toResponse(
@@ -502,14 +528,6 @@ public class KitchenServiceImpl implements KitchenService {
                                                 a.getActor() == null ? null : a.getActor().getId(),
                                                 a.getDescription()))
                         .toList(),
-                cancel == null
-                        ? null
-                        : new KitchenOrderItemResponse.CancelRequest(
-                                cancel.getId(),
-                                cancel.getCreatedAt(),
-                                cancel.getRequestedBy() == null
-                                        ? null
-                                        : cancel.getRequestedBy().getId(),
-                                cancel.getReason()));
+                cancel(cancel));
     }
 }

@@ -26,9 +26,22 @@ public record KitchenOrderItemResponse(
         UUID rejectedBy,
         String rejectionReason,
         List<History> history,
-        CancelRequest cancelRequest) {
+        Cancel cancel) {
     public record History(Instant at, OrderItem.Status status, UUID by, String note) {}
 
-    /** A waiter asked to cancel this dish; it stays on the board until a manager or cashier decides. */
-    public record CancelRequest(UUID id, Instant at, UUID by, String reason) {}
+    /**
+     * A waiter's request to cancel this dish. PENDING: the dish stays on the board (shown as a
+     * warning) until a manager or cashier decides; APPROVED: the dish was cancelled. Names are sent
+     * because the kitchen's staff list does not hold managers and cashiers.
+     */
+    public record Cancel(
+            UUID requestId,
+            String status,
+            String reason,
+            Instant requestedAt,
+            UUID requestedBy,
+            String requestedByName,
+            Instant decidedAt,
+            UUID decidedBy,
+            String decidedByName) {}
 }
