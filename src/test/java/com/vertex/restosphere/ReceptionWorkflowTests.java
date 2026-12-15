@@ -1073,27 +1073,39 @@ class ReceptionWorkflowTests {
         assertEquals(
                 "COC " + view.get("code").toString().replace("-", ""), deposit.get("reference"));
         assertNull(deposit.get("bank"), "online deposits no longer expose a static account");
-        @SuppressWarnings("unchecked")
-        var link = (Map<String, Object>) deposit.get("payos");
-        assertNotNull(link.get("checkoutUrl"), "customer pays through the payOS link");
-        assertNotNull(link.get("qrCode"));
+        assertNull(deposit.get("payos"), "no payOS link before reception approves");
+        assertNull(deposit.get("dueAt"));
         var r = byCode(view.get("code").toString());
         assertTrue(r.awaitingDeposit());
+
+        // Approval asks for the deposit by mail; the booking waits for the money.
+        run(reception, "type", "confirm", "id", id(r));
+        assertEquals(Reservation.Status.PENDING, r.getStatus());
+        @SuppressWarnings("unchecked")
+        var asked = (Map<String, Object>) reservations.publicView(r).get("deposit");
+        @SuppressWarnings("unchecked")
+        var link = (Map<String, Object>) asked.get("payos");
+        assertNotNull(link.get("checkoutUrl"), "customer pays through the payOS link");
+        assertNotNull(link.get("qrCode"));
+        org.mockito.Mockito.verify(mailer)
+                .send(
+                        org.mockito.ArgumentMatchers.eq(r),
+                        org.mockito.ArgumentMatchers.eq(
+                                "Đặt bàn đã được duyệt, vui lòng chuyển cọc"),
+                        org.mockito.ArgumentMatchers.contains("300.001đ"),
+                        org.mockito.ArgumentMatchers.eq("Thanh toán cọc"),
+                        org.mockito.ArgumentMatchers.eq((String) link.get("checkoutUrl")));
         assertThrows(ApiException.class, () -> run(reception, "type", "confirm", "id", id(r)));
+
         payDeposit(r);
         assertNotNull(r.depositPaidAt());
-        org.mockito.Mockito.verify(mailer, org.mockito.Mockito.never())
-                .send(
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.any());
         run(reception, "type", "confirm", "id", id(r));
         assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
         org.mockito.Mockito.verify(mailer)
                 .send(
                         org.mockito.ArgumentMatchers.eq(r),
-                        org.mockito.ArgumentMatchers.eq("Đã tiếp nhận yêu cầu đặt bàn"),
-                        org.mockito.ArgumentMatchers.any());
+                        org.mockito.ArgumentMatchers.eq("Đặt bàn đã được xác nhận"),
+                        org.mockito.ArgumentMatchers.contains("đã ghi nhận tiền cọc 300.001đ"));
         @SuppressWarnings("unchecked")
         var paid = (Map<String, Object>) reservations.publicView(r).get("deposit");
         assertNull(paid.get("payos"), "payOS link hidden once paid");
@@ -1186,8 +1198,8 @@ class ReceptionWorkflowTests {
         org.mockito.Mockito.verify(mailer)
                 .send(
                         org.mockito.ArgumentMatchers.eq(r),
-                        org.mockito.ArgumentMatchers.eq("Đã tiếp nhận yêu cầu đặt bàn"),
-                        org.mockito.ArgumentMatchers.any());
+                        org.mockito.ArgumentMatchers.eq("Đặt bàn đã được xác nhận"),
+                        org.mockito.ArgumentMatchers.contains("Hẹn gặp quý khách tại"));
     }
 
     @Test

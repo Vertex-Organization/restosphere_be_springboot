@@ -48,6 +48,12 @@ public class ReservationMailer {
     record Content(String subject, String text, String html, boolean inlineLogo) {}
 
     public void send(Reservation r, String subject, String body) {
+        send(r, subject, body, null, null);
+    }
+
+    /** Same mail with one button (e.g. the payOS deposit link) under the message. */
+    public void send(
+            Reservation r, String subject, String body, String actionLabel, String actionUrl) {
         var mail = sender.getIfAvailable();
         var s = db.lock();
         if (mail == null
@@ -59,7 +65,11 @@ public class ReservationMailer {
                         ReservationItem.class,
                         "from ReservationItem i join fetch i.menuItem where i.reservation=?1",
                         r);
-        deliver(mail, r.getEmail(), r.getCode(), render(r, s, subject, body, items));
+        deliver(
+                mail,
+                r.getEmail(),
+                r.getCode(),
+                render(r, s, subject, body, items, actionLabel, actionUrl));
     }
 
     /**
@@ -180,6 +190,19 @@ public class ReservationMailer {
             String subject,
             String body,
             List<ReservationItem> items) {
+        return render(r, s, subject, body, items, null, null);
+    }
+
+    static Content render(
+            Reservation r,
+            RestaurantSettings s,
+            String subject,
+            String body,
+            List<ReservationItem> items,
+            String actionLabel,
+            String actionUrl) {
+        boolean action = notBlank(actionLabel) && notBlank(actionUrl);
+        String textBody = action ? body + "\n\n" + actionLabel + ": " + actionUrl : body;
         var zone = ZoneId.of(s.getTimezone());
         var start = r.getStartsAt().atZone(zone);
         var rows = new ArrayList<String[]>();
@@ -198,7 +221,7 @@ public class ReservationMailer {
         String fullSubject = "[" + s.getName() + "] " + subject + " - " + r.getCode();
         return new Content(
                 fullSubject,
-                text(s.getName(), r.getCustomerName(), body, rows, contact) + textMenu(items),
+                text(s.getName(), r.getCustomerName(), textBody, rows, contact) + textMenu(items),
                 html(
                                 logo,
                                 s.getName(),
@@ -209,11 +232,24 @@ public class ReservationMailer {
                                 rows,
                                 RESERVATION_NOTE,
                                 contact)
-                        .replace(MENU_SLOT, htmlMenu(items)),
+                        .replace(
+                                MENU_SLOT,
+                                (action ? button(actionLabel, actionUrl) : "") + htmlMenu(items)),
                 !customLogo && DEFAULT_LOGO.exists());
     }
 
     private static final String MENU_SLOT = "<!--preorder-->";
+
+    private static String button(String label, String url) {
+        return """
+                <tr><td align="center" style="padding:20px 40px 4px">
+                <a href="%s" style="display:inline-block;background:#870000;color:#fffdf8;\
+                font-family:%s;font-size:15px;font-weight:700;letter-spacing:1px;\
+                text-decoration:none;padding:14px 32px;border:1px solid #c9a24a">%s</a>
+                </td></tr>
+                """
+                .formatted(esc(url), SANS, esc(label));
+    }
 
     static String quantity(ReservationItem i) {
         return "× " + i.getQuantity().stripTrailingZeros().toPlainString();

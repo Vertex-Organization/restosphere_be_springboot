@@ -81,11 +81,15 @@ class DepositExpiryAndStatusTests {
                                 id(area),
                                 "items",
                                 List.of(map("dishId", id(menu), "quantity", 1))));
-        return db.query(
-                        Reservation.class,
-                        "from Reservation r where r.code = ?1",
-                        view.get("code").toString())
-                .getFirst();
+        var r =
+                db.query(
+                                Reservation.class,
+                                "from Reservation r where r.code = ?1",
+                                view.get("code").toString())
+                        .getFirst();
+        // Web deposits are asked for when reception approves the booking.
+        reservations.command("confirm", map("id", id(r)), null);
+        return r;
     }
 
     void expire(Reservation r) {
@@ -190,6 +194,7 @@ class DepositExpiryAndStatusTests {
         assertEquals(Payment.Status.PENDING, waitingLink.getStatus());
         assertEquals(0, payosPayments.reconcilePending(), "nothing new to settle the second time");
     }
+
     @Test
     void refreshRejectsPaymentsThatAreNotPayos() {
         var r = booking("0908100006");

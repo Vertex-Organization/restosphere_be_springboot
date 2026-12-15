@@ -44,7 +44,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     Map.entry("no-show", "Không đến"),
                     Map.entry("check-in", "Khách đã đến"),
                     Map.entry("deposit-link", "Tạo link thu cọc payOS"),
-                    Map.entry("deposit-cash", "Chuyển thu ngân thu cọc tiền mặt"));
+                    Map.entry("deposit-cash", "Chuyển thu ngân thu cọc tiền mặt"),
+                    Map.entry("deposit-request", "Duyệt đơn, gửi link cọc cho khách"));
     static final int SITTING_MINUTES = 120;
     static final int DEPOSIT_WINDOW_MINUTES = 15;
     static final int PHONE_DEPOSIT_MAX_HOURS = 24;
@@ -132,8 +133,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         var s = db.lock();
         if (!s.isOnlineReservations())
             throw ApiException.conflict("Nhà hàng tạm ngưng nhận đặt bàn trực tuyến.");
+        // A preorder deposit is asked for only after reception approves (confirm command).
         var r = create(input, null, true);
-        openOnlineDepositLink(r, s);
         s.setRevision(s.getRevision() + 1);
         service.notify(
                 Role.RECEPTIONIST,
@@ -225,11 +226,20 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         }
     }
 
+    // A web booking gets its amount now but no due time: the time starts when reception approves.
     void requireDepositForPreorder(Reservation r) {
         var deposit = depositFor(r);
         if (deposit.signum() <= 0) return;
         r.setDepositAmount(deposit);
-        r.setDepositDueAt(depositDueAt(r, Instant.now()));
+        if (r.getSource() != Reservation.Source.WEB)
+            r.setDepositDueAt(depositDueAt(r, Instant.now()));
+    }
+
+    // A web booking whose deposit reception has not asked for yet (no due time, nothing paid).
+    static boolean depositNotRequested(Reservation r) {
+        return r.getSource() == Reservation.Source.WEB
+                && r.getDepositDueAt() == null
+                && r.awaitingDeposit();
     }
 
     // Zero when the booking needs no deposit.
@@ -257,6 +267,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     // link is dropped when the amount changed (reception makes a new one). A paid deposit stays.
     private void recalculateDeposit(Reservation r, Instant oldStart) {
         if (r.getStatus() != Reservation.Status.PENDING || paidDeposit(r)) return;
+        boolean requested = !depositNotRequested(r);
         var old = r.getDepositAmount();
         var wanted = depositFor(r);
         var next = wanted.signum() > 0 ? wanted : null;
@@ -267,6 +278,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             r.setDepositDueAt(null);
             return;
         }
+        if (r.getSource() == Reservation.Source.WEB && (!requested || old == null)) return;
         var fresh = depositDueAt(r, Instant.now());
         if (!same || old == null) r.setDepositDueAt(fresh);
         else if (!oldStart.equals(r.getStartsAt()) && fresh.isAfter(r.getDepositDueAt()))
@@ -283,12 +295,14 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             wanted.merge(required(line, "menuItemId", 100), quantity, BigDecimal::add);
         }
         var current = new HashMap<String, BigDecimal>();
-        for (var i : db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r))
+        for (var i :
+                db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r))
             current.merge(id(i.getMenuItem()), i.getQuantity(), BigDecimal::add);
         boolean same =
                 wanted.keySet().equals(current.keySet())
                         && wanted.entrySet().stream()
-                                .allMatch(e -> e.getValue().compareTo(current.get(e.getKey())) == 0);
+                                .allMatch(
+                                        e -> e.getValue().compareTo(current.get(e.getKey())) == 0);
         if (!same)
             throw ApiException.conflict(
                     "Đơn đã xác nhận không đổi được món đặt trước (thêm, bớt hay đổi số lượng) vì"
@@ -297,7 +311,11 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
 
     private void requireItemsWaiting(Reservation r) {
         boolean started =
-                db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r)
+                db
+                        .query(
+                                ReservationItem.class,
+                                "from ReservationItem i where i.reservation=?1",
+                                r)
                         .stream()
                         .anyMatch(i -> i.getStatus() != ReservationItem.Status.WAITING);
         if (started)
@@ -305,11 +323,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     "Không đổi được giờ hẹn vì bếp đã bắt đầu hoặc đã xử lý món đặt trước.");
     }
 
-    // Web guests pay on the spot (15 min). Phone/counter guests may pay later: the earlier of
-    // created+24h and arrival-2h, but never less than the 15 min floor.
+    // Counted from when the deposit is asked for (phone booking created, web booking approved):
+    // the earlier of +24h and arrival-2h, but never less than the 15 min floor.
     static Instant depositDueAt(Reservation r, Instant now) {
         var floor = now.plus(Duration.ofMinutes(DEPOSIT_WINDOW_MINUTES));
-        if (r.getSource() == Reservation.Source.WEB) return floor;
         var later = now.plus(Duration.ofHours(PHONE_DEPOSIT_MAX_HOURS));
         var beforeArrival =
                 r.getStartsAt().minus(Duration.ofHours(PHONE_DEPOSIT_BEFORE_ARRIVAL_HOURS));
@@ -621,14 +638,16 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         var sorted =
                 found.stream()
                         .sorted(
-                                Comparator.comparing((Reservation r) -> r.getStartsAt().isBefore(now))
+                                Comparator.comparing(
+                                                (Reservation r) -> r.getStartsAt().isBefore(now))
                                         .thenComparing(
                                                 (a, b) ->
                                                         a.getStartsAt().isBefore(now)
                                                                 ? b.getStartsAt()
                                                                         .compareTo(a.getStartsAt())
                                                                 : a.getStartsAt()
-                                                                        .compareTo(b.getStartsAt())))
+                                                                        .compareTo(
+                                                                                b.getStartsAt())))
                         .limit(SEARCH_LIMIT)
                         .map(r -> searchView(r, byCode, now, zone))
                         .toList();
@@ -689,6 +708,11 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 r.getDepositAmount(),
                 "depositPaid",
                 paidDeposit(r),
+                // Set once reception approved and asked for the deposit; null before that.
+                "depositDueAt",
+                paidDeposit(r) ? null : r.getDepositDueAt(),
+                "depositUrl",
+                r.livePayosPayment() == null ? null : r.livePayosPayment().getCheckoutUrl(),
                 "upcoming",
                 upcoming,
                 "changeable",
@@ -704,7 +728,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         return cut < 0 ? "***" : code.substring(0, cut + 1) + "***";
     }
 
-    /** "Lê Minh Khoa" shown as "L. M. Khoa": enough for the guest to recognise, little to others. */
+    /**
+     * "Lê Minh Khoa" shown as "L. M. Khoa": enough for the guest to recognise, little to others.
+     */
     static String maskedName(String name) {
         var words = name.trim().split("\\s+");
         var out = new ArrayList<String>();
@@ -861,7 +887,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 changes.add("chờ lễ tân xếp lại bàn");
             }
         }
-        if (r.getDepositAmount() != null && r.awaitingDeposit()) openOnlineDepositLink(r, s);
+        if (r.getDepositAmount() != null && r.awaitingDeposit() && !depositNotRequested(r))
+            openOnlineDepositLink(r, s);
 
         String summary = String.join(" · ", changes);
         history(r, null, GUEST_CHANGE, "Khách đổi: " + summary);
@@ -1199,14 +1226,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             if (paidAccordingToPayos(r)) continue;
             // Cancel the link first so the guest cannot pay a booking that is already gone.
             links.cancelDepositLink(r, "Quá hạn thu cọc");
-            command(
-                    "cancel",
-                    map(
-                            "id",
-                            id(r),
-                            "reason",
-                            "Quá hạn chuyển tiền cọc"),
-                    null);
+            command("cancel", map("id", id(r), "reason", "Quá hạn chuyển tiền cọc"), null);
             service.notify(
                     Role.RECEPTIONIST,
                     "DEPOSIT_EXPIRED",
@@ -1429,14 +1449,21 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             }
             case "confirm" -> {
                 require(r, Reservation.Status.PENDING);
-                if (r.awaitingDeposit())
-                    throw ApiException.conflict("Khách chưa chuyển tiền cọc, chưa thể xác nhận.");
-                if (assignment(r) == null) autoAssign(r);
-                r.setStatus(Reservation.Status.CONFIRMED);
-                mailer.send(
-                        r,
-                        "Đã tiếp nhận yêu cầu đặt bàn",
-                        "Nhà hàng đã tiếp nhận yêu cầu đặt bàn của bạn. Hẹn gặp bạn!");
+                if (depositNotRequested(r)) {
+                    // Approving a web preorder: hold a table, then ask for the deposit by mail.
+                    // The booking stays PENDING; the paid deposit confirms it
+                    // (confirmAfterDeposit).
+                    if (assignment(r) == null) autoAssign(r);
+                    requestDeposit(r, actor);
+                    type = "deposit-request";
+                } else {
+                    if (r.awaitingDeposit())
+                        throw ApiException.conflict(
+                                "Khách chưa chuyển tiền cọc, chưa thể xác nhận.");
+                    if (assignment(r) == null) autoAssign(r);
+                    r.setStatus(Reservation.Status.CONFIRMED);
+                    mailer.send(r, "Đặt bàn đã được xác nhận", confirmedText(r));
+                }
             }
             case "reject" -> {
                 require(r, Reservation.Status.PENDING);
@@ -1611,7 +1638,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         int dropped = 0;
         boolean cooking = false;
         for (var i :
-                db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r)) {
+                db.query(
+                        ReservationItem.class,
+                        "from ReservationItem i where i.reservation=?1",
+                        r)) {
             if (i.getStatus() == ReservationItem.Status.WAITING) {
                 i.setStatus(ReservationItem.Status.CANCELLED);
                 dropped++;
@@ -1679,6 +1709,58 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     private void requireDepositDue(Reservation r) {
         require(r, Reservation.Status.PENDING);
         if (!r.awaitingDeposit()) throw ApiException.conflict("Đặt bàn này không cần thu cọc.");
+        if (depositNotRequested(r))
+            throw ApiException.conflict(
+                    "Đơn đặt bàn qua web chưa được duyệt. Hãy duyệt đơn để gửi link cọc cho khách.");
+    }
+
+    // The due time starts now; the payOS link goes to the guest by mail. Without a link the
+    // approval is rolled back so reception can retry or call the guest.
+    private void requestDeposit(Reservation r, Employee actor) {
+        r.setDepositDueAt(depositDueAt(r, Instant.now()));
+        Payment link;
+        try {
+            link = links.ensureDepositLink(r, actor);
+        } catch (ApiException e) {
+            r.setDepositDueAt(null);
+            throw new ApiException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
+                    "Chưa tạo được link cọc payOS. Thử lại sau hoặc gọi khách để thu cọc.");
+        }
+        var zone = ZoneId.of(db.lock().getTimezone());
+        var due = r.getDepositDueAt().atZone(zone);
+        mailer.send(
+                r,
+                "Đặt bàn đã được duyệt, vui lòng chuyển cọc",
+                "Nhà hàng đã duyệt yêu cầu đặt bàn của quý khách. Vui lòng chuyển tiền cọc "
+                        + ReservationMailer.money(r.getDepositAmount())
+                        + " trước "
+                        + due.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                        + " ngày "
+                        + due.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                        + " để giữ bàn. Quá hạn này lịch đặt sẽ tự hủy."
+                        + " Tiền cọc không được hoàn lại khi quý khách hủy hoặc không đến.",
+                "Thanh toán cọc",
+                link.getCheckoutUrl());
+    }
+
+    private String confirmedText(Reservation r) {
+        var s = db.lock();
+        var start = r.getStartsAt().atZone(ZoneId.of(s.getTimezone()));
+        String paid =
+                paidDeposit(r)
+                        ? "Nhà hàng đã ghi nhận tiền cọc "
+                                + ReservationMailer.money(r.getDepositAmount())
+                                + " và xác nhận lịch đặt bàn của quý khách. "
+                        : "Nhà hàng đã xác nhận lịch đặt bàn của quý khách. ";
+        return paid
+                + "Hẹn gặp quý khách tại "
+                + s.getName()
+                + " ngày "
+                + start.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                + " lúc "
+                + start.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                + ".";
     }
 
     void require(Reservation r, Reservation.Status... statuses) {
