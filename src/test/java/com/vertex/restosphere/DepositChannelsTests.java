@@ -131,28 +131,45 @@ class DepositChannelsTests {
     }
 
     @Test
-    void onlineBookingGetsAPayosLinkAndConfirmsItselfWhenPaid() {
+    void webBookingWaitsForApprovalThenGetsALinkAndConfirmsItselfWhenPaid() {
         setUp();
         var r = online("0908000010");
+        assertNull(live(r), "no deposit is asked for before reception approves");
+        assertNull(r.getDepositDueAt());
+        assertTrue(r.awaitingDeposit());
+        var early =
+                assertThrows(
+                        ApiException.class,
+                        () -> reservations.command("deposit-link", map("id", id(r)), reception));
+        assertTrue(early.getMessage().contains("chưa được duyệt"));
+
+        reservations.command("confirm", map("id", id(r)), reception);
+
+        assertEquals(Reservation.Status.PENDING, r.getStatus(), "approved, waiting for money");
+        assertNotNull(reservations.assignment(r), "approval holds a table");
         var link = live(r);
         assertNotNull(link);
         assertEquals(Payment.Method.PAYOS, link.getMethod());
         assertNull(link.getBill());
         assertNull(link.getCashierShift());
         assertEquals(r.getDepositAmount(), link.getAmount());
+        var twice =
+                assertThrows(
+                        ApiException.class,
+                        () -> reservations.command("confirm", map("id", id(r)), reception));
+        assertTrue(twice.getMessage().contains("chưa chuyển tiền cọc"));
 
         payosPayments.simulatePaid(link.getPayosOrderCode());
 
         assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
-        assertNotNull(reservations.assignment(r), "a table is held once the deposit is in");
         assertNull(live(r));
         assertFalse(r.awaitingDeposit());
     }
 
     @Test
-    void whenPayosIsDownOnlineBookingIsRefusedWithTheHotlineAndLeavesNothingBehind() {
+    void whenPayosIsDownTheWebBookingIsKeptAndApprovalCanBeRetried() {
         setUp();
-        db.lock().setPhone("02812345678");
+        var r = online("0908000099");
         org.mockito.Mockito.doThrow(
                         new ApiException(HttpStatus.BAD_GATEWAY, "Không kết nối được payOS"))
                 .when(gateway)
@@ -161,24 +178,12 @@ class DepositChannelsTests {
         var e =
                 assertThrows(
                         ApiException.class,
-                        () ->
-                                reservations.createPublic(
-                                        map(
-                                                "name",
-                                                "Khach",
-                                                "phone",
-                                                "0908000099",
-                                                "startsAt",
-                                                Instant.now().plusSeconds(86400).toString(),
-                                                "guests",
-                                                2,
-                                                "areaId",
-                                                id(area),
-                                                "items",
-                                                List.of(items()))));
+                        () -> reservations.command("confirm", map("id", id(r)), reception));
 
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, e.getStatus());
-        assertTrue(e.getMessage().contains("02812345678"), "the hotline is shown to the guest");
+        assertEquals(Reservation.Status.PENDING, r.getStatus());
+        assertNull(r.getDepositDueAt(), "still waiting for approval");
+        assertNull(live(r));
     }
 
     @Test
@@ -266,10 +271,17 @@ class DepositChannelsTests {
     }
 
     @Test
-    void webDepositKeepsTheFifteenMinuteWindow() {
+    void webDepositWindowStartsWhenReceptionApproves() {
         setUp();
         var r = online("0908000020");
-        assertDueAround(Instant.now().plusSeconds(15 * 60), r.getDepositDueAt());
+        assertNull(r.getDepositDueAt());
+        reservations.expireNoShows();
+        assertEquals(Reservation.Status.PENDING, r.getStatus(), "never expires before approval");
+
+        reservations.command("confirm", map("id", id(r)), reception);
+
+        // Arrival is in 24h, so the phone rule gives arrival - 2h.
+        assertDueAround(r.getStartsAt().minusSeconds(2 * 3600), r.getDepositDueAt());
     }
 
     @Test

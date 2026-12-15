@@ -198,4 +198,36 @@ class ReservationMailerTests {
         var paid = ReservationMailer.render(r, settings, "Đã tiếp nhận", "Hẹn gặp", List.of());
         assertTrue(paid.text().contains("Đã cọc: 300.000đ"));
     }
+
+    @Test
+    void depositRequestCarriesOnePayButton() {
+        var settings = new RestaurantSettings();
+        settings.setName("Sea's Crown");
+        var r = new Reservation();
+        r.setCode("RS-211126-006");
+        r.setCustomerName("An");
+        r.setStartsAt(Instant.parse("2026-11-22T05:00:00Z"));
+        r.setGuestCount(2);
+        String url = "https://pay.payos.vn/web/abc?x=1&y=2";
+
+        var mail =
+                ReservationMailer.render(
+                        r,
+                        settings,
+                        "Đã duyệt",
+                        "Vui lòng chuyển cọc",
+                        List.of(),
+                        "Thanh toán cọc",
+                        url,
+                        "00020101021238570010A000000727");
+
+        assertTrue(mail.html().contains("href=\"https://pay.payos.vn/web/abc?x=1&amp;y=2\""));
+        assertTrue(mail.html().contains(">Thanh toán cọc</a>"));
+        assertTrue(mail.text().contains("Thanh toán cọc: " + url));
+        assertTrue(mail.html().contains("src=\"cid:deposit-qr\""));
+        assertNotNull(mail.qrPng());
+        assertEquals((byte) 0x89, mail.qrPng()[0], "a PNG image");
+        var plain = ReservationMailer.render(r, settings, "Đã nhận", "Cảm ơn", List.of());
+        assertFalse(plain.html().contains("</a>"));
+    }
 }

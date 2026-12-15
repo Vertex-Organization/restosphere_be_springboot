@@ -38,7 +38,7 @@ Mọi con số có thể chỉnh được đều nằm trong bảng `restaurant_
 - Điện thoại / tại quầy: hạn = sớm hơn trong hai mốc "tạo + 24 giờ" và "giờ hẹn − 2 giờ", nhưng ít nhất 15 phút kể từ lúc tạo.
 - Khi lễ tân bấm "chuyển thu ngân thu cọc tiền mặt": hạn mới = muộn hơn trong (hạn hiện tại) và (lúc bấm + 30 phút). Không bao giờ rút ngắn hạn đang có.
 
-**Sửa đặt bàn tính lại cọc [ĐÃ LÀM, T2]** nếu đơn còn PENDING và chưa trả cọc (số tiền và hạn cọc; link payOS cũ bị hủy khi số tiền đổi, không tự tạo link mới). Đơn đã trả cọc thì giữ nguyên số cọc. Đơn CONFIRMED không đổi được danh sách món đặt trước.
+**Sửa đặt bàn tính lại cọc [ĐÃ LÀM, T2]** nếu đơn còn PENDING và chưa trả cọc (số tiền và hạn cọc; link payOS cũ bị hủy khi số tiền đổi, không tự tạo link mới). Đơn đã trả cọc thì giữ nguyên số cọc. Đơn CONFIRMED chỉ được **thêm** món đặt trước (thêm món mới hoặc tăng số lượng), không bớt hay bỏ món đã đặt, và chỉ đến trước giờ hẹn max(120 phút, `preorderLeadMinutes` + 30) [ĐÃ CHỐT 15/12/2026, Thái]; dòng món cũ giữ trạng thái bếp và giá, phần thêm là dòng mới theo giá hiện tại. Tiền cọc của đơn CONFIRMED giữ nguyên: món thêm tính vào bill. Lễ tân sửa được email khách ở mọi đơn còn mở.
 
 ## 2b. Món đặt trước
 
