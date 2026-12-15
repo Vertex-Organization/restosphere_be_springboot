@@ -173,6 +173,34 @@ class AdminEmployeeRoleApiIntegrationTests {
     }
 
     @Test
+    void waiterWithOpenSessionCannotBeLocked() throws Exception {
+        Bill bill = new Bill();
+        bill.setCode("A2-" + UUID.randomUUID().toString().substring(0, 8));
+        bills.save(bill);
+        TableSession s = new TableSession();
+        s.setBill(bill);
+        s.setTable(anyTable());
+        s.setWaiter(waiter);
+        s.setGuestCount(2);
+        s.setStartedAt(Instant.now());
+        tableSessions.save(s);
+
+        mockMvc.perform(
+                        patch(USERS + "/" + waiter.getId() + "/status")
+                                .header(HttpHeaders.AUTHORIZATION, bearer(ADMIN_EMAIL))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"status\":\"LOCKED\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(
+                                        org.hamcrest.Matchers.containsString(
+                                                "đang phụ trách bàn")));
+        assertThat(users.findById(waiter.getId()).orElseThrow().isEnabled()).isTrue();
+        assertThat(auditLogs.count()).isZero();
+    }
+
+    @Test
     void cashierWithOpenShiftIsBlocked() throws Exception {
         Employee cashier = saveUser("a2-cashier@restosphere.test", Role.CASHIER);
         CashierShift shift = new CashierShift();
