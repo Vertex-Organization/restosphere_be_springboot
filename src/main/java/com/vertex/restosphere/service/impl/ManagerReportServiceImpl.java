@@ -181,14 +181,15 @@ public class ManagerReportServiceImpl implements ManagerReportService {
             return List.of();
         }
         Set<UUID> billIds = bills.stream().map(Bill::getId).collect(Collectors.toSet());
-        Map<String, List<OrderItem>> byName =
+        // One row per dish (menu id), named as the menu names it now, so a rename never splits it.
+        Map<UUID, List<OrderItem>> byDish =
                 reports.findItemsByBillIdIn(billIds, EXCLUDED_ITEMS).stream()
-                        .collect(Collectors.groupingBy(OrderItem::getItemName));
-        return byName.entrySet().stream()
+                        .collect(Collectors.groupingBy(i -> i.getMenuItem().getId()));
+        return byDish.entrySet().stream()
                 .map(
                         e ->
                                 new Dish(
-                                        e.getKey(),
+                                        e.getValue().getFirst().getMenuItem().getName(),
                                         e.getValue().stream()
                                                 .map(OrderItem::getQuantity)
                                                 .reduce(BigDecimal.ZERO, BigDecimal::add),

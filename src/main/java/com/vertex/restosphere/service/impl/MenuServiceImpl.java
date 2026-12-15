@@ -192,6 +192,7 @@ public class MenuServiceImpl implements MenuService {
                 && unit == item.getPriceUnit()) {
             return MenuItemResponse.from(item);
         }
+        boolean renamed = !name.equals(item.getName());
         item.setName(name);
         item.setCategory(category);
         item.setPrice(req.price());
@@ -201,6 +202,9 @@ public class MenuServiceImpl implements MenuService {
         item.setPriceUnit(unit);
         // Flush de updatedAt trong response la gia tri moi.
         items.flush();
+        if (renamed) {
+            orderItems.renameMenuItem(item.getId(), name);
+        }
         String text =
                 "Cập nhật món "
                         + name
