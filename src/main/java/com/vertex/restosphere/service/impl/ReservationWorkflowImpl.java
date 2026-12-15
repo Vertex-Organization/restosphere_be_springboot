@@ -663,7 +663,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         } else {
             String phone = normalizePhone(query);
             if (!phone.matches("\\+?[0-9]{8,15}"))
-                throw invalid("query", "Nhập mã đặt bàn (ví dụ RS-131226-001) hoặc số điện thoại.");
+                throw invalid("query", "Vui lòng nhập đầy đủ mã đặt bàn hoặc số điện thoại đã dùng khi đặt.");
             found =
                     db.query(
                             Reservation.class,
