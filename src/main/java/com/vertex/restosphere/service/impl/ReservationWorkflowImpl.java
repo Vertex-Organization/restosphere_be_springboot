@@ -84,12 +84,45 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     @Override
     public Map<String, Object> settings() {
         var s = db.lock();
-        var hours = openingMinutes(s.getOpeningHours());
+        var week = OpeningHours.week(s);
+        var openDays =
+                week == null
+                        ? List.<OpeningHours.Day>of()
+                        : week.stream().filter(OpeningHours.Day::open).toList();
         return map(
+                // Widest window of the week, for clients that do not read weeklyHours yet.
                 "openMinutes",
-                hours == null ? null : hours[0],
+                openDays.isEmpty()
+                        ? null
+                        : openDays.stream()
+                                .mapToInt(OpeningHours.Day::openMinutes)
+                                .min()
+                                .getAsInt(),
                 "closeMinutes",
-                hours == null ? null : hours[1],
+                openDays.isEmpty()
+                        ? null
+                        : openDays.stream()
+                                .mapToInt(OpeningHours.Day::closeMinutes)
+                                .max()
+                                .getAsInt(),
+                // Monday first, ISO dayOfWeek; null = no limit. A shift belongs to the day it
+                // opens.
+                "weeklyHours",
+                week == null
+                        ? null
+                        : week.stream()
+                                .map(
+                                        d ->
+                                                map(
+                                                        "dayOfWeek",
+                                                        d.day().getValue(),
+                                                        "open",
+                                                        d.open(),
+                                                        "openMinutes",
+                                                        d.open() ? d.openMinutes() : null,
+                                                        "closeMinutes",
+                                                        d.open() ? d.closeMinutes() : null))
+                                .toList(),
                 "earlyCheckInMinutes",
                 s.getEarlyCheckInMinutes(),
                 "largeGroupGuests",
@@ -461,6 +494,46 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                             + " ngày tới).");
     }
 
+    // Checks the shift the arrival falls in: last night's when it runs past midnight, else today's.
+    private void requireOpeningHours(Instant start, int duration, boolean moved, String field) {
+        var s = db.lock();
+        var local = start.atZone(ZoneId.of(s.getTimezone()));
+        int m = local.getHour() * 60 + local.getMinute();
+        var yesterday = OpeningHours.on(s, local.getDayOfWeek().minus(1));
+        var today = OpeningHours.on(s, local.getDayOfWeek());
+        if (today == null) return;
+        var shift = today;
+        if (yesterday.open() && m + 1440 < yesterday.closeMinutes()) {
+            shift = yesterday;
+            m += 1440;
+        }
+        if (!shift.open()) {
+            // A booking already on a day that became a weekly day off can still be edited.
+            if (!moved) return;
+            throw invalid(
+                    field,
+                    "Nhà hàng nghỉ vào "
+                            + OpeningHours.name(shift.day())
+                            + " hằng tuần, vui lòng chọn ngày khác.");
+        }
+        if (m < shift.openMinutes() || m + duration > shift.closeMinutes())
+            throw invalid(
+                    field,
+                    "Giờ đến và thời lượng phải nằm trong giờ mở cửa "
+                            + OpeningHours.name(shift.day())
+                            + " ("
+                            + OpeningHours.label(shift)
+                            + ").");
+        // Web and reception share one last arrival: a full sitting before closing.
+        int last = shift.closeMinutes() - SITTING_MINUTES;
+        if (m > last)
+            throw invalid(
+                    field,
+                    "Giờ đến muộn nhất là "
+                            + String.format("%02d:%02d", (last / 60) % 24, last % 60)
+                            + ".");
+    }
+
     private void requireOpenDay(Instant start, String field) {
         var day = start.atZone(ZoneId.of(db.lock().getTimezone())).toLocalDate();
         closedDays
@@ -568,26 +641,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 input.containsKey(web ? "durationMinutes" : "duration")
                         ? integer(input, web ? "durationMinutes" : "duration", 15, 720)
                         : SITTING_MINUTES;
-        var hours = openingMinutes(db.lock().getOpeningHours());
-        if (hours != null) {
-            var local = start.atZone(ZoneId.of(db.lock().getTimezone())).toLocalTime();
-            int m = local.getHour() * 60 + local.getMinute();
-            if (m < hours[0] && hours[1] > 1440) m += 1440;
-            if (m < hours[0] || m + duration > hours[1])
-                throw invalid(
-                        startField,
-                        "Giờ đến và thời lượng phải nằm trong giờ mở cửa ("
-                                + db.lock().getOpeningHours()
-                                + ").");
-            // Web and reception share one last arrival: a full sitting before closing (21:30).
-            int last = hours[1] - SITTING_MINUTES;
-            if (m > last)
-                throw invalid(
-                        startField,
-                        "Giờ đến muộn nhất là "
-                                + String.format("%02d:%02d", (last / 60) % 24, last % 60)
-                                + ".");
-        }
+        requireOpeningHours(start, duration, moved, startField);
         r.setStartsAt(start);
         r.setEndsAt(start.plusSeconds(duration * 60L));
         String note = text(input, web ? "note" : "notes");

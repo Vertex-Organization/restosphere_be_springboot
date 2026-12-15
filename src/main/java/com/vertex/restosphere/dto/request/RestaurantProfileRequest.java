@@ -3,6 +3,7 @@ package com.vertex.restosphere.dto.request;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record RestaurantProfileRequest(
@@ -14,4 +15,6 @@ public record RestaurantProfileRequest(
         @Size(max = 255) String openingHours,
         @Size(max = 255) String facebook,
         @Size(max = 255) String instagram,
-        @Size(max = 255) String tiktok) {}
+        @Size(max = 255) String tiktok,
+        // Absent or empty (old clients, nothing configured) = keep the opening-hours text.
+        List<OpeningHoursDay> weeklyHours) {}

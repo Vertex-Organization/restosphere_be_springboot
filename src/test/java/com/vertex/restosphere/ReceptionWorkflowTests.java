@@ -904,6 +904,53 @@ class ReceptionWorkflowTests {
         db.lock().setOpeningHours(null);
     }
 
+    @Test
+    void weeklyHoursLimitBookingsPerWeekday() {
+        var area = area("Weekly");
+        for (int i = 0; i < 6; i++) table(area, 4);
+        var zone = ZoneId.of(db.lock().getTimezone());
+        var day = LocalDate.now(zone).plusDays(2);
+        var dow = day.getDayOfWeek();
+        String[] week = new String[7];
+        java.util.Arrays.fill(week, "10:00-22:00");
+        week[dow.getValue() - 1] = "off"; // the booking day is a weekly day off
+        week[dow.plus(1).getValue() - 1] = "17:00-02:00"; // the next day closes after midnight
+        db.lock().setOpeningHours("10:00 - 22:00");
+        db.lock().setWeeklyHours(String.join(";", week));
+        try {
+            var closed =
+                    assertThrows(
+                            ApiException.class,
+                            () -> reservations.createPublic(slotInput(day, "12:00", area, 1)));
+            assertTrue(closed.getMessage().contains("hằng tuần"), closed.getMessage());
+
+            var next = day.plusDays(1);
+            assertThrows(
+                    ApiException.class,
+                    () -> reservations.createPublic(slotInput(next, "12:00", area, 2)),
+                    "before the late opening");
+            assertDoesNotThrow(() -> reservations.createPublic(slotInput(next, "23:30", area, 3)));
+            // 00:00 the morning after still belongs to the 17:00-02:00 shift.
+            assertDoesNotThrow(
+                    () -> reservations.createPublic(slotInput(next.plusDays(1), "00:00", area, 4)));
+            assertThrows(
+                    ApiException.class,
+                    () -> reservations.createPublic(slotInput(next.plusDays(1), "00:30", area, 5)));
+
+            var settings = reservations.settings();
+            @SuppressWarnings("unchecked")
+            var weekly = (List<Map<String, Object>>) settings.get("weeklyHours");
+            assertEquals(false, weekly.get(dow.getValue() - 1).get("open"));
+            assertEquals(1020, weekly.get(dow.plus(1).getValue() - 1).get("openMinutes"));
+            assertEquals(1560, weekly.get(dow.plus(1).getValue() - 1).get("closeMinutes"));
+            assertEquals(600, settings.get("openMinutes"));
+            assertEquals(1560, settings.get("closeMinutes"));
+        } finally {
+            db.lock().setWeeklyHours(null);
+            db.lock().setOpeningHours(null);
+        }
+    }
+
     Map<String, Object> slotInput(LocalDate day, String time, Area area, int n) {
         var input = new HashMap<>(hoursInput(day.toString(), time, area));
         input.put("phone", "090400000" + n);

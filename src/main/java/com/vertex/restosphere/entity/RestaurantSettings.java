@@ -23,6 +23,11 @@ public class RestaurantSettings extends BaseEntity {
     private String email;
     private String description;
     private String openingHours;
+
+    /** Hours per weekday, see OpeningHours; null = openingHours applies to every day. */
+    @Column(length = 255)
+    private String weeklyHours;
+
     private String facebook;
     private String instagram;
     private String tiktok;

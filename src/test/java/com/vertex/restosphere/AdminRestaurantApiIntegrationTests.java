@@ -15,7 +15,9 @@ import com.vertex.restosphere.repository.AuditLogRepository;
 import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.repository.RefreshTokenRepository;
 import com.vertex.restosphere.repository.RestaurantSettingsRepository;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,6 +78,7 @@ class AdminRestaurantApiIntegrationTests {
         s.setPhone(original.getPhone());
         s.setEmail(original.getEmail());
         s.setOpeningHours(original.getOpeningHours());
+        s.setWeeklyHours(original.getWeeklyHours());
         s.setFacebook(original.getFacebook());
         s.setInstagram(original.getInstagram());
         s.setTiktok(original.getTiktok());
@@ -115,7 +118,8 @@ class AdminRestaurantApiIntegrationTests {
                         "tiktok",
                         "logoUrl",
                         "coverUrl",
-                        "bubbleImageUrls");
+                        "bubbleImageUrls",
+                        "weeklyHours");
         assertThat(json.values()).doesNotContainNull();
     }
 
@@ -230,6 +234,100 @@ class AdminRestaurantApiIntegrationTests {
     }
 
     @Test
+    void weeklyHoursSaveEachDayAndWriteTheSummaryForTheGuestSite() throws Exception {
+        String token = bearer(ADMIN_EMAIL);
+        Map<String, Object> body = new LinkedHashMap<>(profile());
+        body.put("openingHours", "ignored when the 7 days are sent");
+        body.put("weeklyHours", week("10:00", "22:00", "09:00", "23:00", false));
+        putProfile(token, body)
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.openingHours")
+                                .value("T2: nghỉ · T3 - T6: 10:00 - 22:00 · T7, CN: 09:00 - 23:00"))
+                .andExpect(jsonPath("$.weeklyHours[0].open").value(false))
+                .andExpect(jsonPath("$.weeklyHours[1].openTime").value("10:00"))
+                .andExpect(jsonPath("$.weeklyHours[6].closeTime").value("23:00"));
+        assertThat(settingsRepo.findBySingletonKey(1).orElseThrow().getWeeklyHours())
+                .isEqualTo(
+                        "off;10:00-22:00;10:00-22:00;10:00-22:00;10:00-22:00;09:00-23:00;09:00-23:00");
+
+        // Overnight close and the same hours every day.
+        body.put("weeklyHours", week("18:00", "02:00", "18:00", "02:00", true));
+        putProfile(token, body)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.openingHours").value("18:00 - 02:00 hằng ngày"));
+
+        // An old client that only sends the text keeps the table while the text is unchanged.
+        Map<String, String> old = profile();
+        old.put("openingHours", "18:00 - 02:00 hằng ngày");
+        putProfile(token, old).andExpect(jsonPath("$.weeklyHours[0].open").value(true));
+        assertThat(settingsRepo.findBySingletonKey(1).orElseThrow().getWeeklyHours()).isNotNull();
+        old.put("openingHours", "11:00 - 21:00");
+        putProfile(token, old)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.weeklyHours[3].openTime").value("11:00"));
+        assertThat(settingsRepo.findBySingletonKey(1).orElseThrow().getWeeklyHours()).isNull();
+    }
+
+    @Test
+    void weeklyHoursRejectBadDays() throws Exception {
+        String token = bearer(ADMIN_EMAIL);
+        String before = settingsRepo.findBySingletonKey(1).orElseThrow().getWeeklyHours();
+        Map<String, Object> body = new LinkedHashMap<>(profile());
+
+        body.put("weeklyHours", week("10:00", "22:00", "10:00", "22:00", true).subList(0, 6));
+        putProfile(token, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("7")));
+
+        body.put("weeklyHours", week("10:00", "11:00", "10:00", "22:00", true));
+        putProfile(token, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(org.hamcrest.Matchers.containsString("ít nhất 2 giờ")));
+
+        body.put("weeklyHours", week("10:75", "22:00", "10:00", "22:00", true));
+        putProfile(token, body)
+                .andExpect(status().isBadRequest())
+                .andExpect(
+                        jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("HH:mm")));
+
+        var allClosed = new ArrayList<Map<String, Object>>();
+        for (int d = 1; d <= 7; d++)
+            allClosed.add(Map.of("dayOfWeek", d, "open", false, "openTime", "", "closeTime", ""));
+        body.put("weeklyHours", allClosed);
+        putProfile(token, body).andExpect(status().isBadRequest());
+
+        assertThat(settingsRepo.findBySingletonKey(1).orElseThrow().getWeeklyHours())
+                .isEqualTo(before);
+    }
+
+    /** Mon..Fri get the first range, Sat and Sun the second; Monday is off unless mondayOpen. */
+    private static List<Map<String, Object>> week(
+            String open,
+            String close,
+            String weekendOpen,
+            String weekendClose,
+            boolean mondayOpen) {
+        var days = new ArrayList<Map<String, Object>>();
+        for (int d = 1; d <= 7; d++) {
+            boolean weekend = d >= 6;
+            days.add(
+                    Map.of(
+                            "dayOfWeek",
+                            d,
+                            "open",
+                            d != 1 || mondayOpen,
+                            "openTime",
+                            weekend ? weekendOpen : open,
+                            "closeTime",
+                            weekend ? weekendClose : close));
+        }
+        return days;
+    }
+
+    @Test
     void accessControl() throws Exception {
         saveUser("a3-manager@restosphere.test", Role.MANAGER);
         mockMvc.perform(
@@ -269,7 +367,7 @@ class AdminRestaurantApiIntegrationTests {
         return body;
     }
 
-    private ResultActions putProfile(String token, Map<String, String> body) throws Exception {
+    private ResultActions putProfile(String token, Map<String, ?> body) throws Exception {
         return mockMvc.perform(
                 put(URL).header(HttpHeaders.AUTHORIZATION, token)
                         .contentType(MediaType.APPLICATION_JSON)

@@ -8,7 +8,7 @@ Mọi con số có thể chỉnh được đều nằm trong bảng `restaurant_
 | --- | --- | --- | --- |
 | Bật/tắt đặt bàn online | bật | `onlineReservations` | Admin |
 | Đặt trước tối đa | 7 ngày (1–365) | `bookingWindowDays` | Admin |
-| Giờ mở cửa | chuỗi `"10:00 - 22:00"`, cho phép qua đêm | `openingHours` (đọc bằng regex) | Admin |
+| Giờ mở cửa | theo từng ngày trong tuần, có ngày nghỉ hằng tuần, cho phép qua đêm; chưa cài bảng 7 ngày thì chuỗi `"10:00 - 22:00"` áp dụng mọi ngày | `weeklyHours` (cột `weekly_hours`), dự phòng `openingHours` | Admin |
 | Ngày nghỉ | danh sách khoảng ngày | bảng `closed_days` | Admin |
 | Khoảng đệm giữa hai lượt đặt cùng bàn | 15 phút | `bufferMinutes` | Admin |
 | Giữ bàn khi khách trễ | 15 phút | `holdMinutes` | Admin |

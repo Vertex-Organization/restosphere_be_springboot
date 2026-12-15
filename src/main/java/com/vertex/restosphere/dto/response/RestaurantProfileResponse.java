@@ -1,6 +1,8 @@
 package com.vertex.restosphere.dto.response;
 
+import com.vertex.restosphere.dto.request.OpeningHoursDay;
 import com.vertex.restosphere.entity.RestaurantSettings;
+import com.vertex.restosphere.service.impl.OpeningHours;
 import java.util.List;
 import java.util.Objects;
 
@@ -16,7 +18,10 @@ public record RestaurantProfileResponse(
         String tiktok,
         String logoUrl,
         String coverUrl,
-        List<String> bubbleImageUrls) {
+        List<String> bubbleImageUrls,
+        // Monday first; empty when no hours are configured. Read from the old text when the admin
+        // never saved the 7-day table.
+        List<OpeningHoursDay> weeklyHours) {
 
     public static RestaurantProfileResponse from(RestaurantSettings s) {
         return new RestaurantProfileResponse(
@@ -31,7 +36,8 @@ public record RestaurantProfileResponse(
                 str(s.getTiktok()),
                 str(s.getLogoUrl()),
                 str(s.getCoverUrl()),
-                bubbles(s.getBubbleImageUrls()));
+                bubbles(s.getBubbleImageUrls()),
+                OpeningHours.toResponse(OpeningHours.week(s)));
     }
 
     /** Stored one URL per line; blank lines are ignored. */

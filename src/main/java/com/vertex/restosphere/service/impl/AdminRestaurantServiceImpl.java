@@ -127,8 +127,37 @@ public class AdminRestaurantServiceImpl implements AdminRestaurantService {
         RestaurantSettings settings = store.lock();
         Employee actor = currentUser.require(actorId, Role.ADMIN);
 
-        List<String> values = FIELDS.stream().map(f -> validate(f, req)).toList();
+        // The 7-day table wins over the free text: the text becomes its summary for the guest site.
+        String weekly = null, summary = null;
+        if (req.weeklyHours() != null && !req.weeklyHours().isEmpty()) {
+            try {
+                var days = OpeningHours.fromRequest(req.weeklyHours());
+                weekly = OpeningHours.store(days);
+                summary = OpeningHours.summary(days);
+            } catch (IllegalArgumentException e) {
+                throw invalid(e.getMessage());
+            }
+        }
+        String weeklySummary = summary;
+        List<String> values =
+                FIELDS.stream()
+                        .map(
+                                f ->
+                                        weeklySummary != null && f.name().equals("openingHours")
+                                                ? weeklySummary
+                                                : validate(f, req))
+                        .toList();
         List<String> changed = new ArrayList<>();
+        if (weekly != null && !weekly.equals(settings.getWeeklyHours())) {
+            settings.setWeeklyHours(weekly);
+            changed.add("weeklyHours");
+        } else if (weekly == null
+                && settings.getWeeklyHours() != null
+                && !Objects.equals(settings.getOpeningHours(), values.get(openingHoursIndex()))) {
+            // An old client edited the text: it now sets the same hours for every day.
+            settings.setWeeklyHours(null);
+            changed.add("weeklyHours");
+        }
         for (int i = 0; i < FIELDS.size(); i++) {
             Field f = FIELDS.get(i);
             if (!Objects.equals(f.get().apply(settings), values.get(i))) {
@@ -224,6 +253,12 @@ public class AdminRestaurantServiceImpl implements AdminRestaurantService {
         } else {
             settings.setCoverUrl(url);
         }
+    }
+
+    private static int openingHoursIndex() {
+        for (int i = 0; i < FIELDS.size(); i++)
+            if (FIELDS.get(i).name().equals("openingHours")) return i;
+        throw new IllegalStateException();
     }
 
     private void audit(Employee actor, RestaurantSettings settings, String fields) {
