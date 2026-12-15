@@ -367,6 +367,7 @@ class WaiterQaReproTests {
                                 com.vertex.restosphere.repository.DiscountCodeRedemptionRepository
                                         .class)),
                 mock(PendingTableChanges.class),
+                new CashierShiftPolicy(true, mock(CashierShiftRepository.class)),
                 mock(org.springframework.beans.factory.ObjectProvider.class));
     }
 

@@ -85,6 +85,10 @@ abstract class CashierApiTestBase {
                                 .executeUpdate();
                         em.createQuery("update Bill b set b.depositSurplusShift = null")
                                 .executeUpdate();
+                        // Payments taken while shifts are off carry no shift.
+                        em.createQuery("delete from Payment p where p.createdBy in :u")
+                                .setParameter("u", testUsers)
+                                .executeUpdate();
                         em.createQuery("delete from Payment p where p.cashierShift.cashier in :u")
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
