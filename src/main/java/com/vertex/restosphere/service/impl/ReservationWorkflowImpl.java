@@ -98,6 +98,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 s.getHoldMinutes(),
                 "bookingWindowDays",
                 s.getBookingWindowDays(),
+                // Share of the pre-ordered dishes taken as deposit; the booking page quotes it.
+                "depositRatePercent",
+                s.getDepositRatePercent(),
                 "lastBookableDate",
                 lastBookableDate(s, Instant.now()).toString(),
                 "closedDays",

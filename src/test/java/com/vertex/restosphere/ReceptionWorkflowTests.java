@@ -649,6 +649,8 @@ class ReceptionWorkflowTests {
         assertEquals(last, ReservationWorkflowImpl.lastBookableDate(s, Instant.now()));
         assertEquals(last.toString(), reservations.settings().get("lastBookableDate"));
         assertEquals(7, reservations.settings().get("bookingWindowDays"));
+        s.setDepositRatePercent(100);
+        assertEquals(100, reservations.settings().get("depositRatePercent"));
 
         var lastNight = groupInput(last.atTime(23, 0), area, 2);
         assertDoesNotThrow(() -> reservations.createPublic(lastNight));
