@@ -48,6 +48,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     private final RestaurantSettingsRepository settings;
     private final PayosGateway payos;
     private final BillingWorkflow billing;
+    private final CashierShiftPolicy shiftPolicy;
 
     @Transactional(readOnly = true)
     @Override
@@ -221,7 +222,8 @@ public class CashierBillServiceImpl implements CashierBillService {
                         transfer,
                         "CARD",
                         false),
-                bank);
+                bank,
+                shiftPolicy.enabled());
     }
 
     private static BigDecimal paid(Collection<Payment> list) {

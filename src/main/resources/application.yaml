@@ -52,6 +52,11 @@ spring:
           writetimeout: 10000
 
 app:
+  cashier:
+    # Ca thu ngan (mo ca, doi soat ket, dong ca). Tam tat: thu ngan thu tien khong can mo ca,
+    # thanh toan khong gan ca. Dat CASHIER_SHIFTS_ENABLED=true de bat lai.
+    shifts-enabled: ${CASHIER_SHIFTS_ENABLED:false}
+
   cloudinary:
     enabled: ${CLOUDINARY_ENABLED:false}
     cloud-name: ${CLOUDINARY_CLOUD_NAME:}

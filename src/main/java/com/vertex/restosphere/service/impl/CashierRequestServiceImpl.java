@@ -60,6 +60,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     private final OrderItemRepository orderItems;
     private final TableSessionRepository tableSessions;
     private final TableChangeRequestService tableChanges;
+    private final CashierShiftPolicy shiftPolicy;
 
     @Transactional(readOnly = true)
     @Override
@@ -114,7 +115,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
             throw ApiException.conflict(
                     "Chỉ hủy được giao dịch tiền mặt. Giao dịch payOS tiền đã vào tài khoản.");
         }
-        if (payment.getCashierShift() == null || payment.getCashierShift().getClosedAt() != null) {
+        if (!shiftPolicy.voidable(payment)) {
             throw ApiException.conflict("Ca của giao dịch này đã đóng, không hủy được nữa.");
         }
         ApprovalRequest r =

@@ -19,7 +19,6 @@ import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.Reservation;
 import com.vertex.restosphere.entity.RestaurantSettings;
 import com.vertex.restosphere.exception.ApiException;
-import com.vertex.restosphere.repository.CashierShiftRepository;
 import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.repository.PaymentRepository;
 import com.vertex.restosphere.repository.ReservationRepository;
@@ -63,7 +62,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     private final WorkspaceCommit writes;
     private final ServiceWorkflow workflow;
     private final PaymentRepository payments;
-    private final CashierShiftRepository shifts;
+    private final CashierShiftPolicy shiftPolicy;
     private final RestaurantSettingsRepository settings;
     private final EmployeeRepository employees;
     private final PasswordEncoder passwordEncoder;
@@ -310,9 +309,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
             // Cash only arrives through reception handing the guest over; keeps one clear queue.
             throw ApiException.conflict("Lễ tân chưa chuyển đặt bàn này sang thu ngân.");
         }
-        CashierShift shift =
-                shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                        .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        CashierShift shift = shiftPolicy.forPayment(user.getId());
         BigDecimal amount = reservation.getDepositAmount();
         // The guest may not also pay the old QR: drop it before taking the money.
         payosLinks.cancelDepositLink(reservation, "Đã thu cọc tại quầy");
@@ -393,9 +390,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         if (payments.existsByBillIdAndStatus(bill.getId(), Payment.Status.PENDING)) {
             throw ApiException.conflict("Hóa đơn đang có mã QR payOS chờ thanh toán.");
         }
-        CashierShift shift =
-                shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                        .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        CashierShift shift = shiftPolicy.forPayment(user.getId());
         Payment payment = new Payment();
         payment.setBill(bill);
         payment.setCashierShift(shift);
@@ -447,9 +442,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
-        CashierShift shift =
-                shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                        .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        CashierShift shift = shiftPolicy.forPayment(user.getId());
         requirePayable(bill);
         if (billing.outstanding(bill).signum() > 0) {
             throw ApiException.conflict("Hóa đơn còn số tiền phải thu.");
@@ -497,9 +490,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         Bill bill = payableBill(billId, req.billVersion());
         BigDecimal outstanding = billing.outstanding(bill);
         if (outstanding.signum() <= 0) throw ApiException.conflict("Bill is already paid");
-        CashierShift shift =
-                shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                        .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        CashierShift shift = shiftPolicy.forPayment(user.getId());
         var pending =
                 payments.findByBillIdAndMethodAndStatus(
                         bill.getId(), Payment.Method.PAYOS, Payment.Status.PENDING);
@@ -521,8 +512,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
-        shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        shiftPolicy.forPayment(user.getId());
         var pending =
                 payments.findByBillIdAndMethodAndStatus(
                         bill.getId(), Payment.Method.PAYOS, Payment.Status.PENDING);

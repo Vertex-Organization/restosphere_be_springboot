@@ -39,11 +39,13 @@ public class CashierShiftServiceImpl implements CashierShiftService {
     private final CashierShiftRepository shifts;
     private final ShiftAssignmentRepository assignments;
     private final PaymentRepository payments;
+    private final CashierShiftPolicy shiftPolicy;
 
     @Transactional(readOnly = true)
     @Override
     public List<CashierShiftResponse> list(UUID actorId) {
         currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        if (!shiftPolicy.enabled()) return List.of();
         return shifts.findAllByOrderByOpenedAtAsc().stream()
                 .map(this::view)
                 .toList();
@@ -69,6 +71,7 @@ public class CashierShiftServiceImpl implements CashierShiftService {
     @Override
     public CashierShiftResponse open(UUID actorId, CashierOpenShiftRequest req) {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        shiftPolicy.requireEnabled();
         restaurantLock.acquire();
         String scheduledId = req.scheduledShiftId() == null ? "" : req.scheduledShiftId().trim();
         Shift scheduled = null;
@@ -104,6 +107,7 @@ public class CashierShiftServiceImpl implements CashierShiftService {
     @Override
     public CashierShiftResponse close(UUID actorId, UUID shiftId, CashierCloseShiftRequest req) {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        shiftPolicy.requireEnabled();
         restaurantLock.acquire();
         CashierShift shift = store.get(CashierShift.class, shiftId.toString());
         if (!shift.getCashier().getId().equals(user.getId()) || shift.getClosedAt() != null) {

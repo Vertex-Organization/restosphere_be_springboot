@@ -32,6 +32,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     private final ServiceWorkflow events;
     private final DiscountCodes discountCodes;
     private final PendingTableChanges pendingTableChanges;
+    private final CashierShiftPolicy shiftPolicy;
     // Lazy: ReservationWorkflowImpl depends on this class, so a direct reference loops.
     private final org.springframework.beans.factory.ObjectProvider<
                     com.vertex.restosphere.service.ReservationWorkflow>
@@ -389,8 +390,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                     if (p.getStatus() != Payment.Status.COMPLETED
                             || p.getBill() == null
                             || p.getReservation() != null
-                            || p.getCashierShift() == null
-                            || p.getCashierShift().getClosedAt() != null)
+                            || !shiftPolicy.voidable(p))
                         throw ApiException.conflict("Payment can no longer be voided");
                     reopenSessions(p.getBill());
                     p.setStatus(Payment.Status.VOIDED);
