@@ -25,6 +25,10 @@ public record KitchenOrderItemResponse(
         Instant rejectedAt,
         UUID rejectedBy,
         String rejectionReason,
-        List<History> history) {
+        List<History> history,
+        CancelRequest cancelRequest) {
     public record History(Instant at, OrderItem.Status status, UUID by, String note) {}
+
+    /** A waiter asked to cancel this dish; it stays on the board until a manager or cashier decides. */
+    public record CancelRequest(UUID id, Instant at, UUID by, String reason) {}
 }

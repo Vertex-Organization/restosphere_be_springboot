@@ -35,12 +35,9 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class WaiterServiceImpl implements WaiterService {
 
-    // Cancelled at once until the dish reaches the guest; a served dish needs a manager or cashier.
-    private static final Set<OrderItem.Status> CANCELLABLE =
-            EnumSet.of(
-                    OrderItem.Status.SUBMITTED,
-                    OrderItem.Status.PREPARING,
-                    OrderItem.Status.READY);
+    // The waiter alone may cancel only a dish the kitchen has not started. Once it is cooking,
+    // ready or served, a manager or cashier must approve; until then the dish stays as it is.
+    private static final Set<OrderItem.Status> CANCELLABLE = EnumSet.of(OrderItem.Status.SUBMITTED);
     private static final int MAX_NOTE = 1000;
     private static final Map<String, String> PREORDER_REMOVAL_REASONS =
             Map.of("CUSTOMER_DROPPED", "Khách bỏ", "SOLD_OUT", "Hết món");
@@ -269,7 +266,7 @@ public class WaiterServiceImpl implements WaiterService {
         if (reason.length() > MAX_NOTE)
             throw invalid("reason", "Lý do hủy tối đa " + MAX_NOTE + " ký tự.");
         if (!CANCELLABLE.contains(item.getStatus())) {
-            // The guest already has the dish: a manager or cashier decides.
+            // The kitchen has started (or the guest has the dish): a manager or cashier decides.
             ApprovalRequest r =
                     billing.request(
                             ApprovalRequest.Type.CANCEL_ITEM,
@@ -284,6 +281,15 @@ public class WaiterServiceImpl implements WaiterService {
                     "Yêu cầu hủy món",
                     item.getItemName() + " · Bàn " + table + " · " + reason,
                     id(r));
+            if (item.getStatus() != OrderItem.Status.SERVED) {
+                // The kitchen keeps cooking until the request is decided, but must know it may stop.
+                events.notify(
+                        Role.KITCHEN,
+                        "CANCEL_ITEM_REQUEST",
+                        "Phục vụ xin hủy món, chờ duyệt",
+                        item.getItemName() + " · Bàn " + table + " · " + reason,
+                        id(item.getOrder()));
+            }
             return;
         }
         item.setStatus(OrderItem.Status.CANCELLED);

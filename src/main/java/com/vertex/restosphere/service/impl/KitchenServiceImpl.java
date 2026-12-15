@@ -6,6 +6,7 @@ import com.vertex.restosphere.dto.request.KitchenItemRef;
 import com.vertex.restosphere.dto.response.KitchenOrderItemResponse;
 import com.vertex.restosphere.dto.response.KitchenOrderResponse;
 import com.vertex.restosphere.dto.response.KitchenPreorderResponse;
+import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.AuditLog;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
@@ -90,9 +91,16 @@ public class KitchenServiceImpl implements KitchenService {
                                 .map(OrderItem::getId)
                                 .toList());
 
+        Map<UUID, ApprovalRequest> cancels =
+                pendingCancels(
+                        itemsByOrder.values().stream()
+                                .flatMap(List::stream)
+                                .map(OrderItem::getId)
+                                .toList());
+
         return found.stream()
                 .filter(o -> itemsByOrder.containsKey(o.getId()))
-                .map(o -> toResponse(o, itemsByOrder.get(o.getId()), logsByItem))
+                .map(o -> toResponse(o, itemsByOrder.get(o.getId()), logsByItem, cancels))
                 .toList();
     }
 
@@ -197,9 +205,16 @@ public class KitchenServiceImpl implements KitchenService {
         RestaurantSettings s = settings.findBySingletonKey(1).orElseGet(() -> store.lock());
         s.setRevision(s.getRevision() + 1);
         orderItems.flush();
-        Map<UUID, List<AuditLog>> logs = history(items.stream().map(OrderItem::getId).toList());
+        List<UUID> ids = items.stream().map(OrderItem::getId).toList();
+        Map<UUID, List<AuditLog>> logs = history(ids);
+        Map<UUID, ApprovalRequest> cancels = pendingCancels(ids);
         return items.stream()
-                .map(i -> toResponse(i, logs.getOrDefault(i.getId(), List.of())))
+                .map(
+                        i ->
+                                toResponse(
+                                        i,
+                                        logs.getOrDefault(i.getId(), List.of()),
+                                        cancels.get(i.getId())))
                 .toList();
     }
 
@@ -394,8 +409,27 @@ public class KitchenServiceImpl implements KitchenService {
                 .collect(Collectors.groupingBy(AuditLog::getTargetId));
     }
 
+    /** Waiters' cancel requests still waiting for a manager or cashier, by dish. */
+    private Map<UUID, ApprovalRequest> pendingCancels(List<UUID> itemIds) {
+        if (itemIds.isEmpty()) {
+            return Map.of();
+        }
+        return store
+                .query(
+                        ApprovalRequest.class,
+                        "from ApprovalRequest r where r.type=?1 and r.status=?2 and r.targetId in ?3",
+                        ApprovalRequest.Type.CANCEL_ITEM,
+                        ApprovalRequest.Status.PENDING,
+                        itemIds)
+                .stream()
+                .collect(Collectors.toMap(ApprovalRequest::getTargetId, r -> r, (a, b) -> a));
+    }
+
     private KitchenOrderResponse toResponse(
-            Order o, List<OrderItem> items, Map<UUID, List<AuditLog>> logs) {
+            Order o,
+            List<OrderItem> items,
+            Map<UUID, List<AuditLog>> logs,
+            Map<UUID, ApprovalRequest> cancels) {
         var table = o.getSession().getTable();
         var priority =
                 o.getPriorityAt() == null
@@ -418,11 +452,17 @@ public class KitchenServiceImpl implements KitchenService {
                 o.getSubmittedAt(),
                 priority,
                 items.stream()
-                        .map(i -> toResponse(i, logs.getOrDefault(i.getId(), List.of())))
+                        .map(
+                                i ->
+                                        toResponse(
+                                                i,
+                                                logs.getOrDefault(i.getId(), List.of()),
+                                                cancels.get(i.getId())))
                         .toList());
     }
 
-    private KitchenOrderItemResponse toResponse(OrderItem i, List<AuditLog> logs) {
+    private KitchenOrderItemResponse toResponse(
+            OrderItem i, List<AuditLog> logs, ApprovalRequest cancel) {
         UUID chef = i.getChef() == null ? null : i.getChef().getId();
 
         AuditLog reject =
@@ -461,6 +501,15 @@ public class KitchenServiceImpl implements KitchenService {
                                                 },
                                                 a.getActor() == null ? null : a.getActor().getId(),
                                                 a.getDescription()))
-                        .toList());
+                        .toList(),
+                cancel == null
+                        ? null
+                        : new KitchenOrderItemResponse.CancelRequest(
+                                cancel.getId(),
+                                cancel.getCreatedAt(),
+                                cancel.getRequestedBy() == null
+                                        ? null
+                                        : cancel.getRequestedBy().getId(),
+                                cancel.getReason()));
     }
 }

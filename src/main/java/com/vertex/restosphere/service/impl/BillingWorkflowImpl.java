@@ -20,6 +20,13 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class BillingWorkflowImpl implements BillingWorkflow {
+    /** Sent dishes the kitchen still has on its board. */
+    private static final Set<OrderItem.Status> IN_KITCHEN =
+            EnumSet.of(
+                    OrderItem.Status.SUBMITTED,
+                    OrderItem.Status.PREPARING,
+                    OrderItem.Status.READY);
+
     private final WorkspaceStore db;
     private final PayosLinks links;
     private final ServiceWorkflow events;
@@ -363,21 +370,19 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                     OrderItem.Status.VOIDED)
                             .contains(item.getStatus()))
                         throw ApiException.conflict("Line already removed");
+                    boolean inKitchen = IN_KITCHEN.contains(item.getStatus());
                     item.setStatus(
                             r.getType() == ApprovalRequest.Type.CANCEL_ITEM
                                     ? OrderItem.Status.CANCELLED
                                     : OrderItem.Status.VOIDED);
                     item.setRejectionReason(r.getReason());
                     recalculate(b);
-                    if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) {
-                        var k = new Notification();
-                        k.setAudienceRole(Role.KITCHEN);
-                        k.setKind("ITEM_CANCELLED");
-                        k.setTitle("Món đã bị hủy");
-                        k.setBody(item.getItemName());
-                        k.setPath(item.getOrder().getId().toString());
-                        db.save(k);
-                    }
+                    // A line removed while the kitchen still has it must leave the kitchen too.
+                    if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM || inKitchen)
+                        notifyKitchen(
+                                item,
+                                "ITEM_CANCELLED",
+                                inKitchen ? "Đã duyệt hủy món, dừng làm" : "Món đã bị hủy");
                 }
                 case PAYMENT_VOID -> {
                     var p = db.get(Payment.class, r.getTargetId().toString());
@@ -407,7 +412,12 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         r.setDecidedBy(user);
         r.setDecidedAt(Instant.now());
         r.setDecisionNote(reason);
-        if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) notifyCancelDecision(r, approve);
+        if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) {
+            notifyCancelDecision(r, approve);
+            var item = db.get(OrderItem.class, r.getTargetId().toString());
+            if (!approve && IN_KITCHEN.contains(item.getStatus()))
+                notifyKitchen(item, "CANCEL_ITEM_REJECTED", "Không hủy món, tiếp tục làm");
+        }
         if (r.getType() == ApprovalRequest.Type.RESERVATION) notifyReservationDecision(r, approve);
     }
 
@@ -422,6 +432,16 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         n.setBody(r.getDecisionNote() == null ? "" : r.getDecisionNote());
         n.setPath(id(reservation));
         db.save(n);
+    }
+
+    private void notifyKitchen(OrderItem item, String kind, String title) {
+        var k = new Notification();
+        k.setAudienceRole(Role.KITCHEN);
+        k.setKind(kind);
+        k.setTitle(title);
+        k.setBody(item.getItemName());
+        k.setPath(item.getOrder().getId().toString());
+        db.save(k);
     }
 
     private void notifyCancelDecision(ApprovalRequest r, boolean approved) {

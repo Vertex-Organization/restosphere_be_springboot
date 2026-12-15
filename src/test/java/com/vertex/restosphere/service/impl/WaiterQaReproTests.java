@@ -169,28 +169,49 @@ class WaiterQaReproTests {
     }
 
     @Test
-    @DisplayName("Món chưa ra (đang làm, đã xong) hủy ngay; món đã ra mới chờ duyệt")
-    void onlyAServedDishCancelGoesToApproval() {
+    @DisplayName("Lỗi nặng: món bếp đang làm hoặc đã xong không hủy ngay, phải gửi yêu cầu duyệt")
+    void cookingOrReadyDishCancelNeedsApproval() {
         var session = openSession(waiter);
         for (var status : List.of(OrderItem.Status.PREPARING, OrderItem.Status.READY)) {
             var item = orderItem(session, status);
             when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
 
-            // Bếp đã làm: vẫn bắt buộc lý do và món ở lại với trạng thái Đã hủy.
+            // Bắt buộc lý do.
             assertThrows(
                     ApiException.class,
                     () -> waiterService.requestCancel(session.getId(), item.getId(), "", waiter));
 
             waiterService.requestCancel(session.getId(), item.getId(), "Khách không cần", waiter);
 
-            assertEquals(OrderItem.Status.CANCELLED, item.getStatus());
-            assertEquals("Khách không cần", item.getRejectionReason());
+            // Món giữ nguyên, bếp vẫn thấy, hóa đơn chưa đổi.
+            assertEquals(status, item.getStatus());
+            assertNull(item.getRejectionReason());
+            verify(billingMock)
+                    .request(
+                            eq(ApprovalRequest.Type.CANCEL_ITEM),
+                            eq("ORDER_ITEM"),
+                            eq(item.getId()),
+                            any(),
+                            eq("Khách không cần"),
+                            eq(waiter));
         }
         verify(orderItems, never()).delete(any(OrderItem.class));
-        verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());
+        verify(billingMock, never()).recalculate(any());
+        // Bếp được báo là món đang bị xin hủy, không phải "đã hủy".
+        verify(events, times(2))
+                .notify(eq(Role.KITCHEN), eq("CANCEL_ITEM_REQUEST"), any(), any(), any());
+        verify(events, never()).notify(eq(Role.KITCHEN), eq("ITEM_CANCELLED"), any(), any(), any());
+        verify(events, times(2))
+                .notify(eq(Role.CASHIER), eq("CANCEL_ITEM_REQUEST"), any(), any(), any());
+    }
 
+    @Test
+    @DisplayName("Món đã ra: vẫn chờ duyệt, không báo bếp")
+    void servedDishCancelGoesToApprovalWithoutTellingTheKitchen() {
+        var session = openSession(waiter);
         var served = orderItem(session, OrderItem.Status.SERVED);
         when(db.get(eq(OrderItem.class), anyString())).thenReturn(served);
+
         waiterService.requestCancel(session.getId(), served.getId(), "Món bị lỗi", waiter);
 
         assertEquals(OrderItem.Status.SERVED, served.getStatus());
@@ -203,6 +224,7 @@ class WaiterQaReproTests {
                         eq("Món bị lỗi"),
                         eq(waiter));
         verify(events).notify(eq(Role.CASHIER), eq("CANCEL_ITEM_REQUEST"), any(), any(), any());
+        verify(events, never()).notify(eq(Role.KITCHEN), any(), any(), any(), any());
     }
 
     @Test
@@ -274,6 +296,13 @@ class WaiterQaReproTests {
 
         assertEquals(OrderItem.Status.CANCELLED, item.getStatus());
         assertTrue(savedNotifications().stream().anyMatch(n -> waiter.equals(n.getRecipient())));
+        // Chỉ khi được duyệt, bếp mới nhận lệnh dừng làm.
+        assertTrue(
+                savedNotifications().stream()
+                        .anyMatch(
+                                n ->
+                                        n.getAudienceRole() == Role.KITCHEN
+                                                && "ITEM_CANCELLED".equals(n.getKind())));
     }
 
     @Test
@@ -285,7 +314,34 @@ class WaiterQaReproTests {
 
         billing.decide(request.getId(), false, "Món đã gần xong", manager());
 
+        assertEquals(OrderItem.Status.PREPARING, item.getStatus());
         assertTrue(savedNotifications().stream().anyMatch(n -> waiter.equals(n.getRecipient())));
+        // Bếp được báo làm tiếp.
+        assertTrue(
+                savedNotifications().stream()
+                        .anyMatch(
+                                n ->
+                                        n.getAudienceRole() == Role.KITCHEN
+                                                && "CANCEL_ITEM_REJECTED".equals(n.getKind())));
+    }
+
+    @Test
+    @DisplayName("Điều chỉnh hóa đơn được duyệt khi món còn trong bếp: bếp được báo dừng làm")
+    void approvedAdjustmentOfACookingDishTellsTheKitchen() {
+        var billing = billingWorkflow();
+        var item = orderItem(openSession(waiter), OrderItem.Status.PREPARING);
+        var request = cancelRequest(item, BigDecimal.ONE);
+        request.setType(ApprovalRequest.Type.BILL_ADJUSTMENT);
+
+        billing.decide(request.getId(), true, "Đồng ý bỏ món", manager());
+
+        assertEquals(OrderItem.Status.VOIDED, item.getStatus());
+        assertTrue(
+                savedNotifications().stream()
+                        .anyMatch(
+                                n ->
+                                        n.getAudienceRole() == Role.KITCHEN
+                                                && "ITEM_CANCELLED".equals(n.getKind())));
     }
 
     @Test
