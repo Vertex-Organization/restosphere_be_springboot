@@ -389,8 +389,17 @@ public class WaiterServiceImpl implements WaiterService {
     public void releaseEmpty(UUID sessionId, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
         Bill bill = billing.bill(session);
-        if (bill.getStatus() != Bill.Status.OPEN || bill.getSessions().size() != 1) {
-            throw ApiException.conflict("Chỉ hủy được bàn đơn lẻ có hóa đơn đang mở.");
+        if (bill.getStatus() != Bill.Status.OPEN) {
+            throw ApiException.conflict("Chỉ hủy được bàn có hóa đơn đang mở.");
+        }
+        // A merged group is one bill: guests who leave without ordering free every table of it.
+        List<TableSession> group =
+                bill.getSessions().stream()
+                        .filter(s -> s.getStatus() != TableSession.Status.CLOSED)
+                        .toList();
+        if (group.stream().anyMatch(s -> !same(s.getWaiter(), waiter))) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN, "Nhóm bàn ghép có bàn do phục vụ khác phụ trách.");
         }
         boolean hasDishes =
                 !db.query(
@@ -414,29 +423,31 @@ public class WaiterServiceImpl implements WaiterService {
         }
         if (!db.query(
                         ApprovalRequest.class,
-                        "from ApprovalRequest r where r.type in ?1 and r.status=?2 and r.targetId=?3",
+                        "from ApprovalRequest r where r.type in ?1 and r.status=?2 and r.targetId in ?3",
                         PendingTableChanges.TYPES,
                         ApprovalRequest.Status.PENDING,
-                        session.getId())
+                        group.stream().map(TableSession::getId).toList())
                 .isEmpty()) {
             throw ApiException.conflict("Bàn đang có yêu cầu ghép/tách chờ duyệt.");
         }
         Instant now = Instant.now();
-        session.setStatus(TableSession.Status.CLOSED);
-        session.setEndedAt(now.isBefore(session.getStartedAt()) ? session.getStartedAt() : now);
-        if (session.getGuestLeftAt() == null) session.setGuestLeftAt(now);
         bill.setStatus(Bill.Status.VOIDED);
-        session.getTable().setStatus(TableStatus.AVAILABLE);
-        Reservation reservation = session.getReservation();
-        if (reservation != null && reservation.getStatus() == Reservation.Status.SEATED) {
-            reservation.setStatus(Reservation.Status.COMPLETED);
+        for (TableSession member : group) {
+            member.setStatus(TableSession.Status.CLOSED);
+            member.setEndedAt(now.isBefore(member.getStartedAt()) ? member.getStartedAt() : now);
+            if (member.getGuestLeftAt() == null) member.setGuestLeftAt(now);
+            member.getTable().setStatus(TableStatus.AVAILABLE);
+            Reservation reservation = member.getReservation();
+            if (reservation != null && reservation.getStatus() == Reservation.Status.SEATED) {
+                reservation.setStatus(Reservation.Status.COMPLETED);
+            }
+            events.notify(
+                    Role.RECEPTIONIST,
+                    "TABLE_READY",
+                    "Bàn " + member.getTable().getCode() + " đã sẵn sàng",
+                    "Khách về không gọi món, phục vụ đã hủy bàn",
+                    id(member.getTable()));
         }
-        events.notify(
-                Role.RECEPTIONIST,
-                "TABLE_READY",
-                "Bàn " + session.getTable().getCode() + " đã sẵn sàng",
-                "Khách về không gọi món, phục vụ đã hủy bàn",
-                id(session.getTable()));
     }
 
     @Override

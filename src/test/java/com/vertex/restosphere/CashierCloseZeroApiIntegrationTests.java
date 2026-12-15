@@ -85,6 +85,36 @@ class CashierCloseZeroApiIntegrationTests extends CashierApiTestBase {
         assertThat(bill(f).getStatus()).isEqualTo(Bill.Status.OPEN);
     }
 
+    @Test
+    void aMergedGroupWithoutDishesIsReleasedTogether() throws Exception {
+        Fixture f = emptyFixture();
+        RestaurantTable second = new RestaurantTable();
+        second.setCode(prefix() + "-2-" + java.util.UUID.randomUUID().toString().substring(0, 8));
+        second.setArea(f.area());
+        second.setCapacity(4);
+        second.setStatus(TableStatus.OCCUPIED);
+        RestaurantTable secondTable = persist(second);
+        TableSession sibling = new TableSession();
+        sibling.setBill(em.find(Bill.class, f.bill().getId()));
+        sibling.setTable(secondTable);
+        sibling.setWaiter(f.session().getWaiter());
+        sibling.setGuestCount(2);
+        sibling.setStartedAt(java.time.Instant.now());
+        TableSession siblingSession = persist(sibling);
+        tx.executeWithoutResult(
+                s -> em.find(Bill.class, f.bill().getId()).getSessions().add(siblingSession));
+
+        releaseTable(f).andExpect(status().isOk());
+
+        assertThat(bill(f).getStatus()).isEqualTo(Bill.Status.VOIDED);
+        for (var id : java.util.List.of(f.session().getId(), siblingSession.getId())) {
+            TableSession closed = tx.execute(s -> em.find(TableSession.class, id));
+            assertThat(closed.getStatus()).isEqualTo(TableSession.Status.CLOSED);
+        }
+        RestaurantTable other = tx.execute(s -> em.find(RestaurantTable.class, secondTable.getId()));
+        assertThat(other.getStatus()).isEqualTo(TableStatus.AVAILABLE);
+    }
+
     private Bill bill(Fixture f) {
         return tx.execute(
                 s -> {
