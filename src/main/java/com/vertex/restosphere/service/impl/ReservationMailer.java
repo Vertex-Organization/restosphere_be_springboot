@@ -45,15 +45,29 @@ public class ReservationMailer {
     @Value("${app.mail.from:}")
     String from;
 
-    record Content(String subject, String text, String html, boolean inlineLogo) {}
+    private static final String QR_CID = "deposit-qr";
 
-    public void send(Reservation r, String subject, String body) {
-        send(r, subject, body, null, null);
+    record Content(String subject, String text, String html, boolean inlineLogo, byte[] qrPng) {
+        Content(String subject, String text, String html, boolean inlineLogo) {
+            this(subject, text, html, inlineLogo, null);
+        }
     }
 
-    /** Same mail with one button (e.g. the payOS deposit link) under the message. */
+    public void send(Reservation r, String subject, String body) {
+        send(r, subject, body, null, null, null);
+    }
+
+    /**
+     * Same mail with one button (e.g. the payOS deposit link) under the message, and the payOS QR
+     * as an inline image above it when {@code qrPayload} is given.
+     */
     public void send(
-            Reservation r, String subject, String body, String actionLabel, String actionUrl) {
+            Reservation r,
+            String subject,
+            String body,
+            String actionLabel,
+            String actionUrl,
+            String qrPayload) {
         var mail = sender.getIfAvailable();
         var s = db.lock();
         if (mail == null
@@ -69,7 +83,7 @@ public class ReservationMailer {
                 mail,
                 r.getEmail(),
                 r.getCode(),
-                render(r, s, subject, body, items, actionLabel, actionUrl));
+                render(r, s, subject, body, items, actionLabel, actionUrl, qrPayload));
     }
 
     /**
@@ -166,6 +180,12 @@ public class ReservationMailer {
                         helper.setText(content.text(), content.html());
                         if (content.inlineLogo())
                             helper.addInline(LOGO_CID, DEFAULT_LOGO, "image/png");
+                        if (content.qrPng() != null)
+                            helper.addInline(
+                                    QR_CID,
+                                    new org.springframework.core.io.ByteArrayResource(
+                                            content.qrPng()),
+                                    "image/png");
                         mail.send(message);
                     } catch (MessagingException | MailException e) {
                         log.warn("Email for {} failed: {}", tag, e.getMessage());
@@ -190,7 +210,7 @@ public class ReservationMailer {
             String subject,
             String body,
             List<ReservationItem> items) {
-        return render(r, s, subject, body, items, null, null);
+        return render(r, s, subject, body, items, null, null, null);
     }
 
     static Content render(
@@ -200,7 +220,9 @@ public class ReservationMailer {
             String body,
             List<ReservationItem> items,
             String actionLabel,
-            String actionUrl) {
+            String actionUrl,
+            String qrPayload) {
+        byte[] qr = notBlank(qrPayload) ? qrPng(qrPayload) : null;
         boolean action = notBlank(actionLabel) && notBlank(actionUrl);
         String textBody = action ? body + "\n\n" + actionLabel + ": " + actionUrl : body;
         var zone = ZoneId.of(s.getTimezone());
@@ -234,11 +256,61 @@ public class ReservationMailer {
                                 contact)
                         .replace(
                                 MENU_SLOT,
-                                (action ? button(actionLabel, actionUrl) : "") + htmlMenu(items)),
-                !customLogo && DEFAULT_LOGO.exists());
+                                (qr != null ? QR_HTML : "")
+                                        + (action ? button(actionLabel, actionUrl) : "")
+                                        + htmlMenu(items)),
+                !customLogo && DEFAULT_LOGO.exists(),
+                qr);
     }
 
     private static final String MENU_SLOT = "<!--preorder-->";
+
+    // Inline (cid) image: Gmail and Outlook drop data: URIs.
+    private static final String QR_HTML =
+            """
+            <tr><td align="center" style="padding:20px 40px 0">
+            <img src="cid:%s" alt="Mã QR chuyển cọc" width="200" height="200" \
+            style="display:block;width:200px;height:200px;border:1px solid #e8d5a8;padding:8px;\
+            background:#ffffff">
+            <div style="font-family:%s;font-size:13px;color:#7a6650;margin-top:10px">\
+            Quét mã bằng ứng dụng ngân hàng, hoặc bấm nút bên dưới</div>
+            </td></tr>
+            """
+                    .formatted(QR_CID, SANS);
+
+    /** PNG of a QR code (payOS VietQR payload), null if it cannot be drawn. */
+    static byte[] qrPng(String payload) {
+        try {
+            var hints =
+                    java.util.Map.of(
+                            com.google.zxing.EncodeHintType.CHARACTER_SET,
+                            "UTF-8",
+                            com.google.zxing.EncodeHintType.MARGIN,
+                            1);
+            var matrix =
+                    new com.google.zxing.qrcode.QRCodeWriter()
+                            .encode(
+                                    payload,
+                                    com.google.zxing.BarcodeFormat.QR_CODE,
+                                    400,
+                                    400,
+                                    hints);
+            int w = matrix.getWidth();
+            int h = matrix.getHeight();
+            var image =
+                    new java.awt.image.BufferedImage(
+                            w, h, java.awt.image.BufferedImage.TYPE_BYTE_BINARY);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    image.setRGB(x, y, matrix.get(x, y) ? 0x000000 : 0xFFFFFF);
+            var out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(image, "png", out);
+            return out.toByteArray();
+        } catch (com.google.zxing.WriterException | java.io.IOException e) {
+            log.warn("Could not draw deposit QR: {}", e.getMessage());
+            return null;
+        }
+    }
 
     private static String button(String label, String url) {
         return """

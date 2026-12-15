@@ -1094,7 +1094,8 @@ class ReceptionWorkflowTests {
                                 "Đặt bàn đã được duyệt, vui lòng chuyển cọc"),
                         org.mockito.ArgumentMatchers.contains("300.001đ"),
                         org.mockito.ArgumentMatchers.eq("Thanh toán cọc"),
-                        org.mockito.ArgumentMatchers.eq((String) link.get("checkoutUrl")));
+                        org.mockito.ArgumentMatchers.eq((String) link.get("checkoutUrl")),
+                        org.mockito.ArgumentMatchers.eq((String) link.get("qrCode")));
         assertThrows(ApiException.class, () -> run(reception, "type", "confirm", "id", id(r)));
 
         payDeposit(r);

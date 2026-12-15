@@ -1741,7 +1741,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         + " để giữ bàn. Quá hạn này lịch đặt sẽ tự hủy."
                         + " Tiền cọc không được hoàn lại khi quý khách hủy hoặc không đến.",
                 "Thanh toán cọc",
-                link.getCheckoutUrl());
+                link.getCheckoutUrl(),
+                link.getQrCode());
     }
 
     private String confirmedText(Reservation r) {

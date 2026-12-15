@@ -179,11 +179,15 @@ class ReservationMailerTests {
                         "Vui lòng chuyển cọc",
                         List.of(),
                         "Thanh toán cọc",
-                        url);
+                        url,
+                        "00020101021238570010A000000727");
 
         assertTrue(mail.html().contains("href=\"https://pay.payos.vn/web/abc?x=1&amp;y=2\""));
         assertTrue(mail.html().contains(">Thanh toán cọc</a>"));
         assertTrue(mail.text().contains("Thanh toán cọc: " + url));
+        assertTrue(mail.html().contains("src=\"cid:deposit-qr\""));
+        assertNotNull(mail.qrPng());
+        assertEquals((byte) 0x89, mail.qrPng()[0], "a PNG image");
         var plain = ReservationMailer.render(r, settings, "Đã nhận", "Cảm ơn", List.of());
         assertFalse(plain.html().contains("</a>"));
     }
