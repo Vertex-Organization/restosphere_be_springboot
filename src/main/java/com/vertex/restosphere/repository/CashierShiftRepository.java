@@ -8,6 +8,8 @@ public interface CashierShiftRepository extends JpaRepository<CashierShift, UUID
 
     boolean existsByCashierIdAndClosedAtIsNull(UUID cashierId);
 
+    boolean existsByCashierIdAndScheduledShiftId(UUID cashierId, UUID scheduledShiftId);
+
     java.util.List<CashierShift> findAllByOrderByOpenedAtAsc();
 
     java.util.Optional<CashierShift> findFirstByCashierIdAndClosedAtIsNull(UUID cashierId);

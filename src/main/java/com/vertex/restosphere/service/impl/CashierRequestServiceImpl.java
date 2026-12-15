@@ -114,6 +114,9 @@ public class CashierRequestServiceImpl implements CashierRequestService {
             throw ApiException.conflict(
                     "Chỉ hủy được giao dịch tiền mặt. Giao dịch payOS tiền đã vào tài khoản.");
         }
+        if (payment.getCashierShift() == null || payment.getCashierShift().getClosedAt() != null) {
+            throw ApiException.conflict("Ca của giao dịch này đã đóng, không hủy được nữa.");
+        }
         ApprovalRequest r =
                 billing.request(
                         ApprovalRequest.Type.PAYMENT_VOID,

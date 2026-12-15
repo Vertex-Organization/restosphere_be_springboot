@@ -454,6 +454,13 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         if (billing.outstanding(bill).signum() > 0) {
             throw ApiException.conflict("Hóa đơn còn số tiền phải thu.");
         }
+        // No dish and no deposit means no money at all: that table is the waiter's to release.
+        if (billing.items(bill).stream()
+                        .allMatch(i -> OrderItem.NOT_BILLABLE.contains(i.getStatus()))
+                && billing.deposit(bill).signum() <= 0) {
+            throw ApiException.conflict(
+                    "Hóa đơn chưa có món nào. Phục vụ hủy bàn trống, thu ngân không đóng hóa đơn này.");
+        }
         settleSurplus(bill, surplus, shift);
         billing.settle(bill);
         writes.commit(user, "close-zero-bill");

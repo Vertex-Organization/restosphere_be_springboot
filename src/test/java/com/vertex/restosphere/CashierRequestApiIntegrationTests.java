@@ -142,7 +142,7 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
     @Test
     void voidRequestTargetsASuccessfulPayment() throws Exception {
         Fixture f = billFixture();
-        openShift(cashierToken, 0);
+        String shiftId = openShift(cashierToken, 0);
         String paymentId = pay(f, 100000, "c6-void");
         long before = revision();
         String res =
@@ -158,6 +158,14 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
         assertThat(this.<Number>json(res, "$.amount").longValue()).isEqualTo(100000L);
         assertThat(revision()).isEqualTo(before + 1);
         assertThat(auditCount("request-void")).isEqualTo(1);
+
+        // The shift cannot close while the void waits: once closed, it could never be approved.
+        call(
+                        HttpMethod.POST,
+                        "/shifts/" + shiftId + "/close",
+                        cashierToken,
+                        "{\"countedCash\":100000}")
+                .andExpect(status().isConflict());
 
         call(
                         HttpMethod.POST,

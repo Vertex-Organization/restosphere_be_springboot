@@ -95,7 +95,7 @@ abstract class CashierApiTestBase {
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
                     }
-                    em.createQuery("delete from Notification where kind = 'PAYMENT'")
+                    em.createQuery("delete from Notification where kind in ('PAYMENT', 'CASHIER_SHIFT_CLOSED')")
                             .executeUpdate();
                     em.createQuery("delete from DiscountCodeRedemption").executeUpdate();
                     em.createQuery(

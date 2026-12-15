@@ -24,6 +24,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     private final PayosLinks links;
     private final ServiceWorkflow events;
     private final DiscountCodes discountCodes;
+    private final PendingTableChanges pendingTableChanges;
     // Lazy: ReservationWorkflowImpl depends on this class, so a direct reference loops.
     private final org.springframework.beans.factory.ObjectProvider<
                     com.vertex.restosphere.service.ReservationWorkflow>
@@ -234,6 +235,11 @@ public class BillingWorkflowImpl implements BillingWorkflow {
 
     // Payment closes every session of the bill at once; each table then waits to be cleaned.
     private void closeSessions(Bill b) {
+        // A merge/split still waiting on these tables can never run once they are paid: end it
+        // here so it does not sit in the queue forever (cash, payOS webhook and 0đ all pass by).
+        Set<UUID> ids = new HashSet<>();
+        for (var s : b.getSessions()) ids.add(s.getId());
+        pendingTableChanges.expireFor(ids, PendingTableChanges.PAID_NOTE);
         var now = Instant.now();
         for (var s : b.getSessions()) {
             if (s.getStatus() == TableSession.Status.CLOSED) continue;

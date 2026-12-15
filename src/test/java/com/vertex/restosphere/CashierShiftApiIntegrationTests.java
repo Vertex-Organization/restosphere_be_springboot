@@ -137,6 +137,50 @@ class CashierShiftApiIntegrationTests extends CashierApiTestBase {
                                         .formatted(soon.getId())));
         assertThat(this.<String>json(body, "$.scheduledShiftId"))
                 .isEqualTo(soon.getId().toString());
+
+        // A scheduled shift is opened once: after closing it, it cannot be opened again.
+        String id = this.<String>json(body, "$.id");
+        ok(call(HttpMethod.POST, "/shifts/" + id + "/close", cashierToken, "{\"countedCash\":0}"));
+        call(
+                        HttpMethod.POST,
+                        "/shifts/open",
+                        cashierToken,
+                        "{\"openingFloat\":0,\"scheduledShiftId\":\"%s\"}".formatted(soon.getId()))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void closeShiftWithVarianceNeedsANoteAndTellsTheManager() throws Exception {
+        String shiftId = openShift(cashierToken, 100000);
+        long before = revision();
+        call(
+                        HttpMethod.POST,
+                        "/shifts/" + shiftId + "/close",
+                        cashierToken,
+                        "{\"countedCash\":90000}")
+                .andExpect(status().isBadRequest());
+        call(
+                        HttpMethod.POST,
+                        "/shifts/" + shiftId + "/close",
+                        cashierToken,
+                        "{\"countedCash\":90000,\"note\":\"  ab \"}")
+                .andExpect(status().isBadRequest());
+        assertThat(revision()).isEqualTo(before);
+
+        String body =
+                ok(
+                        call(
+                                HttpMethod.POST,
+                                "/shifts/" + shiftId + "/close",
+                                cashierToken,
+                                "{\"countedCash\":90000,\"note\":\"thối nhầm 10k\"}"));
+        assertThat(this.<String>json(body, "$.status")).isEqualTo("CLOSED");
+        assertThat(
+                        count(
+                                "select count(n) from Notification n where n.kind ="
+                                        + " 'CASHIER_SHIFT_CLOSED' and n.path = :p0",
+                                shiftId))
+                .isEqualTo(1);
     }
 
     @Test

@@ -22,7 +22,22 @@ class CashierCloseZeroApiIntegrationTests extends CashierApiTestBase {
         return "/bills/" + f.bill().getId() + "/close-zero";
     }
 
+    // A served dish that costs nothing: the bill has a dish but 0đ to collect.
     private Fixture zeroFixture() {
+        Fixture f = billFixture();
+        tx.executeWithoutResult(
+                s -> {
+                    Bill bill = em.find(Bill.class, f.bill().getId());
+                    bill.setSubtotal(BigDecimal.ZERO);
+                    bill.setTotal(BigDecimal.ZERO);
+                    OrderItem item = em.find(OrderItem.class, f.item().getId());
+                    item.setUnitPrice(BigDecimal.ZERO);
+                });
+        return f;
+    }
+
+    // No dish at all: the guests left without ordering.
+    private Fixture emptyFixture() {
         Fixture f = billFixture();
         tx.executeWithoutResult(
                 s -> {
@@ -33,6 +48,41 @@ class CashierCloseZeroApiIntegrationTests extends CashierApiTestBase {
                     item.setStatus(OrderItem.Status.REJECTED);
                 });
         return f;
+    }
+
+    private org.springframework.test.web.servlet.ResultActions releaseTable(Fixture f)
+            throws Exception {
+        return mockMvc.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                "/api/v1/workspaces/staff/commands")
+                        .header(org.springframework.http.HttpHeaders.AUTHORIZATION, waiterToken)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(
+                                "{\"type\":\"release-table\",\"sessionId\":\"%s\"}"
+                                        .formatted(f.session().getId())));
+    }
+
+    @Test
+    void aBillWithoutDishesIsTheWaitersToRelease() throws Exception {
+        Fixture f = emptyFixture();
+        openShift(cashierToken, 0);
+        call(HttpMethod.POST, path(f), cashierToken, null).andExpect(status().isConflict());
+        assertThat(bill(f).getStatus()).isEqualTo(Bill.Status.OPEN);
+
+        releaseTable(f).andExpect(status().isOk());
+
+        assertThat(bill(f).getStatus()).isEqualTo(Bill.Status.VOIDED);
+        TableSession session = tx.execute(s -> em.find(TableSession.class, f.session().getId()));
+        assertThat(session.getStatus()).isEqualTo(TableSession.Status.CLOSED);
+        RestaurantTable table = tx.execute(s -> em.find(RestaurantTable.class, f.table().getId()));
+        assertThat(table.getStatus()).isEqualTo(TableStatus.AVAILABLE);
+    }
+
+    @Test
+    void theWaiterCannotReleaseATableThatHasDishes() throws Exception {
+        Fixture f = billFixture();
+        releaseTable(f).andExpect(status().isConflict());
+        assertThat(bill(f).getStatus()).isEqualTo(Bill.Status.OPEN);
     }
 
     private Bill bill(Fixture f) {

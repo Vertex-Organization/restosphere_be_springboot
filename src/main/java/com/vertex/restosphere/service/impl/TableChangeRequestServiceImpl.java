@@ -9,9 +9,11 @@ import com.vertex.restosphere.dto.response.TableChangeRequestResponse;
 import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Notification;
+import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.ApprovalRequestRepository;
 import com.vertex.restosphere.repository.NotificationRepository;
+import com.vertex.restosphere.repository.TableSessionRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.RestaurantLock;
 import com.vertex.restosphere.service.ServiceWorkflow;
@@ -41,6 +43,7 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
     private final PendingTableChanges pending;
     private final ApprovalRequestRepository approvals;
     private final NotificationRepository notifications;
+    private final TableSessionRepository sessions;
 
     @Override
     public TableChangeRequestResponse requestMerge(
@@ -155,6 +158,19 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         String note = req.reason() == null ? "" : req.reason().strip();
         if (note.length() > MAX_NOTE || (!approve && note.length() < MIN_REJECT)) {
             throw ApiException.badRequest("reason", "Lý do phải từ 5 đến 200 ký tự.");
+        }
+        // Requests left from before payments closed them: end them instead of failing forever.
+        if (approve
+                && PendingTableChanges.sessionsOf(r).stream()
+                        .map(sessions::findById)
+                        .anyMatch(
+                                s ->
+                                        s.isEmpty()
+                                                || s.get().getStatus()
+                                                        == TableSession.Status.CLOSED)) {
+            pending.expire(r, PendingTableChanges.PAID_NOTE);
+            writes.commit(user, "expire-table-change");
+            return TableChangeRequestResponse.from(r);
         }
         String result = approve ? execute(r) : "";
         r.setStatus(approve ? ApprovalRequest.Status.APPROVED : ApprovalRequest.Status.REJECTED);

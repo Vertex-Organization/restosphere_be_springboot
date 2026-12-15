@@ -477,6 +477,49 @@ class TableChangeRequestTests {
     }
 
     @Test
+    void payingTheBillEndsAPendingMergeOfItsTables() {
+        var a = openSession();
+        var b = openSession();
+        var res =
+                requests.requestMerge(
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+
+        // Both bills are 0đ, so settling pays b at once, as close-zero would.
+        billing.settle(b.getBill());
+
+        var r = stored(res.id());
+        assertEquals(Bill.Status.PAID, b.getBill().getStatus());
+        assertEquals(ApprovalRequest.Status.REJECTED, r.getStatus());
+        assertEquals(
+                com.vertex.restosphere.service.impl.PendingTableChanges.PAID_NOTE,
+                r.getDecisionNote());
+        assertNotNull(r.getDecidedAt());
+        var told =
+                db.query(
+                        Notification.class,
+                        "from Notification n where n.kind='TABLE_CHANGE_DECIDED' and n.recipient=?1",
+                        asker());
+        assertEquals(1, told.size());
+        assertTrue(told.get(0).getTitle().contains("hết hiệu lực"));
+    }
+
+    @Test
+    void approvingARequestWhoseTableWasAlreadyPaidEndsItInsteadOfFailing() {
+        var a = openSession();
+        var b = openSession();
+        var res =
+                requests.requestMerge(
+                        asker().getId(), a.getId(), new TableMergeRequest(b.getId(), null));
+        // A request left over from before payments ended them.
+        b.setStatus(TableSession.Status.CLOSED);
+
+        var out = requests.decide(user(Role.CASHIER).getId(), res.id(), approve());
+
+        assertEquals(ApprovalRequest.Status.REJECTED, out.status());
+        assertNotEquals(a.getBill().getId(), b.getBill().getId());
+    }
+
+    @Test
     void managerApprovesASplitThroughTheApprovalApi() {
         var a = openSession();
         var item = dish(a, "100000");
