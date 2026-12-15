@@ -721,8 +721,13 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                                                 "name",
                                                 i.getMenuItem().getName(),
                                                 "quantity",
-                                                i.getQuantity()))
+                                                i.getQuantity(),
+                                                // Price the booking was made at, for the
+                                                // guest's own subtotal.
+                                                "price",
+                                                i.getUnitPrice()))
                         .toList();
+        var closed = closedEntry(r);
         return map(
                 "ref",
                 id(r),
@@ -758,7 +763,40 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 "changeBlockedReason",
                 upcoming ? blocked : "Lịch đã qua, không đổi được.",
                 "cancellable",
-                upcoming && open);
+                upcoming && open,
+                // When and why a cancelled, declined or no-show booking was closed.
+                "closedAt",
+                closed == null ? null : closed.getCreatedAt(),
+                "closedReason",
+                closed == null ? null : closedReason(closed.getDescription()));
+    }
+
+    private static final Map<Reservation.Status, String> CLOSING_ACTIONS =
+            Map.of(
+                    Reservation.Status.CANCELLED, "cancel",
+                    Reservation.Status.REJECTED, "reject",
+                    Reservation.Status.NO_SHOW, "no-show");
+
+    private AuditLog closedEntry(Reservation r) {
+        var action = CLOSING_ACTIONS.get(r.getStatus());
+        if (action == null) return null;
+        return db
+                .query(
+                        AuditLog.class,
+                        "from AuditLog h where h.targetType='RESERVATION' and h.targetId=?1 and"
+                                + " h.action=?2 order by h.createdAt desc",
+                        r.getId(),
+                        action)
+                .stream()
+                .findFirst()
+                .orElse(null);
+    }
+
+    // History reads "<label>: <reason>"; a bare label has no reason.
+    static String closedReason(String description) {
+        if (description == null) return null;
+        int cut = description.indexOf(": ");
+        return cut < 0 ? null : description.substring(cut + 2);
     }
 
     static String maskedCode(String code) {

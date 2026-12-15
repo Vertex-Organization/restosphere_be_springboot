@@ -237,14 +237,17 @@ class ReservationChangeTests {
         var later = booking("0911222338", "a@example.com");
         later.put("date", at.toLocalDate().plusDays(1).toString());
         var laterCode = reservations.createPublic(later).get("code");
-        var soonCode = reservations.createPublic(booking("0911222338", "a@example.com")).get("code");
+        var soonCode =
+                reservations.createPublic(booking("0911222338", "a@example.com")).get("code");
         var earlier = booking("0911222338", "");
         earlier.put("time", "12:00");
         var past = byCode(reservations.createPublic(earlier).get("code"));
         past.setStartsAt(Instant.now().minusSeconds(86400));
         past.setEndsAt(past.getStartsAt().plusSeconds(7200));
 
-        var byPhone = (List<Map<String, Object>>) reservations.search(map("query", "+84911222338")).get("results");
+        var byPhone =
+                (List<Map<String, Object>>)
+                        reservations.search(map("query", "+84911222338")).get("results");
         assertEquals(3, byPhone.size());
         assertEquals(id(byCode(soonCode)), byPhone.get(0).get("ref"));
         assertEquals(id(byCode(laterCode)), byPhone.get(1).get("ref"));
@@ -255,14 +258,22 @@ class ReservationChangeTests {
         assertFalse(byPhone.get(0).containsKey("phone"));
         assertFalse(byPhone.get(0).containsKey("email"));
 
-        var one = (List<Map<String, Object>>) reservations.search(map("query", soonCode.toString().toLowerCase())).get("results");
+        var one =
+                (List<Map<String, Object>>)
+                        reservations
+                                .search(map("query", soonCode.toString().toLowerCase()))
+                                .get("results");
         assertEquals(1, one.size());
         assertEquals(soonCode, one.get(0).get("code"));
     }
 
     @Test
     void guestCancelsAfterTheMailedCode() {
-        var r = byCode(reservations.createPublic(booking("0911222339", "c@example.com")).get("code"));
+        var r =
+                byCode(
+                        reservations
+                                .createPublic(booking("0911222339", "c@example.com"))
+                                .get("code"));
         var target = map("ref", id(r), "purpose", "cancel");
         changes.sendCode(target);
         var verify = new HashMap<>(target);
@@ -270,6 +281,13 @@ class ReservationChangeTests {
         String token = changes.verify(verify).get("token").toString();
         var cancelled = changes.cancel(map("token", token, "reason", "Bận đột xuất"));
         assertEquals(Reservation.Status.CANCELLED, cancelled.get("status"));
+        @SuppressWarnings("unchecked")
+        var found =
+                ((List<Map<String, Object>>)
+                                reservations.search(map("query", r.getCode())).get("results"))
+                        .getFirst();
+        assertEquals("Bận đột xuất", found.get("closedReason"), "lookup tells the guest why");
+        assertNotNull(found.get("closedAt"));
         // Reception tells a guest's own cancellation apart from the restaurant's.
         var logs =
                 db.query(AuditLog.class, "from AuditLog h where h.targetId=?1", r.getId()).stream()
