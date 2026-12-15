@@ -45,7 +45,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     Map.entry("check-in", "Khách đã đến"),
                     Map.entry("deposit-link", "Tạo link thu cọc payOS"),
                     Map.entry("deposit-cash", "Chuyển thu ngân thu cọc tiền mặt"),
-                    Map.entry("deposit-request", "Duyệt đơn, gửi link cọc cho khách"));
+                    Map.entry("deposit-request", "Duyệt đơn, gửi link cọc cho khách"),
+                    Map.entry("deposit-mail", "Gửi lại link cọc qua email"));
     static final int SITTING_MINUTES = 120;
     static final int DEPOSIT_WINDOW_MINUTES = 15;
     static final int PHONE_DEPOSIT_MAX_HOURS = 24;
@@ -1525,7 +1526,14 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             }
             case "deposit-link" -> {
                 requireDepositDue(r);
-                links.ensureDepositLink(r, actor);
+                var link = links.ensureDepositLink(r, actor);
+                // mail: true sends the guest the link (with its QR) again by email.
+                if (Boolean.TRUE.equals(c.get("mail"))) {
+                    if (r.getEmail() == null || r.getEmail().isBlank())
+                        throw invalid("email", "Lịch này chưa có email của khách.");
+                    mailDepositLink(r, link);
+                    type = "deposit-mail";
+                }
             }
             case "deposit-cash" -> {
                 requireDepositDue(r);
@@ -1727,6 +1735,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
                     "Chưa tạo được link cọc payOS. Thử lại sau hoặc gọi khách để thu cọc.");
         }
+        mailDepositLink(r, link);
+    }
+
+    private void mailDepositLink(Reservation r, Payment link) {
         var zone = ZoneId.of(db.lock().getTimezone());
         var due = r.getDepositDueAt().atZone(zone);
         mailer.send(

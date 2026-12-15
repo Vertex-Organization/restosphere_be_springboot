@@ -1097,6 +1097,24 @@ class ReceptionWorkflowTests {
                         org.mockito.ArgumentMatchers.eq((String) link.get("checkoutUrl")),
                         org.mockito.ArgumentMatchers.eq((String) link.get("qrCode")));
         assertThrows(ApiException.class, () -> run(reception, "type", "confirm", "id", id(r)));
+        // Reception can send the same link again by email.
+        r.setEmail(null);
+        assertThrows(
+                ApiException.class,
+                () ->
+                        reservations.command(
+                                "deposit-link", map("id", id(r), "mail", true), reception));
+        r.setEmail("khach@test.example");
+        reservations.command("deposit-link", map("id", id(r), "mail", true), reception);
+        org.mockito.Mockito.verify(mailer, org.mockito.Mockito.times(2))
+                .send(
+                        org.mockito.ArgumentMatchers.eq(r),
+                        org.mockito.ArgumentMatchers.eq(
+                                "Đặt bàn đã được duyệt, vui lòng chuyển cọc"),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.eq((String) link.get("checkoutUrl")),
+                        org.mockito.ArgumentMatchers.any());
 
         payDeposit(r);
         assertNotNull(r.depositPaidAt());
