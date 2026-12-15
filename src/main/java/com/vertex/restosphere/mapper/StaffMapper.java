@@ -5,6 +5,7 @@ import static com.vertex.restosphere.common.util.Values.map;
 
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.RestaurantSettings;
+import com.vertex.restosphere.entity.Shift;
 import com.vertex.restosphere.entity.ShiftAssignment;
 import java.time.Instant;
 import java.util.List;
@@ -65,6 +66,9 @@ public class StaffMapper {
                 u.getRole().name(),
                 "shift",
                 currentShift(assignments, now),
+                // Start of the shift on now; the waiter history only lists work from it.
+                "shiftStartsAt",
+                currentShiftStart(assignments, now),
                 "permissions",
                 permissions(workspace),
                 "discountLimitPercent",
@@ -88,6 +92,15 @@ public class StaffMapper {
                 .map(a -> a.getShift().getName())
                 .findFirst()
                 .orElse("");
+    }
+
+    private static Instant currentShiftStart(List<ShiftAssignment> assignments, Instant now) {
+        return assignments.stream()
+                .map(ShiftAssignment::getShift)
+                .filter(s -> s.getStartsAt().isBefore(now) && s.getEndsAt().isAfter(now))
+                .map(Shift::getStartsAt)
+                .findFirst()
+                .orElse(null);
     }
 
     private static List<String> permissions(String workspace) {
