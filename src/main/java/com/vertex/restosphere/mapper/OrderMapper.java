@@ -85,6 +85,9 @@ public class OrderMapper {
                 i.getQuantity(),
                 "note",
                 str(i.getNote()),
+                // A preorder line is never withdrawn outright; the app asks for a reason instead.
+                "preorder",
+                i.getPreorder() != null,
                 "status",
                 i.getStatus(),
                 "version",

@@ -2,6 +2,7 @@ package com.vertex.restosphere.controller;
 
 import com.vertex.restosphere.config.OpenApiConfig;
 import com.vertex.restosphere.dto.request.AddDraftRequest;
+import com.vertex.restosphere.dto.request.CancelItemRequest;
 import com.vertex.restosphere.dto.request.EditDraftRequest;
 import com.vertex.restosphere.dto.request.ReasonRequest;
 import com.vertex.restosphere.service.WaiterService;
@@ -99,12 +100,13 @@ public class WaiterOrderController {
     public Map<String, Object> requestCancel(
             @PathVariable UUID sessionId,
             @PathVariable UUID itemId,
-            @Valid @RequestBody ReasonRequest req,
+            @Valid @RequestBody(required = false) CancelItemRequest req,
             @AuthenticationPrincipal Jwt jwt) {
+        String reason = req == null ? null : req.reason();
         return workspace.waiter(
                 jwt.getSubject(),
                 "request-cancel",
-                u -> waiter.requestCancel(sessionId, itemId, req.reason(), u));
+                u -> waiter.requestCancel(sessionId, itemId, reason, u));
     }
 
     @PostMapping("/clean")

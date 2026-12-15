@@ -31,6 +31,9 @@ public interface WaiterService {
 
     void clean(UUID sessionId, boolean confirmed, Employee waiter);
 
+    /** Closes a table whose guests left without ordering anything; no money is involved. */
+    void releaseEmpty(UUID sessionId, Employee waiter);
+
     void cleanTables(List<UUID> sessionIds, boolean confirmed, Employee waiter);
 
     void acceptTables(List<UUID> sessionIds, Employee waiter);

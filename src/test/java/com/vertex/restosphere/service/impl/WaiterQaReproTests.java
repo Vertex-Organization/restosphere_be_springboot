@@ -130,18 +130,42 @@ class WaiterQaReproTests {
     }
 
     @Test
-    @DisplayName("Q&A 37 / WTR-041: món chưa chế biến hủy ngay, có lý do, không cần duyệt")
-    void wtr041CancelSubmittedItemImmediately() {
+    @DisplayName("Q&A 37 / WTR-041: món bếp chưa nhận hủy thẳng, không cần lý do, xóa khỏi đơn")
+    void wtr041WithdrawSubmittedItemWithoutReason() {
         var session = openSession(waiter);
         var item = orderItem(session, OrderItem.Status.SUBMITTED);
         when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
 
-        waiterService.requestCancel(session.getId(), item.getId(), "Khách đổi ý", waiter);
+        waiterService.requestCancel(session.getId(), item.getId(), null, waiter);
+
+        verify(orderItems).delete(item);
+        verify(billingMock).recalculate(any());
+        verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());
+        verify(events)
+                .audit(
+                        eq(waiter),
+                        eq("withdraw-item"),
+                        eq(item.getOrder().getId()),
+                        eq("ORDER"),
+                        contains(item.getItemName()));
+        verify(events).notify(eq(Role.KITCHEN), eq("ITEM_CANCELLED"), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Món bếp chưa nhận nhưng là món đặt trước: giữ quy tắc cũ, cần lý do")
+    void submittedPreorderLineKeepsTheReasonRule() {
+        var session = openSession(waiter);
+        var item = orderItem(session, OrderItem.Status.SUBMITTED);
+        item.setPreorder(preorder(new BigDecimal("100000")));
+        when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
+
+        assertThrows(
+                ApiException.class,
+                () -> waiterService.requestCancel(session.getId(), item.getId(), " ", waiter));
+        waiterService.requestCancel(session.getId(), item.getId(), "Khách bỏ", waiter);
 
         assertEquals(OrderItem.Status.CANCELLED, item.getStatus());
-        assertEquals("Khách đổi ý", item.getRejectionReason());
-        verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());
-        verify(events).notify(eq(Role.KITCHEN), eq("ITEM_CANCELLED"), any(), any(), any());
+        verify(orderItems, never()).delete(any(OrderItem.class));
     }
 
     @Test
@@ -152,10 +176,17 @@ class WaiterQaReproTests {
             var item = orderItem(session, status);
             when(db.get(eq(OrderItem.class), anyString())).thenReturn(item);
 
+            // Bếp đã làm: vẫn bắt buộc lý do và món ở lại với trạng thái Đã hủy.
+            assertThrows(
+                    ApiException.class,
+                    () -> waiterService.requestCancel(session.getId(), item.getId(), "", waiter));
+
             waiterService.requestCancel(session.getId(), item.getId(), "Khách không cần", waiter);
 
             assertEquals(OrderItem.Status.CANCELLED, item.getStatus());
+            assertEquals("Khách không cần", item.getRejectionReason());
         }
+        verify(orderItems, never()).delete(any(OrderItem.class));
         verify(billingMock, never()).request(any(), any(), any(), any(), any(), any());
 
         var served = orderItem(session, OrderItem.Status.SERVED);
@@ -279,6 +310,7 @@ class WaiterQaReproTests {
                         mock(
                                 com.vertex.restosphere.repository.DiscountCodeRedemptionRepository
                                         .class)),
+                mock(PendingTableChanges.class),
                 mock(org.springframework.beans.factory.ObjectProvider.class));
     }
 

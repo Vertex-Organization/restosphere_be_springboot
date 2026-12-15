@@ -71,10 +71,7 @@ public class WaiterServiceImpl implements WaiterService {
             case "serve" -> serve(session, uuid(command, "itemId"), waiter);
             case "request-cancel" ->
                     requestCancel(
-                            session,
-                            uuid(command, "itemId"),
-                            required(command, "reason", MAX_NOTE),
-                            waiter);
+                            session, uuid(command, "itemId"), text(command, "reason"), waiter);
             case "request-priority" ->
                     requestPriority(
                             session,
@@ -82,6 +79,7 @@ public class WaiterServiceImpl implements WaiterService {
                             required(command, "reason", MAX_NOTE),
                             waiter);
             case "clean" -> clean(session, isConfirmed(command), waiter);
+            case "release-table" -> releaseEmpty(session, waiter);
             default -> throw invalid("Unsupported waiter command");
         }
     }
@@ -262,6 +260,14 @@ public class WaiterServiceImpl implements WaiterService {
         if (OrderItem.NOT_BILLABLE.contains(item.getStatus()))
             throw ApiException.conflict("Món đã bị hủy hoặc bỏ khỏi hóa đơn.");
         String table = session.getBill().representativeCode(session);
+        if (withdrawable(item)) {
+            withdraw(session, item, table, waiter);
+            return;
+        }
+        reason = reason == null ? "" : reason.trim();
+        if (reason.isEmpty()) throw invalid("reason", "Vui lòng nhập lý do hủy.");
+        if (reason.length() > MAX_NOTE)
+            throw invalid("reason", "Lý do hủy tối đa " + MAX_NOTE + " ký tự.");
         if (!CANCELLABLE.contains(item.getStatus())) {
             // The guest already has the dish: a manager or cashier decides.
             ApprovalRequest r =
@@ -289,6 +295,41 @@ public class WaiterServiceImpl implements WaiterService {
                 "Món đã bị hủy",
                 item.getItemName() + " · Bàn " + table,
                 id(item.getOrder()));
+    }
+
+    /**
+     * The kitchen has not picked the dish up yet: the line is simply taken back, so it leaves the
+     * guest's list, the kitchen board and the bill. A preorder line or one an incident points at
+     * keeps the old rule so nothing it is tied to loses its target.
+     */
+    private boolean withdrawable(OrderItem item) {
+        return item.getStatus() == OrderItem.Status.SUBMITTED
+                && item.getStartedAt() == null
+                && item.getPreorder() == null
+                && db.query(Incident.class, "from Incident i where i.orderItem=?1", item).isEmpty();
+    }
+
+    private void withdraw(TableSession session, OrderItem item, String table, Employee waiter) {
+        Order order = item.getOrder();
+        String dish =
+                item.getQuantity().stripTrailingZeros().toPlainString()
+                        + " × "
+                        + item.getItemName();
+        // The row goes away; the audit log keeps who took back what, from which table and order.
+        events.audit(
+                waiter,
+                "withdraw-item",
+                order.getId(),
+                "ORDER",
+                "Hủy món bếp chưa làm: " + dish + " · Bàn " + table + " · món " + item.getId());
+        orderItems.delete(item);
+        billing.recalculate(billing.bill(session));
+        events.notify(
+                Role.KITCHEN,
+                "ITEM_CANCELLED",
+                "Món đã bị hủy",
+                dish + " · Bàn " + table,
+                id(order));
     }
 
     @Override
@@ -334,6 +375,62 @@ public class WaiterServiceImpl implements WaiterService {
                 "Đã dọn xong",
                 id(session.getTable()));
         recordAssist(session, waiter, "assist-clean", "đã dọn bàn");
+    }
+
+    // Guests sat down and left without ordering: there is nothing to pay, so the waiter frees the
+    // table. Anything with a dish or money on it goes to the cashier instead.
+    @Override
+    public void releaseEmpty(UUID sessionId, Employee waiter) {
+        TableSession session = ownSession(sessionId, waiter);
+        Bill bill = billing.bill(session);
+        if (bill.getStatus() != Bill.Status.OPEN || bill.getSessions().size() != 1) {
+            throw ApiException.conflict("Chỉ hủy được bàn đơn lẻ có hóa đơn đang mở.");
+        }
+        boolean hasDishes =
+                !db.query(
+                                OrderItem.class,
+                                "from OrderItem i where i.order.session.bill=?1 and i.status not in ?2",
+                                bill,
+                                OrderItem.NOT_BILLABLE)
+                        .isEmpty();
+        if (hasDishes) {
+            throw ApiException.conflict(
+                    "Bàn đã có món, không hủy được. Thu ngân sẽ đóng hóa đơn khi khách thanh toán.");
+        }
+        if (billing.deposit(bill).signum() > 0
+                || !db.query(
+                                Payment.class,
+                                "from Payment p where p.bill=?1 and p.status in ?2",
+                                bill,
+                                EnumSet.of(Payment.Status.PENDING, Payment.Status.COMPLETED))
+                        .isEmpty()) {
+            throw ApiException.conflict("Bàn đã có tiền cọc hoặc thanh toán, hãy chuyển thu ngân xử lý.");
+        }
+        if (!db.query(
+                        ApprovalRequest.class,
+                        "from ApprovalRequest r where r.type in ?1 and r.status=?2 and r.targetId=?3",
+                        PendingTableChanges.TYPES,
+                        ApprovalRequest.Status.PENDING,
+                        session.getId())
+                .isEmpty()) {
+            throw ApiException.conflict("Bàn đang có yêu cầu ghép/tách chờ duyệt.");
+        }
+        Instant now = Instant.now();
+        session.setStatus(TableSession.Status.CLOSED);
+        session.setEndedAt(now.isBefore(session.getStartedAt()) ? session.getStartedAt() : now);
+        if (session.getGuestLeftAt() == null) session.setGuestLeftAt(now);
+        bill.setStatus(Bill.Status.VOIDED);
+        session.getTable().setStatus(TableStatus.AVAILABLE);
+        Reservation reservation = session.getReservation();
+        if (reservation != null && reservation.getStatus() == Reservation.Status.SEATED) {
+            reservation.setStatus(Reservation.Status.COMPLETED);
+        }
+        events.notify(
+                Role.RECEPTIONIST,
+                "TABLE_READY",
+                "Bàn " + session.getTable().getCode() + " đã sẵn sàng",
+                "Khách về không gọi món, phục vụ đã hủy bàn",
+                id(session.getTable()));
     }
 
     @Override

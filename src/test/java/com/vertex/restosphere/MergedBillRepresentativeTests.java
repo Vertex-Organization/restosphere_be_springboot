@@ -36,6 +36,7 @@ class MergedBillRepresentativeTests {
     @Autowired BillingWorkflow billing;
     @Autowired TableChangeRequestService requests;
     @Autowired WaiterService waiters;
+    @Autowired com.vertex.restosphere.repository.OrderItemRepository orderItems;
     @Autowired TableSessionService tableSessions;
     @Autowired BillMapper bills;
     @Autowired OrderMapper orders;
@@ -197,10 +198,11 @@ class MergedBillRepresentativeTests {
         merge(first, second);
 
         waiters.serve(second.getId(), ready.getId(), waiter);
-        waiters.requestCancel(second.getId(), sent.getId(), "khach doi y", waiter);
+        waiters.requestCancel(second.getId(), sent.getId(), null, waiter);
 
         assertEquals(OrderItem.Status.SERVED, ready.getStatus());
-        assertEquals(OrderItem.Status.CANCELLED, sent.getStatus());
+        // Bếp chưa nhận: món bị xóa khỏi đơn chứ không còn dòng "Đã hủy".
+        assertTrue(orderItems.findById(sent.getId()).isEmpty());
     }
 
     @Test

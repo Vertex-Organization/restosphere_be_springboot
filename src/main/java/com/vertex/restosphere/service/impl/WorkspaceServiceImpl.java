@@ -50,6 +50,7 @@ public class WorkspaceServiceImpl implements WorkspaceService {
     private static final Map<String, String> SUMMARIES =
             Map.ofEntries(
                     Map.entry("create", "Đã tạo lịch đặt."),
+                    Map.entry("release-table", "Đã hủy bàn trống."),
                     Map.entry("edit", "Đã cập nhật lịch đặt."),
                     Map.entry("confirm", "Đã xác nhận và giữ bàn."),
                     Map.entry("reject", "Đã từ chối lịch đặt."),
