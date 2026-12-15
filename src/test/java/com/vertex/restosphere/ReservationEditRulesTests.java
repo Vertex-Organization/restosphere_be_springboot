@@ -108,11 +108,7 @@ class ReservationEditRulesTests {
                 workspace
                         .command(
                                 id(reception),
-                                map(
-                                        "type",
-                                        "create",
-                                        "input",
-                                        input(inDays(3), preorder)))
+                                map("type", "create", "input", input(inDays(3), preorder)))
                         .get("reservationId")
                         .toString();
         return db.get(Reservation.class, created);
@@ -234,23 +230,71 @@ class ReservationEditRulesTests {
     }
 
     @Test
-    void confirmedBookingRejectsAnyChangeToThePreorderList() {
+    void confirmedBookingRejectsRemovingOrLoweringAPreorderedDish() {
         var r = confirmed(List.of(line(crab, 2), line(soup, 1)));
         var start = r.getStartsAt();
 
         for (var changed :
                 List.of(
                         List.of(line(crab, 1), line(soup, 1)),
-                        List.of(line(crab, 3), line(soup, 1)),
                         List.of(line(crab, 2)),
-                        List.of(line(crab, 2), line(soup, 1), line(dish("Goi", "30000"), 1)),
+                        List.of(line(crab, 3)),
                         List.<Map<String, Object>>of())) {
             var e = assertThrows(ApiException.class, () -> edit(r, start, changed));
             assertEquals(409, e.getStatus().value());
-            assertTrue(e.getMessage().contains("tại bàn"), e.getMessage());
+            assertTrue(e.getMessage().contains("chỉ thêm được món"), e.getMessage());
         }
         assertEquals(2, items(r).size());
         assertEquals(0, new BigDecimal("2").compareTo(itemOf(r, crab).getQuantity()));
+    }
+
+    @Test
+    void confirmedBookingMayAddDishesAndKeepsItsDeposit() {
+        var r = confirmed(List.of(line(crab, 1)));
+        var kept = itemOf(r, crab);
+        var deposit = r.getDepositAmount();
+        var salad = dish("Goi", "30000");
+
+        edit(r, r.getStartsAt(), List.of(line(crab, 3), line(salad, 1)));
+
+        assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
+        assertEquals(3, items(r).size(), "kept line + extra crab + salad");
+        assertEquals(kept.getId(), items(r).get(0).getId());
+        var crabs =
+                items(r).stream()
+                        .filter(i -> i.getMenuItem().getId().equals(crab.getId()))
+                        .map(ReservationItem::getQuantity)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertEquals(0, new BigDecimal("3").compareTo(crabs));
+        assertEquals(deposit, r.getDepositAmount(), "added dishes go on the bill");
+    }
+
+    @Test
+    void confirmedBookingWithoutPreorderMayStartOne() {
+        var r = confirmed(List.of());
+        edit(r, r.getStartsAt(), List.of(line(soup, 2)));
+        assertEquals(1, items(r).size());
+        assertNull(r.getDepositAmount());
+    }
+
+    @Test
+    void addingDishesStopsTwoHoursBeforeArrivalOrLongerWhenTheKitchenNeedsIt() {
+        var r = confirmed(List.of(line(crab, 1)));
+        r.setStartsAt(Instant.now().plusSeconds(100 * 60));
+        var e =
+                assertThrows(
+                        ApiException.class,
+                        () -> edit(r, r.getStartsAt(), List.of(line(crab, 1), line(soup, 1))));
+        assertTrue(e.getMessage().contains("Chỉ thêm món đặt trước được đến"), e.getMessage());
+        assertEquals(1, items(r).size());
+        assertEquals(
+                120,
+                com.vertex.restosphere.service.impl.ReservationWorkflowImpl
+                        .preorderAddCutoffMinutes(30));
+        assertEquals(
+                210,
+                com.vertex.restosphere.service.impl.ReservationWorkflowImpl
+                        .preorderAddCutoffMinutes(180));
     }
 
     @Test
@@ -318,7 +362,8 @@ class ReservationEditRulesTests {
         db.flush();
         var e =
                 assertThrows(
-                        ApiException.class, () -> edit(r, later, List.of(line(crab, 1), line(soup, 1))));
+                        ApiException.class,
+                        () -> edit(r, later, List.of(line(crab, 1), line(soup, 1))));
         assertEquals(409, e.getStatus().value());
         assertNotEquals(later, r.getStartsAt(), "time must not have changed");
 
@@ -343,7 +388,13 @@ class ReservationEditRulesTests {
         var r = confirmed(List.of(line(crab, 1)));
         var ids = new ArrayList<>(items(r).stream().map(i -> i.getId()).toList());
 
-        assertThrows(ApiException.class, () -> edit(r, r.getStartsAt(), List.of(line(crab, 5))));
+        var input = input(r.getStartsAt(), List.of());
+        input.put("guests", 3);
+        assertThrows(
+                ApiException.class,
+                () ->
+                        workspace.command(
+                                id(reception), map("type", "edit", "id", id(r), "input", input)));
 
         assertEquals(ids, items(r).stream().map(i -> i.getId()).toList());
         assertEquals(0, BigDecimal.ONE.compareTo(itemOf(r, crab).getQuantity()));

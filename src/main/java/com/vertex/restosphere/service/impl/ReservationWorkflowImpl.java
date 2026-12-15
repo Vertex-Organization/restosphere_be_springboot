@@ -49,6 +49,8 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     Map.entry("deposit-mail", "Gửi lại link cọc qua email"));
     static final int SITTING_MINUTES = 120;
     static final int DEPOSIT_WINDOW_MINUTES = 15;
+    // A confirmed booking may add preorder dishes until this long before arrival.
+    static final int PREORDER_ADD_CUTOFF_MINUTES = 120;
     static final int PHONE_DEPOSIT_MAX_HOURS = 24;
     static final int PHONE_DEPOSIT_BEFORE_ARRIVAL_HOURS = 2;
     static final int CASH_HANDOVER_MINUTES = 30;
@@ -286,10 +288,12 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             r.setDepositDueAt(fresh);
     }
 
-    // After CONFIRMED the kitchen plans around the preorder: the list may not change at all.
-    // Guests who want more order at the table. Notes of the lines are not edited here.
-    private void requireSamePreorder(Reservation r, Map<String, Object> input) {
-        var wanted = new HashMap<String, BigDecimal>();
+    // After CONFIRMED the kitchen plans around the preorder: dishes may only be added, and only
+    // until the cut-off before arrival (2h, or the kitchen lead time + 30 min if longer). Kept
+    // lines keep their kitchen state and price; an added quantity is a new line at today's price.
+    // The deposit stays as it was: added dishes are paid on the bill.
+    private void addToConfirmedPreorder(Reservation r, Map<String, Object> input) {
+        var wanted = new LinkedHashMap<String, BigDecimal>();
         for (var line : lines(input, "preorder")) {
             var quantity = number(line, "quantity");
             validateQuantity(quantity);
@@ -299,15 +303,48 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         for (var i :
                 db.query(ReservationItem.class, "from ReservationItem i where i.reservation=?1", r))
             current.merge(id(i.getMenuItem()), i.getQuantity(), BigDecimal::add);
-        boolean same =
-                wanted.keySet().equals(current.keySet())
-                        && wanted.entrySet().stream()
-                                .allMatch(
-                                        e -> e.getValue().compareTo(current.get(e.getKey())) == 0);
-        if (!same)
+        for (var e : current.entrySet()) {
+            var next = wanted.get(e.getKey());
+            if (next == null || next.compareTo(e.getValue()) < 0)
+                throw ApiException.conflict(
+                        "Đơn đã xác nhận chỉ thêm được món, không bớt hay bỏ món đã đặt vì bếp đã"
+                                + " chuẩn bị.");
+        }
+        var added = new LinkedHashMap<String, BigDecimal>();
+        wanted.forEach(
+                (menuId, quantity) -> {
+                    var extra = quantity.subtract(current.getOrDefault(menuId, BigDecimal.ZERO));
+                    if (extra.signum() > 0) added.put(menuId, extra);
+                });
+        if (added.isEmpty()) return;
+        var s = db.lock();
+        var cutoff =
+                r.getStartsAt()
+                        .minus(
+                                Duration.ofMinutes(
+                                        preorderAddCutoffMinutes(s.getPreorderLeadMinutes())));
+        if (Instant.now().isAfter(cutoff))
             throw ApiException.conflict(
-                    "Đơn đã xác nhận không đổi được món đặt trước (thêm, bớt hay đổi số lượng) vì"
-                            + " bếp đã chuẩn bị. Khách muốn gọi thêm món thì gọi tại bàn.");
+                    "Chỉ thêm món đặt trước được đến "
+                            + cutoff.atZone(ZoneId.of(s.getTimezone()))
+                                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                            + ". Khách muốn gọi thêm món thì gọi tại bàn.");
+        for (var e : added.entrySet()) {
+            var menu = db.get(MenuItem.class, e.getKey());
+            if (menu.getStatus() != MenuItemStatus.AVAILABLE || !menu.getCategory().isVisible())
+                throw ApiException.conflict("Có món đặt trước đã hết hoặc ngừng bán.");
+            var item = new ReservationItem();
+            item.setReservation(r);
+            item.setMenuItem(menu);
+            item.setQuantity(e.getValue());
+            item.setUnitPrice(menu.getPrice());
+            item.setNote("");
+            db.save(item);
+        }
+    }
+
+    public static int preorderAddCutoffMinutes(int kitchenLeadMinutes) {
+        return Math.max(PREORDER_ADD_CUTOFF_MINUTES, kitchenLeadMinutes + 30);
     }
 
     private void requireItemsWaiting(Reservation r) {
@@ -1423,10 +1460,10 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 require(r, Reservation.Status.PENDING, Reservation.Status.CONFIRMED);
                 var input = object(c, "input");
                 boolean confirmed = r.getStatus() == Reservation.Status.CONFIRMED;
-                if (confirmed) requireSamePreorder(r, input);
                 var oldStart = r.getStartsAt();
                 fill(r, input, false);
-                if (!confirmed) {
+                if (confirmed) addToConfirmedPreorder(r, input);
+                else {
                     replaceItems(r, input, false);
                     recalculateDeposit(r, oldStart);
                 }
