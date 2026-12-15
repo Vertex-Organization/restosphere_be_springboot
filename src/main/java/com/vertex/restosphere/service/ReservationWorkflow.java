@@ -13,6 +13,12 @@ public interface ReservationWorkflow {
 
     Map<String, Object> createPublic(Map<String, Object> input);
 
+    /**
+     * Form web hỏi trước khu nào đã kín cho ngày giờ + số khách (cùng cách tính với lúc tạo đơn),
+     * không giữ chỗ. Kèm mã + số điện thoại thì bỏ qua chính lịch đó (khách đang tự đổi lịch).
+     */
+    Map<String, Object> availability(Map<String, Object> input);
+
     Reservation create(Map<String, Object> input, Employee actor, boolean web);
 
     Map<String, Object> lookup(Map<String, Object> input);

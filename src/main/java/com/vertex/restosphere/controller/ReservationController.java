@@ -9,6 +9,7 @@ import com.vertex.restosphere.service.ReservationWorkflow;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Map;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -25,6 +26,15 @@ public class ReservationController {
     @GetMapping("/settings")
     public Map<String, Object> settings() {
         return service.settings();
+    }
+
+    // Called on every change of date, time or guests, so it is not counted by the shared limiter
+    // (that would block the submit); only a lookup by booking code is.
+    @PostMapping("/availability")
+    public Map<String, Object> availability(
+            @RequestBody Map<String, Object> input, HttpServletRequest req) {
+        if (!Objects.toString(input.get("code"), "").isBlank()) limiter.check(req);
+        return service.availability(input);
     }
 
     @PostMapping

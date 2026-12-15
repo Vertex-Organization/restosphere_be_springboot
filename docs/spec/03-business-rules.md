@@ -20,7 +20,7 @@ Mọi con số có thể chỉnh được đều nằm trong bảng `restaurant_
 | Số khách mỗi đặt bàn | 1–200 | `fill()` | Code |
 | Trùng SĐT trùng giờ (web) | hỏi khách xác nhận, không chặn | `overlappingSamePhone` | Code |
 | Mã đặt bàn | `RS-ddMMyy-NNN` theo ngày tạo | `newCode` | Code |
-| Kiểm tra sức chứa | Tổng khách các đơn trùng giờ ≤ tổng ghế các bàn trong khu (không xét từng bàn) | `fill()` | Code |
+| Kiểm tra sức chứa | Tổng khách các đơn trùng giờ ≤ tổng ghế các bàn trong khu, và ≤ tổng ghế cả nhà hàng (tính cả đơn không chọn khu chưa gán bàn; không xét từng bàn). Form web hỏi trước `POST /reservations/availability` (cùng hàm đếm, chỉ đọc, không giữ chỗ) để khóa khu đã kín; lúc gửi `fill()` vẫn kiểm lại | `fill()`, `availability()` | Code |
 
 ## 2. Cọc
 

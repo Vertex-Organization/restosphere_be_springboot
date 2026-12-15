@@ -107,7 +107,7 @@ Với #2: không cần làm hết. Chọn 1 hoặc 2 luồng có giá trị demo
 
 | # | Vấn đề | Bằng chứng | Mức | Độ dễ |
 | --- | --- | --- | --- | --- |
-| 8 | ~~Tự xếp bàn bỏ qua khách vãng lai đang ngồi.~~ **Đã sửa, T18:** `autoAssign` coi bàn có phiên chưa đóng hoặc đang dọn là bận khi giờ hẹn nằm trong 120 + `bufferMinutes` phút tới (đơn hẹn xa hơn vẫn xếp được). Phần "sức chứa theo khu bỏ sót đơn chưa có bàn" chưa đổi. | `autoAssign`, `occupied` | Xong | |
+| 8 | ~~Tự xếp bàn bỏ qua khách vãng lai đang ngồi.~~ **Đã sửa, T18:** `autoAssign` coi bàn có phiên chưa đóng hoặc đang dọn là bận khi giờ hẹn nằm trong 120 + `bufferMinutes` phút tới (đơn hẹn xa hơn vẫn xếp được). Phần "sức chứa theo khu bỏ sót đơn chưa có bàn" **đã sửa 15/12:** `fill()` kiểm tra thêm tổng ghế cả nhà hàng cho mọi đơn, nên đơn có chọn khu không còn vượt tổng khi có đơn không chọn khu chưa gán bàn (`ReservationCapacityTests`). | `autoAssign`, `occupied`, `fill` | Xong | |
 | 9 | ~~Chặn mở bàn vãng lai chỉ xét đơn CONFIRMED.~~ **Đã sửa, T18:** đơn PENDING đã gán bàn cũng chặn trong cùng cửa sổ 120 + `bufferMinutes` phút. | `WaiterTableServiceImpl.HOLDING` | Xong | |
 | 10 | Trạng thái `ARRIVED` không bao giờ được gán nhưng vẫn được tham chiếu ở báo cáo, màn quản lý và waiter. Hoặc bỏ khỏi SRS, hoặc dùng thật. | grep `Status.ARRIVED` | Thấp | Dễ |
 

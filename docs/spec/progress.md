@@ -58,6 +58,7 @@ Hash backend T1 đến T7 là repo `restosphere-be-springboot`. Web là `restoph
 - Đơn check-in tạm đứng tên lễ tân (cột `orders.waiter_id` NOT NULL), waiter nhận bàn thì đổi tên.
 - T8: màn waiter mobile và kịch bản thiết bị thật chưa kiểm; lễ tân (mobile) đã làm.
 - `docs/spec` chỉ cập nhật ở repo backend; bản sao docs ở web/mobile chưa đồng bộ.
+- 15/12: form đặt bàn web chặn khu đã kín ngay bước chọn khu qua API mới `POST /reservations/availability` (dùng chung hàm đếm với `fill()`, test trong `ReservationCapacityTests`). `SecurityConfig` mở API này công khai (file chung, cần Thiện duyệt). Chưa thử trên trình duyệt.
 
 - T22: `SecurityConfig` mở `GET /storefront/banners|pages|pages/*|menu-meta` công khai (file chung, cần Thiện duyệt cùng migration V50). Trang chủ khách đã gọi `loadPublicBanners` (khung trượt đặc sản, không có ảnh thì dùng ảnh mặc định); đã gọi `loadPublicPages` (link chân trang) và có route `/pages/{slug}` (10/12, lần 2); chưa gọi `loadMenuMeta`. Web `workspace-api.test.mjs` đã xanh.
 - T18: cửa sổ chặn bàn vãng lai giữ 120 + `bufferMinutes` (đã chốt), đơn PENDING đã gán bàn cũng chặn; không dùng `holdMinutes` như phiếu 06 ghi ban đầu. Phần "sức chứa theo khu bỏ sót đơn chưa có bàn" (lỗi #8) chưa đổi.

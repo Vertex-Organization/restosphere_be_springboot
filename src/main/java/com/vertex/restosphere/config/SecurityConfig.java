@@ -70,6 +70,7 @@ public class SecurityConfig {
                                         .requestMatchers(
                                                 HttpMethod.POST,
                                                 "/api/v1/reservations",
+                                                "/api/v1/reservations/availability",
                                                 "/api/v1/reservations/lookup",
                                                 "/api/v1/reservations/cancel",
                                                 "/api/v1/reservations/payment-status",

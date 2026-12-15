@@ -3,6 +3,8 @@ package com.vertex.restosphere.service.impl;
 import static com.vertex.restosphere.common.util.Values.*;
 
 import com.vertex.restosphere.common.enums.*;
+import com.vertex.restosphere.dto.response.AreaPlan;
+import com.vertex.restosphere.dto.response.TablePlan;
 import com.vertex.restosphere.entity.*;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.mapper.ReservationMapper;
@@ -122,7 +124,54 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                                 Area.class,
                                 "from Area a where a.active = true order by a.sortOrder, a.name")
                         .stream()
-                        .map(a -> map("id", id(a), "name", a.getName()))
+                        // capacity = tổng ghế các bàn đang dùng được của khu; form web khóa khu
+                        // không đủ chỗ cho số khách ngay khi khách chọn số người.
+                        .map(
+                                a ->
+                                        map(
+                                                "id",
+                                                id(a),
+                                                "name",
+                                                a.getName(),
+                                                "capacity",
+                                                areaCapacity(a),
+                                                "tables",
+                                                areaTables(a).size(),
+                                                // The zone and its tables as the manager's floor
+                                                // plan places them (saved placement in percent of
+                                                // the floor image, or the legacy zone and slot), so
+                                                // the 3D view lays them out the same way.
+                                                "floorZone",
+                                                a.getFloorZone(),
+                                                "sortOrder",
+                                                a.getSortOrder(),
+                                                "plan",
+                                                AreaPlan.of(a),
+                                                "layout",
+                                                db
+                                                        .query(
+                                                                RestaurantTable.class,
+                                                                "from RestaurantTable t where"
+                                                                        + " t.area=?1 order by"
+                                                                        + " t.code",
+                                                                a)
+                                                        .stream()
+                                                        .map(
+                                                                t ->
+                                                                        map(
+                                                                                "code",
+                                                                                t.getCode(),
+                                                                                "seats",
+                                                                                t.getCapacity(),
+                                                                                "floorSlot",
+                                                                                t.getFloorSlot(),
+                                                                                "plan",
+                                                                                TablePlan.of(t),
+                                                                                "outOfService",
+                                                                                t.getStatus()
+                                                                                        == TableStatus
+                                                                                                .OUT_OF_SERVICE))
+                                                        .toList()))
                         .toList());
     }
 
@@ -470,26 +519,107 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                     "Dịp đặc biệt tối đa 150 ký tự, yêu cầu đặc biệt tối đa 255 ký tự.");
         r.setOccasion(occasion);
         r.setSpecialRequests(special);
-        int capacity = areaCapacity(r.getArea());
-        // Sums guests per area; does not check how they fit into individual tables.
-        long buffer = db.lock().getBufferMinutes() * 60L;
-        int booked =
-                db
-                        .query(
-                                Reservation.class,
-                                "from Reservation o where o.status in ?1 and o.startsAt<?2 and"
-                                        + " o.endsAt>?3",
-                                ACTIVE,
-                                r.getEndsAt().plusSeconds(buffer),
-                                r.getStartsAt().minusSeconds(buffer))
-                        .stream()
-                        .filter(o -> !o.equals(r))
-                        .filter(o -> r.getArea() == null || bookedIn(o, r.getArea()))
-                        .mapToInt(Reservation::getGuestCount)
-                        .sum();
-        if (capacity - booked < r.getGuestCount())
+        // Sums guests; does not check how they fit into individual tables. A booking with an area
+        // must fit its area and the whole restaurant: a booking without an area that has no table
+        // yet counts in no area, so only the total sees it.
+        // A party larger than every seat of the zone can never sit there, even when it is empty.
+        if (r.getArea() != null) {
+            int max = areaCapacity(r.getArea());
+            if (max < r.getGuestCount())
+                throw invalid(
+                        "areaId",
+                        r.getArea().getName()
+                                + " chỉ chứa tối đa "
+                                + max
+                                + " khách. Hãy chọn khu khác hoặc để lễ tân xếp chỗ.");
+        }
+        var overlapping = overlapping(r.getStartsAt(), r.getEndsAt(), r);
+        if (r.getArea() != null && freeSeats(overlapping, r.getArea()) < r.getGuestCount())
             throw ApiException.conflict(
                     "Khu vực đã kín chỗ trong khung giờ này. Hãy chọn giờ hoặc khu khác.");
+        if (freeSeats(overlapping, null) < r.getGuestCount())
+            throw ApiException.conflict(
+                    "Nhà hàng đã kín chỗ trong khung giờ này. Hãy chọn giờ khác.");
+    }
+
+    // Active bookings whose stay, widened by the buffer, overlaps [start, end); `self` is left out.
+    private List<Reservation> overlapping(Instant start, Instant end, Reservation self) {
+        long buffer = db.lock().getBufferMinutes() * 60L;
+        return db
+                .query(
+                        Reservation.class,
+                        "from Reservation o where o.status in ?1 and o.startsAt<?2 and"
+                                + " o.endsAt>?3",
+                        ACTIVE,
+                        end.plusSeconds(buffer),
+                        start.minusSeconds(buffer))
+                .stream()
+                .filter(o -> !o.equals(self))
+                .toList();
+    }
+
+    // Free seats in an area (null = whole restaurant) next to the given overlapping bookings.
+    private int freeSeats(List<Reservation> overlapping, Area area) {
+        int booked =
+                overlapping.stream()
+                        .filter(o -> area == null || bookedIn(o, area))
+                        .mapToInt(Reservation::getGuestCount)
+                        .sum();
+        return areaCapacity(area) - booked;
+    }
+
+    // Read-only preview of fill()'s capacity check for the web form: which areas cannot take
+    // `guests` more at this time. Never reserves seats, so create still checks again on submit.
+    // Counts carry no seat numbers, only full/not full.
+    @Override
+    public Map<String, Object> availability(Map<String, Object> input) {
+        var s = db.lock();
+        int guests = integer(input, "guests", 1, 200);
+        int duration =
+                input.containsKey("durationMinutes")
+                        ? integer(input, "durationMinutes", 15, 720)
+                        : SITTING_MINUTES;
+        Instant start;
+        try {
+            start =
+                    LocalDateTime.parse(
+                                    LocalDate.parse(required(input, "date", 10))
+                                            + "T"
+                                            + required(input, "time", 5))
+                            .atZone(ZoneId.of(s.getTimezone()))
+                            .toInstant();
+        } catch (DateTimeException e) {
+            throw invalid("time", "Ngày giờ đặt bàn không hợp lệ.");
+        }
+        // A guest changing their own booking (code + phone) does not compete with it.
+        Reservation self = null;
+        if (!text(input, "code").isEmpty()) {
+            try {
+                self = find(input);
+            } catch (ApiException e) {
+                // Unknown code: check as a new booking.
+            }
+        }
+        var overlapping = overlapping(start, start.plusSeconds(duration * 60L), self);
+        boolean restaurantFull = freeSeats(overlapping, null) < guests;
+        var areas =
+                db
+                        .query(
+                                Area.class,
+                                "from Area a where a.active = true order by a.sortOrder, a.name")
+                        .stream()
+                        .map(
+                                a ->
+                                        map(
+                                                "id",
+                                                id(a),
+                                                "full",
+                                                restaurantFull
+                                                        || freeSeats(overlapping, a) < guests,
+                                                "tooSmall",
+                                                areaCapacity(a) < guests))
+                        .toList();
+        return map("restaurantFull", restaurantFull, "areas", areas);
     }
 
     // Empty areaId means "no preference". An inactive area is only accepted when unchanged.
@@ -503,8 +633,12 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     }
 
     private int areaCapacity(Area area) {
-        var tables =
-                area == null
+        return areaTables(area).stream().mapToInt(RestaurantTable::getCapacity).sum();
+    }
+
+    // Tables that can take guests in an area (null = every active area): all but out of service.
+    private List<RestaurantTable> areaTables(Area area) {
+        return area == null
                         ? db.query(
                                 RestaurantTable.class,
                                 "from RestaurantTable t where t.area.active = true and"
@@ -515,7 +649,6 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                                 "from RestaurantTable t where t.area=?1 and t.status<>?2",
                                 area,
                                 TableStatus.OUT_OF_SERVICE);
-        return tables.stream().mapToInt(RestaurantTable::getCapacity).sum();
     }
 
     // A booking without a preferred area counts against the area of its assigned table.

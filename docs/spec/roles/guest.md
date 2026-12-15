@@ -14,7 +14,7 @@ Giao diện: `restophere-fe-web/src/components/sites/sea-crown/`.
 | --- | --- | --- |
 | Trang chủ | `HomePage.tsx`, `featuredSlides.ts` | `GET /menu/categories`, `GET /menu/items`, `GET /storefront/banners` (khung trượt "Đặc sản hải sản" hiện ảnh quảng bá đang hiện; chưa có ảnh nào thì dùng 3 món mặc định trong `homeContent.json`) |
 | Thực đơn | `MenuPage.tsx`, `menu/` | `GET /menu/categories`, `GET /menu/items` |
-| Đặt bàn | `PalazzoTable.tsx`, `CateringPage.tsx` | `GET /reservations/settings`, `POST /reservations` |
+| Đặt bàn | `PalazzoTable.tsx`, `CateringPage.tsx` | `GET /reservations/settings`, `POST /reservations/availability`, `POST /reservations` |
 | Kết quả thanh toán cọc | `PaymentResultPage.tsx` | `POST /reservations/payment-status` |
 | Tra cứu / hủy đặt bàn | `ReservationStatusPage.tsx` | `POST /reservations/lookup`, `POST /reservations/cancel` |
 | Đăng ký thành viên | `MemberSignup.tsx` | `POST /customers/register` |
@@ -85,6 +85,7 @@ Khách nhập họ tên, số điện thoại, email, ngày sinh, đồng ý nh�
 - Số điện thoại được chuẩn hóa (ví dụ `+84` và `0` đầu được coi là một) khi tìm kiếm.
 - Khách không chọn được bàn cụ thể, chỉ chọn khu.
 - Kiểm tra sức chứa cộng tổng khách theo khu, không xét từng bàn: đơn được nhận chưa chắc đã xếp được bàn ngay. Hệ thống tự xếp bàn 30 phút trước giờ hẹn.
+- Chặn khu đã kín ngay ở bước chọn khu: mỗi lần đổi ngày, giờ hoặc số khách, form gọi `POST /reservations/availability` với `{date, time, guests, durationMinutes}` (đang tự đổi lịch thì kèm `code` + `phone` để không tính chính lịch đó). Trả `{restaurantFull, areas: [{id, full}]}`, không lộ số ghế. Khu kín hiện nhãn "Đã kín" và không chọn được; nhà hàng kín thì khóa cả "Không yêu cầu khu". Nút gửi bị khóa khi khu đang chọn hoặc nhà hàng đã kín. API chỉ đọc, không giữ chỗ, nên `POST /reservations` vẫn kiểm lại và có thể trả 409 nếu có người đặt chen giữa. Gọi API lỗi thì form không chặn gì. API không đếm vào giới hạn 20 lần/phút chung (form gọi liên tục), trừ khi có `code`.
 
 ## 5. Thông báo
 
