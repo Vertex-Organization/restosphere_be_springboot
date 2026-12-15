@@ -366,7 +366,15 @@ class PreorderCheckInTests {
         checkIn(r, 2);
         var session = sessionAt(r, first);
         waiters.accept(session.getId(), waiter);
-        var line = orderItem(r, crab);
+        // A fresh draft line: a preorder line is already sent and is not a draft of this session.
+        waiters.addDraft(session.getId(), tea.getId(), waiter);
+        var line =
+                db.query(
+                                OrderItem.class,
+                                "from OrderItem i where i.order.session=?1 and i.status=?2",
+                                session,
+                                OrderItem.Status.DRAFT)
+                        .getFirst();
 
         var error =
                 assertThrows(
