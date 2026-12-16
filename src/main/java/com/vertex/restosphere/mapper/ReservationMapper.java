@@ -97,12 +97,19 @@ public class ReservationMapper {
                         .toList());
     }
 
-    /** Tiền cọc của lịch; null khi lịch không cần cọc. */
+    /**
+     * Tiền cọc của lịch; null khi lịch không cần cọc. {@code amount} là cọc yêu cầu (tăng khi lễ
+     * tân thêm món sau khi xác nhận), {@code received} là đã nhận, {@code shortfall} là còn thiếu.
+     */
     static Map<String, Object> deposit(Reservation r) {
         if (r.getDepositAmount() == null) return null;
         return map(
                 "amount",
                 r.getDepositAmount(),
+                "received",
+                r.depositReceived(),
+                "shortfall",
+                r.depositShortfall(),
                 "dueAt",
                 r.getDepositDueAt(),
                 "paidAt",

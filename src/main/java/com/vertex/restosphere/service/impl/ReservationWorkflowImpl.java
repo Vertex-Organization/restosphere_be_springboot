@@ -391,8 +391,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     // After CONFIRMED the kitchen plans around the preorder: dishes may only be added, and only
     // until the cut-off before arrival (2h, or the kitchen lead time + 30 min if longer). Kept
     // lines keep their kitchen state and price; an added quantity is a new line at today's price.
-    // The deposit stays as it was: added dishes are paid on the bill.
-    private void addToConfirmedPreorder(Reservation r, Map<String, Object> input) {
+    // Added dishes are cooked before arrival like the first ones, so they carry the same deposit:
+    // the booking stays CONFIRMED and owes the top-up (raiseDepositForAddedDishes).
+    private void addToConfirmedPreorder(Reservation r, Map<String, Object> input, Employee actor) {
         var wanted = new LinkedHashMap<String, BigDecimal>();
         for (var line : lines(input, "preorder")) {
             var quantity = number(line, "quantity");
@@ -441,6 +442,73 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
             item.setNote("");
             db.save(item);
         }
+        raiseDepositForAddedDishes(r, actor);
+    }
+
+    // The required deposit follows the whole preorder; what was already paid stays paid. A new
+    // amount drops the old payOS link and the old cash hand-over: reception asks for the top-up
+    // again (deposit-link or deposit-cash), due by the same rule as a phone booking's deposit.
+    private void raiseDepositForAddedDishes(Reservation r, Employee actor) {
+        db.flush();
+        var wanted = depositFor(r);
+        var old = r.getDepositAmount() == null ? BigDecimal.ZERO : r.getDepositAmount();
+        if (wanted.compareTo(old) <= 0) return;
+        links.cancelDepositLink(r, "Đổi số tiền cọc");
+        r.setDepositAmount(wanted);
+        r.setDepositCashRequestedAt(null);
+        r.setDepositDueAt(depositDueAt(r, Instant.now()));
+        history(
+                r,
+                actor,
+                DEPOSIT_TOP_UP,
+                "Thêm món đặt trước: cọc yêu cầu "
+                        + ReservationMailer.money(wanted)
+                        + ", đã nhận "
+                        + ReservationMailer.money(r.depositReceived())
+                        + ", còn thiếu "
+                        + ReservationMailer.money(r.depositShortfall())
+                        + ".");
+    }
+
+    static final String DEPOSIT_TOP_UP = "deposit-top-up";
+    static final String DEPOSIT_TOP_UP_OVERDUE = "deposit-top-up-overdue";
+
+    // Single place that decides what an unpaid top-up means once its due time passes. Current
+    // rule: the added dishes are still cooked and simply go on the bill (the guest pays them
+    // there); reception is told once. To drop the added dishes instead, change only this method.
+    private void topUpOverdue(Reservation r) {
+        history(
+                r,
+                null,
+                DEPOSIT_TOP_UP_OVERDUE,
+                "Quá hạn cọc bổ sung, còn thiếu "
+                        + ReservationMailer.money(r.depositShortfall())
+                        + ". Món thêm vẫn làm và tính vào hóa đơn.");
+        service.notify(
+                Role.RECEPTIONIST,
+                "DEPOSIT_TOP_UP_OVERDUE",
+                "Khách chưa trả cọc bổ sung",
+                r.getCode()
+                        + " · "
+                        + r.getCustomerName()
+                        + " · còn thiếu "
+                        + ReservationMailer.money(r.depositShortfall())
+                        + ", món thêm tính vào hóa đơn",
+                id(r));
+    }
+
+    int topUpsOverdue(Instant now) {
+        var overdue =
+                notYetNoticed(
+                        DEPOSIT_TOP_UP_OVERDUE,
+                        "r.depositAmount is not null and r.depositDueAt<=?2 and (select"
+                                + " coalesce(sum(p.amount), 0) from Payment p where"
+                                + " p.reservation=r and p.status=?3) < r.depositAmount",
+                        Reservation.Status.CONFIRMED,
+                        now,
+                        Payment.Status.COMPLETED);
+        overdue.forEach(this::topUpOverdue);
+        return overdue.size();
     }
 
     public static int preorderAddCutoffMinutes(int kitchenLeadMinutes) {
@@ -959,9 +1027,14 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 r.getDepositAmount(),
                 "depositPaid",
                 paidDeposit(r),
-                // Set once reception approved and asked for the deposit; null before that.
+                "depositReceived",
+                r.depositReceived(),
+                // Still owed: the whole deposit before paying, or a top-up for dishes added later.
+                "depositShortfall",
+                r.depositShortfall(),
+                // Set once reception approved and asked for the deposit; null once nothing is owed.
                 "depositDueAt",
-                paidDeposit(r) ? null : r.getDepositDueAt(),
+                r.depositShortfall().signum() > 0 ? r.getDepositDueAt() : null,
                 "depositUrl",
                 r.livePayosPayment() == null ? null : r.livePayosPayment().getCheckoutUrl(),
                 "upcoming",
@@ -1293,13 +1366,15 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         int unpaid = cancelUnpaidDeposits(now);
         int seated = assignTablesBeforeArrival(now);
         int preorders = preorderNotices(now, s);
+        int topUps = topUpsOverdue(now);
         if (!late.isEmpty()
                 || !stale.isEmpty()
                 || released > 0
                 || unpaid > 0
                 || seated > 0
-                || preorders > 0) s.setRevision(s.getRevision() + 1);
-        return late.size() + stale.size() + released + unpaid + seated + preorders;
+                || preorders > 0
+                || topUps > 0) s.setRevision(s.getRevision() + 1);
+        return late.size() + stale.size() + released + unpaid + seated + preorders + topUps;
     }
 
     static final String PREORDER_FIRE = "preorder-fire";
@@ -1384,7 +1459,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         now.plusSeconds(NO_TABLE_WARNING_MINUTES * 60L));
         int assigned = 0;
         for (var r : upcoming) {
-            if (r.awaitingDeposit()) continue;
+            if (r.getStatus() == Reservation.Status.PENDING && r.awaitingDeposit()) continue;
             try {
                 autoAssign(r);
             } catch (ApiException e) {
@@ -1425,6 +1500,18 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
 
     @Override
     public boolean confirmAfterDeposit(Reservation r) {
+        if (r.getStatus() == Reservation.Status.CONFIRMED
+                && r.getDepositAmount() != null
+                && r.depositShortfall().signum() == 0) {
+            history(r, null, "deposit-top-up-paid", "Đã nhận đủ cọc bổ sung.");
+            service.notify(
+                    Role.RECEPTIONIST,
+                    "DEPOSIT_TOP_UP_PAID",
+                    "Đã nhận đủ cọc bổ sung",
+                    r.getCode() + " · " + r.getCustomerName(),
+                    id(r));
+            return false;
+        }
         if (r.getStatus() != Reservation.Status.PENDING || r.awaitingDeposit()) return false;
         if (assignment(r) == null) {
             try {
@@ -1447,7 +1534,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     static String depositNote(Reservation r) {
         if (!paidDeposit(r)) return "";
         return " Theo chính sách đặt cọc, tiền cọc "
-                + ReservationMailer.money(r.getDepositAmount())
+                + ReservationMailer.money(r.depositReceived())
                 + " không được hoàn lại.";
     }
 
@@ -1458,8 +1545,9 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         }
     }
 
+    // Any deposit money received; a confirmed booking may still owe a top-up on top of it.
     static boolean paidDeposit(Reservation r) {
-        return r.getDepositAmount() != null && !r.awaitingDeposit();
+        return r.depositReceived().signum() > 0;
     }
 
     int cancelUnpaidDeposits(Instant now) {
@@ -1678,7 +1766,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                 boolean confirmed = r.getStatus() == Reservation.Status.CONFIRMED;
                 var oldStart = r.getStartsAt();
                 fill(r, input, false);
-                if (confirmed) addToConfirmedPreorder(r, input);
+                if (confirmed) addToConfirmedPreorder(r, input, actor);
                 else {
                     replaceItems(r, input, false);
                     recalculateDeposit(r, oldStart);
@@ -1824,7 +1912,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
                         ApprovalRequest.Type.RESERVATION,
                         "RESERVATION",
                         r.getId(),
-                        paidDeposit(r) ? r.getDepositAmount() : null,
+                        paidDeposit(r) ? r.depositReceived() : null,
                         reason,
                         actor);
         service.notify(
@@ -2005,6 +2093,12 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     }
 
     private void requireDepositDue(Reservation r) {
+        // A confirmed booking that added dishes owes a top-up, taken the same two ways.
+        if (r.getStatus() == Reservation.Status.CONFIRMED) {
+            if (r.depositShortfall().signum() <= 0)
+                throw ApiException.conflict("Đặt bàn này không cần thu cọc.");
+            return;
+        }
         require(r, Reservation.Status.PENDING);
         if (!r.awaitingDeposit()) throw ApiException.conflict("Đặt bàn này không cần thu cọc.");
         if (depositNotRequested(r))
@@ -2031,6 +2125,23 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
     private void mailDepositLink(Reservation r, Payment link) {
         var zone = ZoneId.of(db.lock().getTimezone());
         var due = r.getDepositDueAt().atZone(zone);
+        if (r.getStatus() == Reservation.Status.CONFIRMED) {
+            mailer.send(
+                    r,
+                    "Vui lòng chuyển cọc bổ sung cho món đặt thêm",
+                    "Quý khách vừa đặt thêm món trước. Vui lòng chuyển cọc bổ sung "
+                            + ReservationMailer.money(r.depositShortfall())
+                            + " trước "
+                            + due.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                            + " ngày "
+                            + due.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                            + ". Lịch đặt bàn vẫn giữ nguyên; nếu chưa chuyển, món thêm sẽ được"
+                            + " tính vào hóa đơn khi quý khách dùng bữa.",
+                    "Thanh toán cọc bổ sung",
+                    link.getCheckoutUrl(),
+                    link.getQrCode());
+            return;
+        }
         mailer.send(
                 r,
                 "Đặt bàn đã được duyệt, vui lòng chuyển cọc",
@@ -2053,7 +2164,7 @@ public class ReservationWorkflowImpl implements ReservationWorkflow {
         String paid =
                 paidDeposit(r)
                         ? "Nhà hàng đã ghi nhận tiền cọc "
-                                + ReservationMailer.money(r.getDepositAmount())
+                                + ReservationMailer.money(r.depositReceived())
                                 + " và xác nhận lịch đặt bàn của quý khách. "
                         : "Nhà hàng đã xác nhận lịch đặt bàn của quý khách. ";
         return paid

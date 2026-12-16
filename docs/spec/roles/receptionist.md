@@ -55,7 +55,7 @@ Giao diện: mobile `restosphere-fe-mobile/src/app/reception/`. Mọi lệnh g�
 ### 3.5 Sửa (`edit`)
 **Điều kiện:** đơn PENDING hoặc CONFIRMED. Đơn CONFIRMED phải giữ ít nhất một bàn.
 **Thao tác:** sửa thông tin khách, giờ, số khách, khu, món đặt trước, bàn. Đổi giờ thì kiểm tra lại giờ mở cửa, ngày nghỉ, sức chứa.
-**Cọc:** đơn PENDING chưa trả cọc được tính lại số tiền và hạn cọc sau khi sửa; link payOS cũ bị hủy nếu số tiền đổi (lễ tân tạo link mới). Đơn đã trả cọc giữ nguyên số cọc. Đơn CONFIRMED không đổi được danh sách món đặt trước; đổi giờ chỉ khi mọi món còn WAITING.
+**Cọc:** đơn PENDING chưa trả cọc được tính lại số tiền và hạn cọc sau khi sửa; link payOS cũ bị hủy nếu số tiền đổi (lễ tân tạo link mới). Đơn đã trả cọc giữ nguyên số cọc. Đơn CONFIRMED chỉ thêm được món đặt trước (không bớt), đến trước giờ hẹn max(120 phút, `preorderLeadMinutes` + 30); thêm món thì cọc yêu cầu tăng theo, trang chi tiết hiện "Cọc yêu cầu / Đã nhận / Còn thiếu" và lễ tân thu phần còn thiếu bằng link payOS hoặc chuyển thu ngân (`deposit-link`, `deposit-cash`). Đổi giờ chỉ khi mọi món còn WAITING.
 
 ### 3.6 Gán bàn (`assign`)
 **Điều kiện:** đơn PENDING hoặc CONFIRMED; bàn cùng khu khách chọn (nếu có), khu đang mở, bàn không tạm ngưng; tổng ghế ≥ số khách; nhiều bàn thì mỗi bàn ít nhất 1 khách; không trùng lịch với đơn khác (tính cả khoảng đệm).

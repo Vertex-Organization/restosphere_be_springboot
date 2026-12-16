@@ -26,7 +26,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
-/** T2: editing a booking recalculates the deposit; a confirmed booking keeps its preorder. */
+/**
+ * T2: editing a booking recalculates the deposit; a confirmed booking keeps its preorder and owes a
+ * top-up for dishes added later.
+ */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 @Transactional
@@ -34,6 +37,7 @@ class ReservationEditRulesTests {
     @Autowired WorkspaceStore db;
     @Autowired WorkspaceService workspace;
     @Autowired ReservationWorkflow reservations;
+    @Autowired com.vertex.restosphere.service.PayosPayments payos;
     @MockitoSpyBean com.vertex.restosphere.service.impl.ReservationMailer mailer;
 
     Employee reception;
@@ -146,6 +150,16 @@ class ReservationEditRulesTests {
                 r);
     }
 
+    long history(Reservation r, String action) {
+        return db.query(
+                        AuditLog.class,
+                        "from AuditLog h where h.targetType='RESERVATION' and h.targetId=?1 and"
+                                + " h.action=?2",
+                        r.getId(),
+                        action)
+                .size();
+    }
+
     ReservationItem itemOf(Reservation r, MenuItem menu) {
         return items(r).stream()
                 .filter(i -> i.getMenuItem().getId().equals(menu.getId()))
@@ -253,15 +267,15 @@ class ReservationEditRulesTests {
     }
 
     @Test
-    void confirmedBookingMayAddDishesAndKeepsItsDeposit() {
+    void confirmedBookingMayAddDishesAndOwesATopUpForThem() {
         var r = confirmed(List.of(line(crab, 1)));
         var kept = itemOf(r, crab);
-        var deposit = r.getDepositAmount();
+        assertEquals(0, new BigDecimal("100000").compareTo(r.depositReceived()));
         var salad = dish("Goi", "30000");
 
         edit(r, r.getStartsAt(), List.of(line(crab, 3), line(salad, 1)));
 
-        assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
+        assertEquals(Reservation.Status.CONFIRMED, r.getStatus(), "the booking stays confirmed");
         assertEquals(3, items(r).size(), "kept line + extra crab + salad");
         assertEquals(kept.getId(), items(r).get(0).getId());
         var crabs =
@@ -270,15 +284,89 @@ class ReservationEditRulesTests {
                         .map(ReservationItem::getQuantity)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
         assertEquals(0, new BigDecimal("3").compareTo(crabs));
-        assertEquals(deposit, r.getDepositAmount(), "added dishes go on the bill");
+        // 100% of 3 crabs + 1 salad; the first 100 000 is already paid.
+        assertEquals(0, new BigDecimal("330000").compareTo(r.getDepositAmount()));
+        assertEquals(0, new BigDecimal("100000").compareTo(r.depositReceived()));
+        assertEquals(0, new BigDecimal("230000").compareTo(r.depositShortfall()));
+        assertNotNull(r.getDepositDueAt(), "the top-up has a due time");
+        assertEquals(1, history(r, "deposit-top-up"));
     }
 
     @Test
-    void confirmedBookingWithoutPreorderMayStartOne() {
+    void confirmedBookingWithoutPreorderMayStartOneAndOwesItsDeposit() {
         var r = confirmed(List.of());
         edit(r, r.getStartsAt(), List.of(line(soup, 2)));
         assertEquals(1, items(r).size());
-        assertNull(r.getDepositAmount());
+        assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
+        assertEquals(0, new BigDecimal("100000").compareTo(r.getDepositAmount()));
+        assertEquals(0, new BigDecimal("100000").compareTo(r.depositShortfall()));
+    }
+
+    @Test
+    void sameListOnAConfirmedBookingLeavesTheDepositAlone() {
+        var r = confirmed(List.of(line(crab, 1)));
+        edit(r, r.getStartsAt(), List.of(line(crab, 1)));
+        assertEquals(0, new BigDecimal("100000").compareTo(r.getDepositAmount()));
+        assertEquals(0, r.depositShortfall().signum());
+        assertEquals(0, history(r, "deposit-top-up"));
+    }
+
+    @Test
+    void topUpLinkAsksOnlyForTheShortfallAndPayingItSettlesTheDeposit() {
+        var r = confirmed(List.of(line(crab, 1)));
+        edit(r, r.getStartsAt(), List.of(line(crab, 2)));
+
+        workspace.command(id(reception), map("type", "deposit-link", "id", id(r)));
+
+        var link = r.livePayosPayment();
+        assertNotNull(link);
+        assertEquals(0, new BigDecimal("100000").compareTo(link.getAmount()));
+        payos.simulatePaid(link.getPayosOrderCode());
+
+        assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
+        assertEquals(0, r.depositShortfall().signum());
+        assertEquals(0, new BigDecimal("200000").compareTo(r.depositReceived()));
+        assertNull(r.livePayosPayment());
+        assertEquals(1, history(r, "deposit-top-up-paid"));
+        var done =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                workspace.command(
+                                        id(reception), map("type", "deposit-link", "id", id(r))));
+        assertTrue(done.getMessage().contains("không cần thu cọc"), done.getMessage());
+    }
+
+    @Test
+    void addingMoreDishesDropsTheOldTopUpLinkAndCashHandOver() {
+        var r = confirmed(List.of(line(crab, 1)));
+        edit(r, r.getStartsAt(), List.of(line(crab, 2)));
+        workspace.command(id(reception), map("type", "deposit-link", "id", id(r)));
+        var oldLink = r.livePayosPayment();
+        workspace.command(id(reception), map("type", "deposit-cash", "id", id(r)));
+        assertNotNull(r.getDepositCashRequestedAt());
+        assertEquals(Payment.Status.CANCELLED, oldLink.getStatus());
+
+        edit(r, r.getStartsAt(), List.of(line(crab, 2), line(soup, 1)));
+
+        assertNull(r.getDepositCashRequestedAt(), "the new amount needs a new hand-over");
+        assertEquals(0, new BigDecimal("150000").compareTo(r.depositShortfall()));
+    }
+
+    @Test
+    void anUnpaidTopUpPastItsDueTimeKeepsTheDishesAndWarnsReceptionOnce() {
+        var r = confirmed(List.of(line(crab, 1)));
+        edit(r, r.getStartsAt(), List.of(line(crab, 1), line(soup, 1)));
+        r.setDepositDueAt(Instant.now().minusSeconds(60));
+        db.flush();
+
+        reservations.expireNoShows();
+        reservations.expireNoShows();
+
+        assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
+        assertEquals(2, items(r).size(), "the added dish is kept and goes on the bill");
+        assertEquals(0, new BigDecimal("50000").compareTo(r.depositShortfall()));
+        assertEquals(1, history(r, "deposit-top-up-overdue"));
     }
 
     @Test

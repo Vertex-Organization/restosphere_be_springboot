@@ -273,8 +273,9 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         return outcome;
     }
 
-    // A deposit is whatever the reservation asks for, never the client's number: the cashier only
-    // says how it was paid. It lands on the reservation, not on a bill, until the guest checks in.
+    // A deposit is whatever the reservation still owes, never the client's number: the cashier
+    // only says how it was paid. It lands on the reservation, not on a bill, until the guest
+    // checks in.
     private Outcome createDeposit(
             UUID actorId,
             UUID reservationId,
@@ -301,8 +302,9 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
             return new Outcome(CashierPaymentResponse.from(p), false);
         }
         Reservation reservation = store.get(Reservation.class, reservationId.toString());
-        if (reservation.getStatus() != Reservation.Status.PENDING
-                || !reservation.awaitingDeposit()) {
+        // A PENDING booking pays its whole deposit; a CONFIRMED one only the top-up for dishes
+        // reception added after confirming.
+        if (!PayosLinks.owesDeposit(reservation)) {
             throw ApiException.conflict("Đặt bàn này không còn chờ thu cọc.");
         }
         if (method == Payment.Method.CASH && reservation.getDepositCashRequestedAt() == null) {
@@ -310,7 +312,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
             throw ApiException.conflict("Lễ tân chưa chuyển đặt bàn này sang thu ngân.");
         }
         CashierShift shift = shiftPolicy.forPayment(user.getId());
-        BigDecimal amount = reservation.getDepositAmount();
+        BigDecimal amount = reservation.depositShortfall();
         // The guest may not also pay the old QR: drop it before taking the money.
         payosLinks.cancelDepositLink(reservation, "Đã thu cọc tại quầy");
         Payment payment = new Payment();

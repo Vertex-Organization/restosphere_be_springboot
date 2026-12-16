@@ -194,9 +194,18 @@ class ReservationMailerTests {
         deposit.setReservation(r);
         deposit.setStatus(Payment.Status.COMPLETED);
         deposit.setPaidAt(Instant.now());
+        // The mail shows what was received, so the payment carries its amount (NOT NULL in DB).
+        deposit.setAmount(new BigDecimal("300000"));
         r.getPayments().add(deposit);
         var paid = ReservationMailer.render(r, settings, "Đã tiếp nhận", "Hẹn gặp", List.of());
         assertTrue(paid.text().contains("Đã cọc: 300.000đ"));
+        assertFalse(paid.text().contains("Cọc còn thiếu"));
+
+        // Dishes added after confirming raise the deposit: the mail shows the top-up still owed.
+        r.setDepositAmount(new BigDecimal("450000"));
+        var topUp = ReservationMailer.render(r, settings, "Đã tiếp nhận", "Hẹn gặp", List.of());
+        assertTrue(topUp.text().contains("Đã cọc: 300.000đ"));
+        assertTrue(topUp.text().contains("Cọc còn thiếu: 150.000đ"));
     }
 
     @Test

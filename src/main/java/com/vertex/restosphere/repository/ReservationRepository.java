@@ -20,12 +20,18 @@ public interface ReservationRepository
     @EntityGraph(attributePaths = "area")
     List<Reservation> findAll(Specification<Reservation> spec, Sort sort);
 
-    /** Reservations reception handed to the cashier for a cash deposit that is still unpaid. */
+    /**
+     * Reservations reception handed to the cashier for a cash deposit that is still owed: the whole
+     * deposit of a PENDING booking, or the top-up of a CONFIRMED one that added dishes.
+     */
     @Query(
-            "select r from Reservation r where r.status = com.vertex.restosphere.entity.Reservation.Status.PENDING"
+            "select r from Reservation r where r.status in"
+                    + " (com.vertex.restosphere.entity.Reservation.Status.PENDING,"
+                    + " com.vertex.restosphere.entity.Reservation.Status.CONFIRMED)"
                     + " and r.depositAmount is not null and r.depositCashRequestedAt is not null"
-                    + " and r.depositDueAt > :now and not exists (select 1 from Payment p where"
-                    + " p.reservation = r and p.status = com.vertex.restosphere.entity.Payment.Status.COMPLETED)"
+                    + " and r.depositDueAt > :now and (select coalesce(sum(p.amount), 0) from"
+                    + " Payment p where p.reservation = r and p.status ="
+                    + " com.vertex.restosphere.entity.Payment.Status.COMPLETED) < r.depositAmount"
                     + " order by r.depositCashRequestedAt")
     List<Reservation> findAwaitingCashDeposit(java.time.Instant now);
 

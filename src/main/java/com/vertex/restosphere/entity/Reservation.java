@@ -110,14 +110,32 @@ public class Reservation extends BaseEntity {
                 .orElse(null);
     }
 
+    /** True while nothing at all has been paid towards a required deposit. */
     public boolean awaitingDeposit() {
         return depositAmount != null
                 && payments.stream().noneMatch(p -> p.getStatus() == Payment.Status.COMPLETED);
     }
 
+    /** Deposit money received so far: every completed payment of the booking, top-ups included. */
+    public BigDecimal depositReceived() {
+        return payments.stream()
+                .filter(p -> p.getStatus() == Payment.Status.COMPLETED)
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /**
+     * What the guest still owes on the deposit: the whole amount before the first payment, or the
+     * top-up after dishes were added to a confirmed booking. Zero when nothing is owed.
+     */
+    public BigDecimal depositShortfall() {
+        if (depositAmount == null) return BigDecimal.ZERO;
+        return depositAmount.subtract(depositReceived()).max(BigDecimal.ZERO);
+    }
+
     /** The payOS link a guest can still pay, or null once the deposit is paid or no link exists. */
     public Payment livePayosPayment() {
-        if (!awaitingDeposit()) return null;
+        if (depositShortfall().signum() <= 0) return null;
         return payments.stream()
                 .filter(
                         p ->

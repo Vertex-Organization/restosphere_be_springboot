@@ -269,8 +269,10 @@ public class ReservationMailer {
         rows.add(new String[] {"Giờ", time});
         rows.add(new String[] {"Số khách", r.getGuestCount() + " khách"});
         rows.add(new String[] {"Khu vực", r.areaName()});
-        if (r.getDepositAmount() != null && !r.awaitingDeposit())
-            rows.add(new String[] {"Đã cọc", money(r.getDepositAmount())});
+        if (r.depositReceived().signum() > 0)
+            rows.add(new String[] {"Đã cọc", money(r.depositReceived())});
+        if (r.depositReceived().signum() > 0 && r.depositShortfall().signum() > 0)
+            rows.add(new String[] {"Cọc còn thiếu", money(r.depositShortfall())});
         var contact = contact(s);
         boolean customLogo = notBlank(s.getLogoUrl());
         String logo = customLogo ? s.getLogoUrl() : "cid:" + LOGO_CID;

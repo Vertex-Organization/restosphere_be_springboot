@@ -58,19 +58,28 @@ public class PayosLinks {
         return payments.save(payment);
     }
 
-    /** The live link of a deposit if one exists, otherwise a new one for the amount still due. */
+    /**
+     * The live link of a deposit if one exists, otherwise a new one for the amount still due: the
+     * whole deposit of a PENDING booking, or the top-up of a CONFIRMED one that added dishes.
+     */
     public Payment ensureDepositLink(Reservation reservation, Employee createdBy) {
         Payment live = reservation.livePayosPayment();
         if (live != null) return live;
-        if (reservation.getStatus() != Reservation.Status.PENDING
-                || !reservation.awaitingDeposit()) {
+        if (!owesDeposit(reservation)) {
             throw ApiException.conflict("Đặt bàn này không còn chờ thu cọc.");
         }
         Instant due = reservation.getDepositDueAt();
         if (due == null || !due.isAfter(Instant.now())) {
             throw ApiException.conflict("Đã quá hạn thu cọc của đặt bàn này.");
         }
-        return createForDeposit(reservation, reservation.getDepositAmount(), due, createdBy);
+        return createForDeposit(reservation, reservation.depositShortfall(), due, createdBy);
+    }
+
+    /** A booking still open before arrival that owes part or all of its deposit. */
+    public static boolean owesDeposit(Reservation reservation) {
+        return (reservation.getStatus() == Reservation.Status.PENDING
+                        || reservation.getStatus() == Reservation.Status.CONFIRMED)
+                && reservation.depositShortfall().signum() > 0;
     }
 
     /** Cancels the guest-payable link of a reservation that no longer needs a deposit. */

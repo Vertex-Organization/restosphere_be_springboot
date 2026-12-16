@@ -112,6 +112,58 @@ class CashierDepositApiIntegrationTests extends CashierApiTestBase {
         assertThat(this.<java.util.List<Object>>json(list, "$[*]")).isEmpty();
     }
 
+    // A confirmed booking that paid 100 000 and then added dishes worth 200 000 more.
+    private Reservation confirmedOwingTopUp() {
+        Reservation base = reservation(true);
+        Reservation r =
+                tx.execute(
+                        s -> {
+                            Reservation x = em.find(Reservation.class, base.getId());
+                            x.setStatus(Reservation.Status.CONFIRMED);
+                            x.setDepositAmount(new BigDecimal("300000"));
+                            return x;
+                        });
+        Payment first = new Payment();
+        first.setReservation(r);
+        first.setAmount(new BigDecimal("100000"));
+        first.setMethod(Payment.Method.PAYOS);
+        first.setStatus(Payment.Status.COMPLETED);
+        first.setPaidAt(Instant.now());
+        persist(first);
+        return r;
+    }
+
+    @Test
+    void cashierTakesOnlyTheTopUpOfAConfirmedBookingThatAddedDishes() throws Exception {
+        Reservation r = confirmedOwingTopUp();
+        openShift(cashierToken, 0);
+
+        String list = ok(call(HttpMethod.GET, "/deposits/pending", cashierToken, null));
+        String row = "$[?(@.reservationId=='%s')]".formatted(r.getId());
+        assertThat(this.<java.util.List<Number>>json(list, row + ".amount"))
+                .extracting(Number::longValue)
+                .containsExactly(200000L);
+        assertThat(this.<java.util.List<Boolean>>json(list, row + ".topUp")).containsExactly(true);
+
+        String body =
+                created(
+                        call(
+                                HttpMethod.POST,
+                                path(r, "cash"),
+                                cashierToken,
+                                cashJson(200000, "d1-topup")));
+
+        assertThat(this.<Number>json(body, "$.amount").longValue()).isEqualTo(200000L);
+        Reservation after = reload(r);
+        assertThat(after.getStatus()).isEqualTo(Reservation.Status.CONFIRMED);
+        assertThat(after.depositReceived()).isEqualByComparingTo("300000");
+        assertThat(after.depositShortfall()).isZero();
+        String again = ok(call(HttpMethod.GET, "/deposits/pending", cashierToken, null));
+        assertThat(this.<java.util.List<Object>>json(again, row)).isEmpty();
+        call(HttpMethod.POST, path(r, "cash"), cashierToken, cashJson(200000, "d1-topup-2"))
+                .andExpect(status().isConflict());
+    }
+
     @Test
     void cashDepositNeedsTheShortfallToBeCoveredAnOpenShiftAndTheHandOver() throws Exception {
         Reservation r = reservation(true);
