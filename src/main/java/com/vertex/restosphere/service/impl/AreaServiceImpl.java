@@ -20,6 +20,9 @@ public class AreaServiceImpl implements AreaService {
 
     private final AreaRepository areas;
     private final RestaurantTableRepository tables;
+    private final com.vertex.restosphere.service.RestaurantLock restaurantLock;
+
+    public static final int MAX_AREAS = 3;
 
     @Transactional(readOnly = true)
     @Override
@@ -31,11 +34,30 @@ public class AreaServiceImpl implements AreaService {
 
     @Override
     public AreaResponse create(AreaRequest req) {
+        restaurantLock.acquire();
         String name = req.name().trim();
         if (areas.existsByName(name)) {
             throw ApiException.conflict("Area name already exists");
         }
+        List<Area> existing = areas.findAll();
+        if (existing.size() >= MAX_AREAS)
+            throw ApiException.conflict("Tối đa " + MAX_AREAS + " khu vực.");
+        // Each area owns one physical zone (1–3), which sets its table capacity.
+        Integer zone =
+                java.util.stream.IntStream.rangeClosed(1, 3)
+                        .filter(
+                                candidate ->
+                                        existing.stream()
+                                                .noneMatch(
+                                                        a ->
+                                                                Integer.valueOf(candidate)
+                                                                        .equals(a.getFloorZone())))
+                        .boxed()
+                        .findFirst()
+                        .orElseThrow(
+                                () -> ApiException.conflict("Tối đa " + MAX_AREAS + " khu vực."));
         Area area = new Area();
+        area.setFloorZone(zone);
         area.setName(name);
         applyOptions(area, req);
         return AreaResponse.from(areas.save(area));
@@ -43,6 +65,7 @@ public class AreaServiceImpl implements AreaService {
 
     @Override
     public AreaResponse update(UUID id, AreaRequest req) {
+        restaurantLock.acquire();
         Area area = find(id);
         String name = req.name().trim();
         if (!name.equals(area.getName()) && areas.existsByName(name)) {
@@ -55,6 +78,7 @@ public class AreaServiceImpl implements AreaService {
 
     @Override
     public void delete(UUID id) {
+        restaurantLock.acquire();
         Area area = find(id);
         if (tables.existsByAreaId(id)) {
             throw ApiException.conflict("Area still has tables");

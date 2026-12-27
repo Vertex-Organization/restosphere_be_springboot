@@ -33,7 +33,10 @@ public class WaiterTableServiceImpl implements WaiterTableService {
 
     static final int LIST_HORIZON_HOURS = 24;
     private static final List<Reservation.Status> HOLDING =
-            List.of(Reservation.Status.CONFIRMED, Reservation.Status.ARRIVED);
+            List.of(
+                    Reservation.Status.PENDING,
+                    Reservation.Status.CONFIRMED,
+                    Reservation.Status.ARRIVED);
 
     private final WorkspaceStore db;
     private final TableMapper mapper;

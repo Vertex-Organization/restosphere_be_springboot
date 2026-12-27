@@ -4,6 +4,7 @@ import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.enums.TableStatus;
 import com.vertex.restosphere.dto.request.TableRequest;
 import com.vertex.restosphere.dto.response.ManagerTableResponse;
+import com.vertex.restosphere.dto.response.TablePlan;
 import com.vertex.restosphere.dto.response.TableResponse;
 import com.vertex.restosphere.entity.Area;
 import com.vertex.restosphere.entity.AuditLog;
@@ -51,6 +52,9 @@ public class TableServiceImpl implements TableService {
     private final CurrentUserService currentUser;
     private final AuditLogRepository auditLogs;
 
+    /** Legacy grid positions (floor_slot 0..11); tables beyond them have no slot. */
+    private static final int LEGACY_SLOTS = 12;
+
     // Khoa chung voi lenh workspace, roi hoi DB bang 2 cau exists thay vi tai het phien/lich dat.
     private void requireIdle(UUID id) {
         restaurantLock.acquire();
@@ -82,7 +86,9 @@ public class TableServiceImpl implements TableService {
                                         t.getCapacity(),
                                         t.getStatus(),
                                         sessionByTable.get(t.getId()),
-                                        reserved.contains(t.getId())))
+                                        reserved.contains(t.getId()),
+                                        t.getFloorSlot(),
+                                        TablePlan.of(t)))
                 .toList();
     }
 
@@ -106,6 +112,7 @@ public class TableServiceImpl implements TableService {
 
     @Override
     public TableResponse create(TableRequest req) {
+        restaurantLock.acquire();
         String code = req.code().trim();
         if (tables.existsByCode(code)) {
             throw ApiException.conflict("Table code already exists");
@@ -139,6 +146,10 @@ public class TableServiceImpl implements TableService {
                 && req.capacity() == table.getCapacity()
                 && status == table.getStatus()) {
             return TableResponse.from(table);
+        }
+        if (!area.getId().equals(table.getArea().getId())) {
+            table.setFloorSlot(firstFreeSlot(area));
+            clearPlan(table); // the editor places it again inside the new area
         }
         table.setCode(code);
         table.setArea(area);
@@ -182,8 +193,61 @@ public class TableServiceImpl implements TableService {
     private void apply(RestaurantTable table, String code, TableRequest req) {
         table.setCode(code);
         table.setCapacity(req.capacity());
-        table.setArea(
-                areas.findById(req.areaId()).orElseThrow(() -> ApiException.notFound("Area")));
+        Area area = areas.findById(req.areaId()).orElseThrow(() -> ApiException.notFound("Area"));
+        table.setArea(area);
+        table.setFloorSlot(firstFreeSlot(area));
+    }
+
+    /** First free legacy slot of the area, or null when all are taken. */
+    private Integer firstFreeSlot(Area area) {
+        List<RestaurantTable> existing = tables.findByAreaId(area.getId());
+        return java.util.stream.IntStream.range(0, LEGACY_SLOTS)
+                .filter(
+                        slot ->
+                                existing.stream()
+                                        .noneMatch(
+                                                t ->
+                                                        Integer.valueOf(slot)
+                                                                .equals(t.getFloorSlot())))
+                .boxed()
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Override
+    public TableResponse move(
+            UUID actorId, UUID id, com.vertex.restosphere.dto.request.TablePositionRequest req) {
+        restaurantLock.acquire();
+        currentUser.require(actorId, Role.MANAGER);
+        RestaurantTable table = find(id);
+        Area area = areas.findById(req.areaId()).orElseThrow(() -> ApiException.notFound("Area"));
+        if (req.floorSlot() < 0 || req.floorSlot() >= LEGACY_SLOTS) {
+            throw ApiException.conflict("Position is outside the physical zone");
+        }
+        List<RestaurantTable> destination = tables.findByAreaId(area.getId());
+        RestaurantTable occupant =
+                destination.stream()
+                        .filter(
+                                t ->
+                                        !t.getId().equals(id)
+                                                && req.floorSlot().equals(t.getFloorSlot()))
+                        .findFirst()
+                        .orElse(null);
+        if (occupant != null) {
+            if (table.getFloorSlot() == null)
+                throw ApiException.conflict("Source table has no position");
+            occupant.setArea(table.getArea());
+            occupant.setFloorSlot(table.getFloorSlot());
+        }
+        table.setArea(area);
+        table.setFloorSlot(req.floorSlot());
+        clearPlan(table);
+        return TableResponse.from(table);
+    }
+
+    private static void clearPlan(RestaurantTable table) {
+        table.setPlanX(null);
+        table.setPlanY(null);
     }
 
     private RestaurantTable find(UUID id) {

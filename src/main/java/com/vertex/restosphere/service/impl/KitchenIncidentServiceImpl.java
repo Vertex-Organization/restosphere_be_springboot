@@ -1,5 +1,6 @@
 package com.vertex.restosphere.service.impl;
 
+import com.vertex.restosphere.dto.response.ManagerIncidentResponse;
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.util.Values;
 import com.vertex.restosphere.dto.request.KitchenIncidentRequest;
@@ -116,7 +117,7 @@ public class KitchenIncidentServiceImpl implements KitchenIncidentService {
                         ? null
                         : new KitchenIncidentResponse.Response(
                                 i.getAssignee() == null ? null : i.getAssignee().getId(),
-                                i.getUpdatedAt(),
+                                ManagerIncidentResponse.repliedAt(i),
                                 i.getResolution());
         return new KitchenIncidentResponse(
                 i.getId(),

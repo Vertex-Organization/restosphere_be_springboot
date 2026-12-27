@@ -38,7 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CashierBillServiceImpl implements CashierBillService {
-    private static final Set<String> STATUSES = Set.of("UNPAID", "PAYMENT_REQUESTED", "PAID");
+    private static final Set<String> STATUSES = Set.of("UNPAID", "PAID");
 
     private final CurrentUserService currentUser;
     private final BillRepository bills;
@@ -48,6 +48,7 @@ public class CashierBillServiceImpl implements CashierBillService {
     private final RestaurantSettingsRepository settings;
     private final PayosGateway payos;
     private final BillingWorkflow billing;
+    private final CashierShiftPolicy shiftPolicy;
 
     @Transactional(readOnly = true)
     @Override
@@ -78,6 +79,7 @@ public class CashierBillServiceImpl implements CashierBillService {
                                         billing.received(b),
                                         billing.deposit(b),
                                         billing.outstanding(b),
+                                        billing.depositRefund(b),
                                         history.getOrDefault(b.getId(), List.of()),
                                         null,
                                         null))
@@ -105,6 +107,7 @@ public class CashierBillServiceImpl implements CashierBillService {
                 billing.received(bill),
                 billing.deposit(bill),
                 billing.outstanding(bill),
+                billing.depositRefund(bill),
                 history(List.of(billId)).getOrDefault(billId, List.of()),
                 items,
                 billPayments.stream().map(CashierPaymentResponse::from).toList());
@@ -186,6 +189,8 @@ public class CashierBillServiceImpl implements CashierBillService {
                 paid,
                 billing.outstanding(bill),
                 billing.deposit(bill),
+                billing.depositRefund(bill),
+                bill.getDepositSurplusMethod() == null ? null : bill.getDepositSurplusMethod().name(),
                 receiptPayments);
     }
 
@@ -217,7 +222,8 @@ public class CashierBillServiceImpl implements CashierBillService {
                         transfer,
                         "CARD",
                         false),
-                bank);
+                bank,
+                shiftPolicy.enabled());
     }
 
     private static BigDecimal paid(Collection<Payment> list) {

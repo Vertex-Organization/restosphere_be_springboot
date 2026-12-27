@@ -25,7 +25,40 @@ public record TableChangeRequestResponse(
         Instant requestedAt,
         UUID decidedBy,
         Instant decidedAt,
-        String decisionNote) {
+        String decisionNote,
+        boolean executed,
+        UUID billId,
+        String billCode) {
+
+    /** No approval was needed, so the change was carried out at once and no request exists. */
+    public static TableChangeRequestResponse done(
+            ApprovalRequest.Type type,
+            UUID sessionId,
+            UUID otherSessionId,
+            UUID targetTableId,
+            Integer guestCount,
+            List<SplitItemRequest> items,
+            SessionChangeResponse change) {
+        return new TableChangeRequestResponse(
+                null,
+                null,
+                type,
+                null,
+                sessionId,
+                otherSessionId,
+                targetTableId,
+                guestCount,
+                items,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                true,
+                change.billId(),
+                change.billCode());
+    }
 
     public static TableChangeRequestResponse from(ApprovalRequest r) {
         UUID other = null;
@@ -55,6 +88,9 @@ public record TableChangeRequestResponse(
                 r.getCreatedAt(),
                 r.getDecidedBy() == null ? null : r.getDecidedBy().getId(),
                 r.getDecidedAt(),
-                r.getDecisionNote());
+                r.getDecisionNote(),
+                false,
+                null,
+                null);
     }
 }

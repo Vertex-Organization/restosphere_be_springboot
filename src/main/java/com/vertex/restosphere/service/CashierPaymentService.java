@@ -28,7 +28,7 @@ public interface CashierPaymentService {
     Outcome cancelPayosLink(UUID actorId, UUID billId);
 
     /** Đóng hóa đơn 0đ đang chờ thanh toán như khi đã trả đủ, không tạo payment. */
-    CashierBillResponse closeZero(UUID actorId, UUID billId);
+    CashierBillResponse closeZero(UUID actorId, UUID billId, String surplus);
 
     /** Thu thủ công khi payOS lỗi: tạo thẳng COMPLETED, có quản lý xác nhận. */
     Outcome payManualTransfer(UUID actorId, UUID billId, CashierManualTransferRequest req);

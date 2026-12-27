@@ -22,7 +22,8 @@ public class OrderMapper {
             Bill bill,
             List<OrderItem> items,
             java.util.function.Function<OrderItem, List<AuditLog>> historyOf) {
-        var table = o.getSession().getTable();
+        // A merged bill's dishes are the bill's: they show under its representative table.
+        var table = bill.orderingSession(o.getSession()).getTable();
         return map(
                 "id",
                 id(o),
@@ -30,6 +31,8 @@ public class OrderMapper {
                 code("O", o),
                 "sessionId",
                 id(o.getSession()),
+                "billId",
+                id(bill),
                 "tableCode",
                 table.getCode(),
                 "area",
@@ -82,6 +85,9 @@ public class OrderMapper {
                 i.getQuantity(),
                 "note",
                 str(i.getNote()),
+                // A preorder line is never withdrawn outright; the app asks for a reason instead.
+                "preorder",
+                i.getPreorder() != null,
                 "status",
                 i.getStatus(),
                 "version",
@@ -100,10 +106,13 @@ public class OrderMapper {
                 id(i.getChef()),
                 "servedAt",
                 i.getServedAt(),
+                "servedBy",
+                id(i.getServedBy()),
+                // One column holds the reason; the status says who gave it (kitchen or waiter).
                 "rejectionReason",
-                i.getRejectionReason(),
+                i.getStatus() == OrderItem.Status.REJECTED ? i.getRejectionReason() : null,
                 "cancellationReason",
-                i.getRejectionReason(),
+                i.getStatus() == OrderItem.Status.REJECTED ? null : i.getRejectionReason(),
                 "history",
                 history.stream()
                         .map(
@@ -126,6 +135,8 @@ public class OrderMapper {
                 id(d),
                 "sessionId",
                 id(d.getOrder().getSession()),
+                "billId",
+                id(d.getOrder().getSession().getBill()),
                 "waiterId",
                 id(d.getOrder().getWaiter()),
                 "menuItemId",

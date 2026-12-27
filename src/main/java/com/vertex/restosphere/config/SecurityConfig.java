@@ -57,14 +57,28 @@ public class SecurityConfig {
                                         .requestMatchers(HttpMethod.GET, "/api/v1/menu/**")
                                         .permitAll()
                                         .requestMatchers(
+                                                HttpMethod.GET,
+                                                "/api/v1/storefront/banners",
+                                                "/api/v1/storefront/pages",
+                                                "/api/v1/storefront/pages/*",
+                                                "/api/v1/storefront/menu-meta",
+                                                "/api/v1/storefront/restaurant")
+                                        .permitAll()
+                                        .requestMatchers(
                                                 HttpMethod.GET, "/api/v1/reservations/settings")
                                         .permitAll()
                                         .requestMatchers(
                                                 HttpMethod.POST,
                                                 "/api/v1/reservations",
+                                                "/api/v1/reservations/availability",
                                                 "/api/v1/reservations/lookup",
                                                 "/api/v1/reservations/cancel",
                                                 "/api/v1/reservations/payment-status",
+                                                "/api/v1/reservations/change",
+                                                "/api/v1/reservations/change/otp",
+                                                "/api/v1/reservations/change/verify",
+                                                "/api/v1/reservations/change/cancel",
+                                                "/api/v1/reservations/search",
                                                 "/api/v1/customers/register")
                                         .permitAll()
                                         .requestMatchers(HttpMethod.POST, PAYOS_WEBHOOK)

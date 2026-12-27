@@ -156,7 +156,7 @@ class CashierTransactionReceiptApiIntegrationTests extends CashierApiTestBase {
         assertThat(this.<String>json(unpaid, "$.billCode")).isEqualTo(f.bill().getCode());
         assertThat(this.<String>json(unpaid, "$.tableCode")).isEqualTo(f.table().getCode());
         assertThat(this.<Integer>json(unpaid, "$.guests")).isEqualTo(2);
-        assertThat(this.<String>json(unpaid, "$.status")).isEqualTo("PAYMENT_REQUESTED");
+        assertThat(this.<String>json(unpaid, "$.status")).isEqualTo("UNPAID");
         assertThat(this.<String>json(unpaid, "$.waiter")).isEqualTo(waiter.getFullName());
         assertThat(this.<String>json(unpaid, "$.printedBy")).isEqualTo(cashier.getFullName());
         assertThat(this.<List<Object>>json(unpaid, "$.items")).hasSize(1);

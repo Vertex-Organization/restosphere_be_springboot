@@ -20,8 +20,7 @@ import org.hibernate.annotations.Check;
 @Check(
         constraints =
                 "amount > 0 and (tendered is null or tendered >= 0)"
-                        + " and (bill_id is not null or reservation_id is not null)"
-                        + " and (method = 'PAYOS' or cashier_shift_id is not null)")
+                        + " and (bill_id is not null or reservation_id is not null)")
 public class Payment extends BaseEntity {
     public enum Method {
         CASH,

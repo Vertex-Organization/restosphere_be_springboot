@@ -127,7 +127,9 @@ class ManagerTableApiIntegrationTests {
                                                 "seats",
                                                 "status",
                                                 "sessionId",
-                                                "hasActiveReservation"));
+                                                "hasActiveReservation",
+                                                "floorSlot",
+                                                "plan"));
 
         // Sap theo ten khu roi ma ban.
         List<String> codes = list.stream().map(t -> (String) t.get("code")).toList();
@@ -262,6 +264,66 @@ class ManagerTableApiIntegrationTests {
         assertThat(tables.findById(t.getId()).orElseThrow().getCapacity()).isEqualTo(4);
     }
 
+    @Test
+    void positionsSwapBusyTablesAndSurviveAreaRename() throws Exception {
+        RestaurantTable first = table("POS-1", areaA, TableStatus.OCCUPIED);
+        first.setFloorSlot(0);
+        persist(first);
+        openSession(first, TableSession.Status.OPEN);
+        RestaurantTable second = table("POS-2", areaB, TableStatus.CLEANING);
+        second.setFloorSlot(3);
+        persist(second);
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+                                        "/api/v1/tables/" + first.getId() + "/position")
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"areaId\":\"%s\",\"floorSlot\":3}"
+                                                .formatted(areaB.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.floorSlot").value(3))
+                .andExpect(jsonPath("$.status").value("OCCUPIED"));
+        assertThat(tables.findById(second.getId()).orElseThrow().getFloorSlot()).isZero();
+        mockMvc.perform(
+                        put("/api/v1/areas/" + areaB.getId())
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"name\":\"Renamed room\",\"sortOrder\":99}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.floorZone").value(2));
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(
+                                        "/api/v1/tables/" + first.getId() + "/position")
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"areaId\":\"%s\",\"floorSlot\":12}"
+                                                .formatted(areaB.getId())))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void areasAreLimitedToThree() throws Exception {
+        mockMvc.perform(
+                        post("/api/v1/areas")
+                                .header(HttpHeaders.AUTHORIZATION, token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"name\":\"Third\"}"))
+                .andExpect(status().isCreated());
+        try {
+            mockMvc.perform(
+                            post("/api/v1/areas")
+                                    .header(HttpHeaders.AUTHORIZATION, token)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"name\":\"Fourth\"}"))
+                    .andExpect(status().isConflict());
+        } finally {
+            tx.executeWithoutResult(
+                    s -> em.createQuery("delete from Area where name = 'Third'").executeUpdate());
+        }
+    }
+
     private static Map<String, Object> byCode(List<Map<String, Object>> list, String code) {
         return list.stream().filter(t -> code.equals(t.get("code"))).findFirst().orElseThrow();
     }
@@ -275,6 +337,7 @@ class ManagerTableApiIntegrationTests {
     private static Area area(String name) {
         Area a = new Area();
         a.setName(name);
+        a.setFloorZone(name.endsWith("A") ? 1 : 2);
         return a;
     }
 

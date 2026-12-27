@@ -1,5 +1,6 @@
 package com.vertex.restosphere.mapper;
 
+import com.vertex.restosphere.dto.response.ManagerIncidentResponse;
 import static com.vertex.restosphere.common.util.Values.code;
 import static com.vertex.restosphere.common.util.Values.id;
 import static com.vertex.restosphere.common.util.Values.map;
@@ -49,7 +50,7 @@ public class IncidentMapper {
                                 "by",
                                 id(i.getAssignee()),
                                 "at",
-                                i.getUpdatedAt(),
+                                ManagerIncidentResponse.repliedAt(i),
                                 "text",
                                 i.getResolution()));
     }

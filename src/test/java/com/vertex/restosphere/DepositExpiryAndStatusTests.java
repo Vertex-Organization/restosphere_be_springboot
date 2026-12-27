@@ -81,11 +81,15 @@ class DepositExpiryAndStatusTests {
                                 id(area),
                                 "items",
                                 List.of(map("dishId", id(menu), "quantity", 1))));
-        return db.query(
-                        Reservation.class,
-                        "from Reservation r where r.code = ?1",
-                        view.get("code").toString())
-                .getFirst();
+        var r =
+                db.query(
+                                Reservation.class,
+                                "from Reservation r where r.code = ?1",
+                                view.get("code").toString())
+                        .getFirst();
+        // Web deposits are asked for when reception approves the booking.
+        reservations.command("confirm", map("id", id(r)), null);
+        return r;
     }
 
     void expire(Reservation r) {
@@ -173,6 +177,22 @@ class DepositExpiryAndStatusTests {
         assertThrows(
                 ApiException.class,
                 () -> queries.refresh(user(Role.KITCHEN).getId(), link.getId()));
+    }
+
+    @Test
+    void reconcileSettlesPaidLinksWithoutAWebhookAndLeavesUnpaidOnesWaiting() {
+        var paid = booking("0908100007");
+        var waiting = booking("0908100008");
+        var paidLink = paid.livePayosPayment();
+        var waitingLink = waiting.livePayosPayment();
+        ((FakePayosGateway) gateway).markPaid(paidLink.getPayosOrderCode());
+
+        assertTrue(payosPayments.reconcilePending() >= 1);
+
+        assertEquals(Payment.Status.COMPLETED, paidLink.getStatus());
+        assertEquals(Reservation.Status.CONFIRMED, paid.getStatus());
+        assertEquals(Payment.Status.PENDING, waitingLink.getStatus());
+        assertEquals(0, payosPayments.reconcilePending(), "nothing new to settle the second time");
     }
 
     @Test

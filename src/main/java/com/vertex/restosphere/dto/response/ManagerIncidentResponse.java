@@ -29,6 +29,11 @@ public record ManagerIncidentResponse(
 
     public record Reply(UUID by, Instant at, String text) {}
 
+    /** When the answer was given; closing the incident afterwards does not move it. */
+    public static Instant repliedAt(Incident i) {
+        return i.getResolvedAt() != null ? i.getResolvedAt() : i.getUpdatedAt();
+    }
+
     public static String code(Incident i) {
         return Values.code("I", i);
     }
@@ -62,6 +67,6 @@ public record ManagerIncidentResponse(
                 i.getCreatedAt(),
                 i.getResolution() == null
                         ? null
-                        : new Reply(assigneeId, i.getUpdatedAt(), i.getResolution()));
+                        : new Reply(assigneeId, repliedAt(i), i.getResolution()));
     }
 }

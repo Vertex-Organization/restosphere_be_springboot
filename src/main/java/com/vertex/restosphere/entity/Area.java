@@ -25,4 +25,20 @@ public class Area extends BaseEntity {
     @ColumnDefault("0")
     @Column(nullable = false)
     private int sortOrder = 0;
+
+    @Column(unique = true)
+    private Integer floorZone;
+
+    // Region on the floor image in percent (top-left, size); null = legacy zone frame.
+    @Column(name = "plan_x")
+    private Double planX;
+
+    @Column(name = "plan_y")
+    private Double planY;
+
+    @Column(name = "plan_w")
+    private Double planW;
+
+    @Column(name = "plan_h")
+    private Double planH;
 }

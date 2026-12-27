@@ -34,20 +34,16 @@ class CashierBillApiIntegrationTests extends CashierApiTestBase {
         assertThat(
                         this.<List<String>>json(
                                 all, "$[?(@.id=='%s')].status".formatted(f.bill().getId())))
-                .containsExactly("PAYMENT_REQUESTED");
+                .containsExactly("UNPAID");
 
-        String requested =
-                ok(call(HttpMethod.GET, "/bills?status=PAYMENT_REQUESTED", cashierToken, null));
-        assertThat(
-                        this.<List<Object>>json(
-                                requested, "$[?(@.id=='%s')]".formatted(f.bill().getId())))
-                .hasSize(1);
         String paid = ok(call(HttpMethod.GET, "/bills?status=PAID", cashierToken, null));
         assertThat(this.<List<Object>>json(paid, "$[?(@.id=='%s')]".formatted(f.bill().getId())))
                 .isEmpty();
         String unpaid = ok(call(HttpMethod.GET, "/bills?status=UNPAID", cashierToken, null));
         assertThat(this.<List<Object>>json(unpaid, "$[?(@.id=='%s')]".formatted(f.bill().getId())))
-                .isEmpty();
+                .hasSize(1);
+        call(HttpMethod.GET, "/bills?status=PAYMENT_REQUESTED", cashierToken, null)
+                .andExpect(status().isBadRequest());
         call(HttpMethod.GET, "/bills?status=BOGUS", cashierToken, null)
                 .andExpect(status().isBadRequest());
 
@@ -64,7 +60,7 @@ class CashierBillApiIntegrationTests extends CashierApiTestBase {
         String body = ok(call(HttpMethod.GET, "/bills/" + f.bill().getId(), cashierToken, null));
         assertThat(revision()).isEqualTo(before);
         assertThat(this.<String>json(body, "$.id")).isEqualTo(f.bill().getId().toString());
-        assertThat(this.<String>json(body, "$.status")).isEqualTo("PAYMENT_REQUESTED");
+        assertThat(this.<String>json(body, "$.status")).isEqualTo("UNPAID");
         assertThat(this.<Number>json(body, "$.version").longValue())
                 .isEqualTo(f.bill().getVersion());
         assertThat(this.<Number>json(body, "$.totals.subtotal").longValue()).isEqualTo(100000L);

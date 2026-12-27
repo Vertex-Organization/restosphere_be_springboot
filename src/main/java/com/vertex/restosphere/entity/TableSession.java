@@ -26,6 +26,7 @@ public class TableSession extends BaseEntity {
 
     public enum Status {
         OPEN,
+        // Not used since T16: waiters no longer request payment. Kept for the DB CHECK constraint.
         PAYMENT_REQUESTED,
         CLOSED
     }

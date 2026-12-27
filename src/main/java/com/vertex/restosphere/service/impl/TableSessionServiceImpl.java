@@ -26,12 +26,24 @@ public class TableSessionServiceImpl implements TableSessionService {
     private final PendingTableChanges pending;
 
     @Override
-    public SessionChangeResponse merge(UUID actorId, UUID targetSessionId, UUID sourceSessionId) {
-        Employee user = currentUser.require(actorId, Role.ADMIN);
+    public SessionChangeResponse merge(
+            UUID actorId, UUID targetSessionId, UUID sourceSessionId, UUID representativeTableId) {
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.WAITER);
         restaurantLock.acquire();
-        var plan = changes.checkMerge(user, targetSessionId, sourceSessionId);
+        pending.requireNone(targetSessionId, sourceSessionId);
+        var plan =
+                changes.checkMerge(user, targetSessionId, sourceSessionId, representativeTableId);
         SessionChangeResponse result = changes.merge(plan);
         writes.commit(user, "merge-sessions");
+        return result;
+    }
+
+    @Override
+    public SessionChangeResponse changeRepresentative(UUID actorId, UUID sessionId, UUID tableId) {
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.WAITER);
+        restaurantLock.acquire();
+        SessionChangeResponse result = changes.changeRepresentative(user, sessionId, tableId);
+        writes.commit(user, "change-representative-table");
         return result;
     }
 
@@ -42,8 +54,9 @@ public class TableSessionServiceImpl implements TableSessionService {
             UUID targetTableId,
             List<SplitItemRequest> items,
             int guestCount) {
-        Employee user = currentUser.require(actorId, Role.ADMIN);
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.WAITER);
         restaurantLock.acquire();
+        pending.requireNone(sessionId);
         var plan = changes.checkSplit(user, sessionId, targetTableId, items, guestCount);
         SessionChangeResponse result = changes.split(plan);
         writes.commit(user, "split-session");

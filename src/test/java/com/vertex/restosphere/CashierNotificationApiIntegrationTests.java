@@ -137,9 +137,10 @@ class CashierNotificationApiIntegrationTests extends CashierApiTestBase {
         assertThat(this.<String>json(body, "$.id")).isEqualTo(cashier.getId().toString());
         assertThat(this.<String>json(body, "$.username")).isEqualTo(cashier.getEmail());
         assertThat(this.<String>json(body, "$.role")).isEqualTo("CASHIER");
-        assertThat(this.<Integer>json(body, "$.discountLimitPercent")).isEqualTo(10);
+        assertThat(this.<Integer>json(body, "$.discountLimitPercent")).isZero();
         assertThat(this.<List<String>>json(body, "$.permissions"))
-                .contains("bills.view", "payments.create", "shifts.manage");
+                .contains("bills.view", "payments.create", "shifts.manage", "discounts.request")
+                .doesNotContain("discounts.apply");
         assertThat(this.<String>json(body, "$.shift")).isEmpty();
     }
 }

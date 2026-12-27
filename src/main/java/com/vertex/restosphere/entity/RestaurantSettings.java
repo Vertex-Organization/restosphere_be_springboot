@@ -23,11 +23,24 @@ public class RestaurantSettings extends BaseEntity {
     private String email;
     private String description;
     private String openingHours;
+
+    /** Hours per weekday, see OpeningHours; null = openingHours applies to every day. */
+    @Column(length = 255)
+    private String weeklyHours;
+
     private String facebook;
     private String instagram;
     private String tiktok;
     private String logoUrl;
     private String coverUrl;
+
+    /** Footer bubble images of the guest site, one URL per line (at most 6). */
+    @Column(length = 2000)
+    private String bubbleImageUrls;
+
+    @Column(length = 500)
+    private String floorPlanUrl;
+
     private boolean emailNotifications = true;
     private long revision;
 
@@ -76,7 +89,15 @@ public class RestaurantSettings extends BaseEntity {
     private int bookingWindowDays = 7;
 
     @Column(nullable = false)
-    private int depositRatePercent = 50;
+    private int depositRatePercent = 100;
+
+    @ColumnDefault("30")
+    @Column(nullable = false)
+    private int preorderLeadMinutes = 30;
+
+    @ColumnDefault("60")
+    @Column(nullable = false)
+    private int earlyCheckInMinutes = 60;
 
     @Column(nullable = false)
     private int groupGuestThreshold = 20;

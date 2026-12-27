@@ -5,6 +5,7 @@ import com.vertex.restosphere.dto.request.MenuCategoryRequest;
 import com.vertex.restosphere.dto.request.MenuItemRequest;
 import com.vertex.restosphere.dto.response.MenuCategoryResponse;
 import com.vertex.restosphere.dto.response.MenuItemResponse;
+import com.vertex.restosphere.dto.response.MenuPreorderImpactResponse;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,6 +26,8 @@ public interface MenuService {
     MenuItemResponse updateItem(UUID actorId, UUID id, MenuItemRequest req);
 
     MenuItemResponse updateItemStatus(UUID id, MenuItemStatus status);
+
+    MenuPreorderImpactResponse preorderImpact(UUID id);
 
     void deleteItem(UUID actorId, UUID id);
 }

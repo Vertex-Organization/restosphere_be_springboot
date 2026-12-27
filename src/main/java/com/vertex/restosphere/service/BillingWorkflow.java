@@ -29,6 +29,9 @@ public interface BillingWorkflow {
 
     BigDecimal outstanding(Bill b);
 
+    /** Deposit paid beyond the bill total: money the restaurant owes back (never auto-refunded). */
+    BigDecimal depositRefund(Bill b);
+
     /** Báo xung đột khi phiên bản hóa đơn client giữ đã cũ. */
     void requireVersion(Bill b, long version);
 

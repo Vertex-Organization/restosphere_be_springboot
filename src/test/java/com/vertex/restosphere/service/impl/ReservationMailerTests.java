@@ -36,6 +36,45 @@ class ReservationMailerTests {
     }
 
     @Test
+    void welcomeEmailListsMemberCodesTheMemberCanUse() {
+        var settings = new RestaurantSettings();
+        settings.setName("Sea's Crown");
+        var c = new com.vertex.restosphere.entity.Customer();
+        c.setFullName("Mai");
+        c.setPhone("0901234567");
+        var percent =
+                new com.vertex.restosphere.dto.response.MemberOfferResponse(
+                        "THANHVIEN10",
+                        com.vertex.restosphere.common.enums.DiscountMode.PERCENT,
+                        new BigDecimal("10.00"),
+                        new BigDecimal("300000"),
+                        new BigDecimal("50000"),
+                        Instant.parse("2026-12-31T17:00:00Z"));
+        var amount =
+                new com.vertex.restosphere.dto.response.MemberOfferResponse(
+                        "GIAM50K",
+                        com.vertex.restosphere.common.enums.DiscountMode.AMOUNT,
+                        new BigDecimal("50000"),
+                        BigDecimal.ZERO,
+                        null,
+                        Instant.parse("2027-01-15T17:00:00Z"));
+
+        var mail = ReservationMailer.renderWelcome(c, settings, List.of(percent, amount));
+
+        assertTrue(
+                mail.text()
+                        .contains(
+                                "Mã THANHVIEN10: Giảm 10% (tối đa 50.000đ) cho hóa đơn từ"
+                                        + " 300.000đ, hạn đến 31/12/2026"),
+                mail.text());
+        assertTrue(mail.text().contains("Mã GIAM50K: Giảm 50.000đ, hạn đến 15/01/2027"));
+        assertTrue(mail.html().contains("thu ngân"), "tells the member how to use the code");
+        assertFalse(
+                ReservationMailer.renderWelcome(c, settings).html().contains("thu ngân"),
+                "no code wording without codes");
+    }
+
+    @Test
     void rendersDetailsInRestaurantTimezoneAndEscapesHtml() {
         var settings = new RestaurantSettings();
         settings.setName("Sea's Crown");
@@ -155,8 +194,49 @@ class ReservationMailerTests {
         deposit.setReservation(r);
         deposit.setStatus(Payment.Status.COMPLETED);
         deposit.setPaidAt(Instant.now());
+        // The mail shows what was received, so the payment carries its amount (NOT NULL in DB).
+        deposit.setAmount(new BigDecimal("300000"));
         r.getPayments().add(deposit);
         var paid = ReservationMailer.render(r, settings, "Đã tiếp nhận", "Hẹn gặp", List.of());
         assertTrue(paid.text().contains("Đã cọc: 300.000đ"));
+        assertFalse(paid.text().contains("Cọc còn thiếu"));
+
+        // Dishes added after confirming raise the deposit: the mail shows the top-up still owed.
+        r.setDepositAmount(new BigDecimal("450000"));
+        var topUp = ReservationMailer.render(r, settings, "Đã tiếp nhận", "Hẹn gặp", List.of());
+        assertTrue(topUp.text().contains("Đã cọc: 300.000đ"));
+        assertTrue(topUp.text().contains("Cọc còn thiếu: 150.000đ"));
+    }
+
+    @Test
+    void depositRequestCarriesOnePayButton() {
+        var settings = new RestaurantSettings();
+        settings.setName("Sea's Crown");
+        var r = new Reservation();
+        r.setCode("RS-211126-006");
+        r.setCustomerName("An");
+        r.setStartsAt(Instant.parse("2026-11-22T05:00:00Z"));
+        r.setGuestCount(2);
+        String url = "https://pay.payos.vn/web/abc?x=1&y=2";
+
+        var mail =
+                ReservationMailer.render(
+                        r,
+                        settings,
+                        "Đã duyệt",
+                        "Vui lòng chuyển cọc",
+                        List.of(),
+                        "Thanh toán cọc",
+                        url,
+                        "00020101021238570010A000000727");
+
+        assertTrue(mail.html().contains("href=\"https://pay.payos.vn/web/abc?x=1&amp;y=2\""));
+        assertTrue(mail.html().contains(">Thanh toán cọc</a>"));
+        assertTrue(mail.text().contains("Thanh toán cọc: " + url));
+        assertTrue(mail.html().contains("src=\"cid:deposit-qr\""));
+        assertNotNull(mail.qrPng());
+        assertEquals((byte) 0x89, mail.qrPng()[0], "a PNG image");
+        var plain = ReservationMailer.render(r, settings, "Đã nhận", "Cảm ơn", List.of());
+        assertFalse(plain.html().contains("</a>"));
     }
 }

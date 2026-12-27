@@ -91,6 +91,57 @@ public class Bill extends BaseEntity {
 
     private Instant paidAt;
 
+    public enum SurplusMethod {
+        REFUND_CASH,
+        VOLUNTARY
+    }
+
+    /** How a deposit bigger than the bill was settled; null when there was no surplus. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private SurplusMethod depositSurplusMethod;
+
+    @Column(precision = 14, scale = 0)
+    private BigDecimal depositSurplusAmount;
+
+    /** The shift whose drawer paid a cash refund, so that shift's expected cash drops. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "deposit_surplus_shift_id")
+    private CashierShift depositSurplusShift;
+
+    /**
+     * The table a merged bill is shown as, and where dishes ordered for the bill go. Null means
+     * the earliest session; see {@link #representative()}.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "representative_session_id")
+    private TableSession representativeSession;
+
+    /** The representative session if it still belongs to the bill, else the earliest one. */
+    public TableSession representative() {
+        if (representativeSession != null
+                && sessions.stream()
+                        .anyMatch(s -> s.getId().equals(representativeSession.getId()))) {
+            return representativeSession;
+        }
+        return primarySession();
+    }
+
+    /** Whether {@code session} stands for the bill: true for a bill of one table. */
+    public boolean isRepresentedBy(TableSession session) {
+        return sessions.size() < 2 || representative().getId().equals(session.getId());
+    }
+
+    /** Where dishes ordered at {@code session} go: the representative of a merged bill. */
+    public TableSession orderingSession(TableSession session) {
+        return isRepresentedBy(session) ? session : representative();
+    }
+
+    /** Table code the kitchen and staff see for dishes ordered at {@code session}. */
+    public String representativeCode(TableSession session) {
+        return orderingSession(session).getTable().getCode();
+    }
+
     /** The earliest session stands for the bill wherever one table or waiter is shown. */
     public TableSession primarySession() {
         return sessions.stream()
@@ -107,12 +158,5 @@ public class Bill extends BaseEntity {
 
     public int guestCount() {
         return sessions.stream().mapToInt(TableSession::getGuestCount).sum();
-    }
-
-    /** Payable only once every table of the bill has asked for the check. */
-    public boolean awaitingPayment() {
-        return !sessions.isEmpty()
-                && sessions.stream()
-                        .allMatch(s -> s.getStatus() == TableSession.Status.PAYMENT_REQUESTED);
     }
 }

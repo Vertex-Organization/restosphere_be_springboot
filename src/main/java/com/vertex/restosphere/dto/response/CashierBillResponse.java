@@ -26,6 +26,8 @@ public record CashierBillResponse(
         BigDecimal remaining,
         BigDecimal deposit,
         BigDecimal outstanding,
+        BigDecimal depositRefund,
+        String depositSurplusMethod,
         String tableCode,
         String area,
         int guests,
@@ -53,7 +55,7 @@ public record CashierBillResponse(
         if (b.getStatus() == Bill.Status.PAID) {
             return "PAID";
         }
-        return b.awaitingPayment() ? "PAYMENT_REQUESTED" : "UNPAID";
+        return "UNPAID";
     }
 
     public static CashierBillResponse from(
@@ -61,6 +63,7 @@ public record CashierBillResponse(
             BigDecimal paid,
             BigDecimal deposit,
             BigDecimal outstanding,
+            BigDecimal depositRefund,
             List<Event> history,
             List<CashierItemResponse> items,
             List<CashierPaymentResponse> payments) {
@@ -96,6 +99,8 @@ public record CashierBillResponse(
                 outstanding,
                 deposit,
                 outstanding,
+                depositRefund,
+                b.getDepositSurplusMethod() == null ? null : b.getDepositSurplusMethod().name(),
                 b.tableCodes(),
                 table.getArea().getName(),
                 b.guestCount(),

@@ -23,6 +23,12 @@ public class BillMapper {
                 b.getCode(),
                 "sessionId",
                 id(b.primarySession()),
+                "representativeSessionId",
+                id(b.representative()),
+                "representativeTableId",
+                id(b.representative().getTable()),
+                "tableCount",
+                b.getSessions().size(),
                 "status",
                 status(b),
                 "version",
@@ -113,7 +119,7 @@ public class BillMapper {
         if (b.getStatus() == Bill.Status.PAID) {
             return "PAID";
         }
-        return b.awaitingPayment() ? "PAYMENT_REQUESTED" : "UNPAID";
+        return "UNPAID";
     }
 
     private static Map<String, Object> discount(Bill b) {

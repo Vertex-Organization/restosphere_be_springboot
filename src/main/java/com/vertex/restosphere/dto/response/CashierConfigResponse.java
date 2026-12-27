@@ -9,6 +9,8 @@ public record CashierConfigResponse(
         BigDecimal serviceChargeRate,
         BigDecimal taxRate,
         Map<String, Boolean> methods,
-        Bank bank) {
+        Bank bank,
+        // False while cashier shifts are turned off (app.cashier.shifts-enabled): hide the shift UI.
+        boolean shiftsEnabled) {
     public record Bank(String bankName, String bin, String accountNumber, String accountName) {}
 }

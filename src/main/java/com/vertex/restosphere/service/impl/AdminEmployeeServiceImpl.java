@@ -64,6 +64,14 @@ public class AdminEmployeeServiceImpl implements AdminEmployeeService {
         if (target.isEnabled() == enable) {
             return AdminEmployeeResponse.from(target);
         }
+        if (!enable
+                && target.getRole() == Role.WAITER
+                && tableSessions.existsByWaiterIdAndStatusNot(
+                        targetId, TableSession.Status.CLOSED)) {
+            throw ApiException.conflict(
+                    "Không thể khóa tài khoản: nhân viên phục vụ này đang phụ trách bàn."
+                            + " Hãy chuyển hoặc đóng các bàn trước.");
+        }
         target.setEnabled(enable);
         if (!enable
                 && target.getRole() == Role.ADMIN

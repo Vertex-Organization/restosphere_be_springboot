@@ -3,6 +3,7 @@ package com.vertex.restosphere.controller;
 import com.vertex.restosphere.config.OpenApiConfig;
 import com.vertex.restosphere.dto.request.MergeSessionsRequest;
 import com.vertex.restosphere.dto.request.MoveSessionRequest;
+import com.vertex.restosphere.dto.request.RepresentativeTableRequest;
 import com.vertex.restosphere.dto.request.SplitSessionRequest;
 import com.vertex.restosphere.dto.response.SessionChangeResponse;
 import com.vertex.restosphere.security.CurrentUserService;
@@ -37,7 +38,20 @@ public class TableSessionController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID sessionId,
             @Valid @RequestBody MergeSessionsRequest req) {
-        return service.merge(CurrentUserService.idOf(jwt), sessionId, req.sourceSessionId());
+        return service.merge(
+                CurrentUserService.idOf(jwt),
+                sessionId,
+                req.sourceSessionId(),
+                req.representativeTableId());
+    }
+
+    /** Đổi bàn đại diện của hóa đơn ghép; không cần duyệt. */
+    @PostMapping("/representative")
+    public SessionChangeResponse representative(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID sessionId,
+            @Valid @RequestBody RepresentativeTableRequest req) {
+        return service.changeRepresentative(CurrentUserService.idOf(jwt), sessionId, req.tableId());
     }
 
     @PostMapping("/move")

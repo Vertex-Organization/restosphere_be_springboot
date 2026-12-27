@@ -20,7 +20,9 @@ public record SystemSettingsRequest(
         @NotNull @Valid Billing billing,
         @NotNull String timezone,
         @NotNull String currency,
-        @NotNull Boolean emailNotifications) {
+        @NotNull Boolean emailNotifications,
+        @Min(10) @Max(180) Integer preorderLeadMinutes,
+        @Min(0) @Max(180) Integer earlyCheckInMinutes) {
 
     public record Billing(
             @NotNull @DecimalMin("0") @DecimalMax("30") @Digits(integer = 3, fraction = 2)

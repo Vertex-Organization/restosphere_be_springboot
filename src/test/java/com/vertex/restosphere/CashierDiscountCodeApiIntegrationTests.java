@@ -222,15 +222,89 @@ class CashierDiscountCodeApiIntegrationTests extends CashierApiTestBase {
         assertThat(conflict(f, second.getCode(), null)).contains("đã áp mã giảm giá");
         assertThat(reloadBill(f).getDiscountCode().getId()).isEqualTo(first.getId());
 
+        // A manager-approved discount already on the bill (cashiers can no longer grant one).
         Fixture manual = billFixture();
-        ok(
-                call(
-                        HttpMethod.PUT,
-                        "/bills/" + manual.bill().getId() + "/discount",
-                        cashierToken,
-                        "{\"billVersion\":%d,\"discount\":{\"mode\":\"AMOUNT\",\"value\":1000,\"reason\":\"khach quen\"}}"
-                                .formatted(version(manual))));
+        tx.executeWithoutResult(
+                s -> {
+                    Bill b = em.find(Bill.class, manual.bill().getId());
+                    b.setDiscountMode(DiscountMode.AMOUNT);
+                    b.setDiscountValue(new BigDecimal("1000"));
+                });
         assertThat(conflict(manual, second.getCode(), null)).contains("giảm giá khác");
+    }
+
+    @Test
+    void aMemberCannotUseTheSameCodeOnTwoOpenBills() throws Exception {
+        DiscountCode c = code("T", DiscountMode.PERCENT, "10");
+        c.setMemberOnly(true);
+        c = persist(c);
+        String phone = phone();
+        member(phone, true);
+        Fixture first = billFixture();
+        Fixture second = billFixture();
+        ok(call(HttpMethod.POST, path(first), cashierToken, body(c.getCode(), phone, first)));
+
+        assertThat(conflict(second, c.getCode(), phone)).contains("đang nằm trên một hóa đơn khác");
+        assertThat(reloadBill(second).getDiscountCode()).isNull();
+
+        // Releasing the first bill's discount frees the code for the second bill.
+        tx.executeWithoutResult(
+                s -> {
+                    Bill b = em.find(Bill.class, first.bill().getId());
+                    b.setDiscountCode(null);
+                    b.setDiscountCustomer(null);
+                    b.setDiscountMode(null);
+                    b.setDiscountValue(null);
+                });
+        ok(call(HttpMethod.POST, path(second), cashierToken, body(c.getCode(), phone, second)));
+    }
+
+    @Test
+    void afterTheFirstBillIsPaidTheMemberCannotUseTheCodeAgainButPaymentNeverFails()
+            throws Exception {
+        DiscountCode c = code("Z", DiscountMode.PERCENT, "10");
+        c.setMemberOnly(true);
+        c = persist(c);
+        String phone = phone();
+        member(phone, true);
+        Fixture first = billFixture();
+        Fixture second = billFixture();
+        openShift(cashierToken, 0);
+        ok(call(HttpMethod.POST, path(first), cashierToken, body(c.getCode(), phone, first)));
+        conflict(second, c.getCode(), phone);
+
+        payRemaining(first, "dc-pay-" + UUID.randomUUID());
+
+        assertThat(reload(c).getUsedCount()).isEqualTo(1);
+        assertThat(conflict(second, c.getCode(), phone)).contains("đã dùng mã giảm giá này rồi");
+        payRemaining(second, "dc-pay-" + UUID.randomUUID());
+    }
+
+    @Test
+    void usedPlusCodesSittingOnOpenBillsCannotExceedTheUsageLimit() throws Exception {
+        DiscountCode c = code("L", DiscountMode.PERCENT, "10");
+        c.setUsageLimit(2);
+        c.setUsedCount(1);
+        c = persist(c);
+        Fixture first = billFixture();
+        Fixture second = billFixture();
+        ok(call(HttpMethod.POST, path(first), cashierToken, body(c.getCode(), null, first)));
+
+        assertThat(conflict(second, c.getCode(), null)).contains("hết lượt sử dụng");
+        assertThat(reloadBill(second).getDiscountCode()).isNull();
+    }
+
+    @Test
+    void aCodeStaysUsableOnABillThatIsAlreadyPaidElsewhere() throws Exception {
+        DiscountCode c = code("N", DiscountMode.PERCENT, "10");
+        c.setUsageLimit(5);
+        c = persist(c);
+        Fixture paid = billFixture();
+        Fixture open = billFixture();
+        ok(call(HttpMethod.POST, path(paid), cashierToken, body(c.getCode(), null, paid)));
+        tx.executeWithoutResult(s -> em.find(Bill.class, paid.bill().getId()).setStatus(Bill.Status.PAID));
+
+        ok(call(HttpMethod.POST, path(open), cashierToken, body(c.getCode(), null, open)));
     }
 
     @Test
@@ -359,7 +433,7 @@ class CashierDiscountCodeApiIntegrationTests extends CashierApiTestBase {
     }
 
     @Test
-    void aCodeThatRanOutBeforePaymentStillLetsTheBillBePaid() throws Exception {
+    void aCodeWithOneUseLeftGoesToTheFirstBillAndTheSecondIsRefusedAtApplyTime() throws Exception {
         DiscountCode c = code("L", DiscountMode.PERCENT, "10");
         c.setUsageLimit(1);
         c = persist(c);
@@ -367,14 +441,15 @@ class CashierDiscountCodeApiIntegrationTests extends CashierApiTestBase {
         Fixture second = billFixture();
         openShift(cashierToken, 0);
         ok(call(HttpMethod.POST, path(first), cashierToken, body(c.getCode(), null, first)));
-        ok(call(HttpMethod.POST, path(second), cashierToken, body(c.getCode(), null, second)));
 
+        assertThat(conflict(second, c.getCode(), null)).contains("hết lượt sử dụng");
         payRemaining(first, "dc-pay-a");
         payRemaining(second, "dc-pay-b");
 
         assertThat(reloadBill(first).getStatus()).isEqualTo(Bill.Status.PAID);
         assertThat(reloadBill(second).getStatus()).isEqualTo(Bill.Status.PAID);
-        assertThat(reload(c).getUsedCount()).isEqualTo(2);
+        assertThat(reloadBill(second).getDiscountCode()).isNull();
+        assertThat(reload(c).getUsedCount()).isEqualTo(1);
     }
 
     @Test

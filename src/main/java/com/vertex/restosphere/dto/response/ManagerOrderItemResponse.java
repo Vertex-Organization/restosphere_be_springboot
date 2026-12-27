@@ -20,10 +20,13 @@ public record ManagerOrderItemResponse(
         Instant startedAt,
         Instant readyAt,
         Instant servedAt,
+        UUID servedBy,
+        String servedByName,
         String rejectionReason) {
 
     public static ManagerOrderItemResponse from(OrderItem i) {
         Employee chef = i.getChef();
+        Employee server = i.getServedBy();
         return new ManagerOrderItemResponse(
                 i.getId(),
                 i.getMenuItem().getId(),
@@ -38,6 +41,8 @@ public record ManagerOrderItemResponse(
                 i.getStartedAt(),
                 i.getReadyAt(),
                 i.getServedAt(),
+                server == null ? null : server.getId(),
+                server == null ? null : server.getFullName(),
                 i.getRejectionReason());
     }
 }

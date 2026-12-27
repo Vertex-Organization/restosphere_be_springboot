@@ -42,6 +42,7 @@ public class WorkspaceSnapshotsImpl implements WorkspaceSnapshots {
                     ApprovalRequest.Type.DISCOUNT,
                     ApprovalRequest.Type.BILL_ADJUSTMENT,
                     ApprovalRequest.Type.PAYMENT_VOID,
+                    ApprovalRequest.Type.CANCEL_ITEM,
                     ApprovalRequest.Type.MERGE_TABLE,
                     ApprovalRequest.Type.SPLIT_TABLE);
 

@@ -2,17 +2,15 @@ package com.vertex.restosphere.service.impl;
 
 import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.common.util.Values;
+import com.vertex.restosphere.dto.request.ApprovalDecisionRequest;
 import com.vertex.restosphere.dto.request.CashierAdjustmentRequestRequest;
 import com.vertex.restosphere.dto.request.CashierReasonRequest;
-import com.vertex.restosphere.dto.request.CashierReturnPaymentRequest;
-import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
 import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
 import com.vertex.restosphere.entity.Payment;
-import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.ApprovalRequestRepository;
 import com.vertex.restosphere.repository.BillRepository;
@@ -21,9 +19,9 @@ import com.vertex.restosphere.repository.PaymentRepository;
 import com.vertex.restosphere.repository.TableSessionRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.BillingWorkflow;
-import com.vertex.restosphere.service.CashierBillService;
 import com.vertex.restosphere.service.CashierRequestService;
 import com.vertex.restosphere.service.RestaurantLock;
+import com.vertex.restosphere.service.TableChangeRequestService;
 import com.vertex.restosphere.service.WorkspaceCommit;
 import com.vertex.restosphere.service.WorkspaceStore;
 import java.util.ArrayList;
@@ -44,6 +42,7 @@ public class CashierRequestServiceImpl implements CashierRequestService {
                     ApprovalRequest.Type.DISCOUNT,
                     ApprovalRequest.Type.BILL_ADJUSTMENT,
                     ApprovalRequest.Type.PAYMENT_VOID,
+                    ApprovalRequest.Type.CANCEL_ITEM,
                     ApprovalRequest.Type.MERGE_TABLE,
                     ApprovalRequest.Type.SPLIT_TABLE);
     private static final Set<OrderItem.Status> REMOVED = OrderItem.NOT_BILLABLE;
@@ -55,12 +54,13 @@ public class CashierRequestServiceImpl implements CashierRequestService {
     private final WorkspaceStore store;
     private final BillingWorkflow billing;
     private final WorkspaceCommit writes;
-    private final CashierBillService billViews;
     private final ApprovalRequestRepository requests;
     private final BillRepository bills;
     private final PaymentRepository payments;
     private final OrderItemRepository orderItems;
     private final TableSessionRepository tableSessions;
+    private final TableChangeRequestService tableChanges;
+    private final CashierShiftPolicy shiftPolicy;
 
     @Transactional(readOnly = true)
     @Override
@@ -111,6 +111,13 @@ public class CashierRequestServiceImpl implements CashierRequestService {
                 || payment.getReservation() != null) {
             throw ApiException.conflict("Only successful bill payments may be voided");
         }
+        if (payment.getMethod() != Payment.Method.CASH) {
+            throw ApiException.conflict(
+                    "Chỉ hủy được giao dịch tiền mặt. Giao dịch payOS tiền đã vào tài khoản.");
+        }
+        if (!shiftPolicy.voidable(payment)) {
+            throw ApiException.conflict("Ca của giao dịch này đã đóng, không hủy được nữa.");
+        }
         ApprovalRequest r =
                 billing.request(
                         ApprovalRequest.Type.PAYMENT_VOID,
@@ -122,6 +129,31 @@ public class CashierRequestServiceImpl implements CashierRequestService {
         writes.commit(user, "request-void");
         store.flush();
         return CashierRequestResponse.from(r, payment.getBill().getId(), payment.getId(), null);
+    }
+
+    /** Cashier decides a waiter's merge/split or dish cancellation. */
+    @Transactional
+    @Override
+    public CashierRequestResponse decide(UUID actorId, UUID requestId, ApprovalDecisionRequest req) {
+        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
+        restaurantLock.acquire();
+        ApprovalRequest r = store.get(ApprovalRequest.class, requestId.toString());
+        if (PendingTableChanges.TYPES.contains(r.getType())) {
+            tableChanges.decide(actorId, requestId, req);
+            return toResponses(List.of(r)).getFirst();
+        }
+        if (r.getType() != ApprovalRequest.Type.CANCEL_ITEM) {
+            throw ApiException.notFound("Request");
+        }
+        boolean approve = Boolean.TRUE.equals(req.approve());
+        String note = req.reason() == null ? "" : req.reason().strip();
+        if (note.length() > 200 || (!approve && note.length() < 5)) {
+            throw ApiException.badRequest("reason", "Lý do phải từ 5 đến 200 ký tự.");
+        }
+        billing.decide(requestId, approve, note.isEmpty() ? null : note, user);
+        writes.commit(user, approve ? "approve-cancel-item" : "reject-cancel-item");
+        store.flush();
+        return toResponses(List.of(r)).getFirst();
     }
 
     @Transactional
@@ -138,27 +170,6 @@ public class CashierRequestServiceImpl implements CashierRequestService {
         writes.commit(user, "withdraw-request");
         store.flush();
         return toResponses(List.of(r)).getFirst();
-    }
-
-    @Transactional
-    @Override
-    public CashierBillResponse returnPaymentRequest(
-            UUID actorId, UUID billId, CashierReturnPaymentRequest req) {
-        Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
-        restaurantLock.acquire();
-        Bill bill = store.get(Bill.class, billId.toString());
-        billing.requireVersion(bill, req.billVersion());
-        billing.recalculate(bill);
-        billing.editable(bill);
-        reason(req.reason());
-        if (!bill.awaitingPayment()) {
-            throw ApiException.conflict("Payment was not requested");
-        }
-        bill.getSessions().forEach(s -> s.setStatus(TableSession.Status.OPEN));
-        bill.setRequestedAt(null);
-        writes.commit(user, "return-payment-request");
-        store.flush();
-        return billViews.view(billId);
     }
 
     private static String reason(String raw) {

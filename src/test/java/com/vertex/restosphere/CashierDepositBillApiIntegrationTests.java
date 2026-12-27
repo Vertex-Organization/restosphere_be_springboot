@@ -153,8 +153,14 @@ class CashierDepositBillApiIntegrationTests extends CashierApiTestBase {
         assertThat(this.<Number>json(body, "$.amount").longValue()).isEqualTo(70000L);
     }
 
+    private org.springframework.test.web.servlet.ResultActions closeZero(Fixture f, String body)
+            throws Exception {
+        return call(HttpMethod.POST, "/bills/" + f.bill().getId() + "/close-zero", cashierToken, body);
+    }
+
     @Test
-    void aDepositBiggerThanTheTotalAllowsCloseZeroAndRefundsNothing() throws Exception {
+    void aDepositBiggerThanTheTotalAllowsCloseZeroOnceTheCashierChoosesWhatToDoWithTheSurplus()
+            throws Exception {
         Fixture f = withDeposit("150000", false);
         openShift(cashierToken, 0);
 
@@ -162,7 +168,7 @@ class CashierDepositBillApiIntegrationTests extends CashierApiTestBase {
         assertThat(this.<Number>json(before, "$.outstanding").longValue()).isZero();
         assertThat(this.<Number>json(before, "$.deposit").longValue()).isEqualTo(150000L);
         cash(f, 1000, "db-none").andExpect(status().isBadRequest());
-        ok(call(HttpMethod.POST, "/bills/" + f.bill().getId() + "/close-zero", cashierToken, null));
+        ok(closeZero(f, "{\"surplus\":\"REFUND_CASH\"}"));
 
         assertThat(billStatus(f)).isEqualTo(Bill.Status.PAID);
         assertThat(
@@ -199,5 +205,136 @@ class CashierDepositBillApiIntegrationTests extends CashierApiTestBase {
         assertThat(this.<Number>json(body, "$.deposit").longValue()).isEqualTo(30000L);
         assertThat(this.<Number>json(body, "$.paid").longValue()).isEqualTo(30000L);
         assertThat(this.<Number>json(body, "$.remaining").longValue()).isEqualTo(70000L);
+    }
+
+    @Test
+    void aSurplusDepositIsShownAsMoneyToRefundOnTheBillAndTheReceipt() throws Exception {
+        Fixture f = withDeposit("150000", false);
+
+        String bill = bill(f);
+        String receipt =
+                ok(
+                        call(
+                                HttpMethod.GET,
+                                "/bills/" + f.bill().getId() + "/receipt",
+                                cashierToken,
+                                null));
+
+        assertThat(this.<Number>json(bill, "$.depositRefund").longValue()).isEqualTo(50000L);
+        assertThat(this.<Number>json(receipt, "$.depositRefund").longValue()).isEqualTo(50000L);
+    }
+
+    @Test
+    void noSurplusMeansNoRefundLine() throws Exception {
+        Fixture f = withDeposit("100000", false);
+        Fixture g = withDeposit("30000", false);
+
+        assertThat(this.<Number>json(bill(f), "$.depositRefund").longValue()).isZero();
+        assertThat(this.<Number>json(bill(g), "$.depositRefund").longValue()).isZero();
+    }
+
+    @Test
+    void aSurplusDepositCannotBeLeftHangingTheCashierMustChoose() throws Exception {
+        Fixture f = withDeposit("150000", false);
+        openShift(cashierToken, 0);
+
+        for (String body : new String[] {null, "{}", "{\"surplus\":\"\"}"}) {
+            String error = closeZero(f, body).andExpect(status().isBadRequest()).andReturn()
+                    .getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(error).contains("phần cọc dư");
+        }
+        closeZero(f, "{\"surplus\":\"KEEP_IT\"}").andExpect(status().isBadRequest());
+
+        assertThat(billStatus(f)).isEqualTo(Bill.Status.OPEN);
+        assertThat(refundNotices(f)).isZero();
+    }
+
+    @Test
+    void theChoiceIsRecordedOnTheBillAndShownOnTheResponse() throws Exception {
+        Fixture refunded = withDeposit("150000", false);
+        Fixture voluntary = withDeposit("120000", false);
+        openShift(cashierToken, 0);
+
+        String a = ok(closeZero(refunded, "{\"surplus\":\"REFUND_CASH\"}"));
+        String b = ok(closeZero(voluntary, "{\"surplus\":\"VOLUNTARY\"}"));
+
+        assertThat(this.<String>json(a, "$.depositSurplusMethod")).isEqualTo("REFUND_CASH");
+        assertThat(this.<Number>json(a, "$.depositRefund").longValue()).isEqualTo(50000L);
+        assertThat(this.<String>json(b, "$.depositSurplusMethod")).isEqualTo("VOLUNTARY");
+        assertThat(this.<Number>json(b, "$.depositRefund").longValue()).isEqualTo(20000L);
+    }
+
+    @Test
+    void aBillWithNoSurplusClosesWithoutAnyChoiceAndIgnoresOne() throws Exception {
+        Fixture exact = withDeposit("100000", false);
+        openShift(cashierToken, 0);
+
+        String body = ok(closeZero(exact, "{\"surplus\":\"VOLUNTARY\"}"));
+
+        assertThat(billStatus(exact)).isEqualTo(Bill.Status.PAID);
+        assertThat(body).doesNotContain("depositSurplusMethod");
+    }
+
+    @Test
+    void aCashRefundComesOutOfTheDrawerSoTheShiftStillBalances() throws Exception {
+        Fixture f = withDeposit("150000", false);
+        String shiftId = openShift(cashierToken, 200000);
+
+        ok(closeZero(f, "{\"surplus\":\"REFUND_CASH\"}"));
+        String closed =
+                ok(
+                        call(
+                                HttpMethod.POST,
+                                "/shifts/" + shiftId + "/close",
+                                cashierToken,
+                                "{\"countedCash\":150000}"));
+
+        assertThat(this.<Number>json(closed, "$.expectedCash").longValue()).isEqualTo(150000L);
+    }
+
+    @Test
+    void aVoluntarySurplusLeavesTheDrawerAlone() throws Exception {
+        Fixture f = withDeposit("150000", false);
+        String shiftId = openShift(cashierToken, 200000);
+
+        ok(closeZero(f, "{\"surplus\":\"VOLUNTARY\"}"));
+        String closed =
+                ok(
+                        call(
+                                HttpMethod.POST,
+                                "/shifts/" + shiftId + "/close",
+                                cashierToken,
+                                "{\"countedCash\":200000}"));
+
+        assertThat(this.<Number>json(closed, "$.expectedCash").longValue()).isEqualTo(200000L);
+    }
+
+    @Test
+    void closingABillWithASurplusDepositTellsTheManagerOnce() throws Exception {
+        Fixture f = withDeposit("150000", false);
+        openShift(cashierToken, 0);
+
+        ok(closeZero(f, "{\"surplus\":\"REFUND_CASH\"}"));
+
+        assertThat(refundNotices(f)).isEqualTo(1);
+        String body =
+                tx.execute(
+                        s ->
+                                em.createQuery(
+                                                "select n.body from Notification n where"
+                                                        + " n.kind = 'DEPOSIT_REFUND_DUE' and"
+                                                        + " n.path = :p",
+                                                String.class)
+                                        .setParameter("p", f.bill().getId().toString())
+                                        .getSingleResult());
+        assertThat(body).contains("50.000");
+    }
+
+    private long refundNotices(Fixture f) {
+        return count(
+                "select count(n) from Notification n where n.kind = 'DEPOSIT_REFUND_DUE' and"
+                        + " n.audienceRole = com.vertex.restosphere.common.enums.Role.MANAGER and"
+                        + " n.path = :p0",
+                f.bill().getId().toString());
     }
 }

@@ -83,6 +83,12 @@ abstract class CashierApiTestBase {
                         em.createQuery("delete from NotificationRead r where r.employee in :u")
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
+                        em.createQuery("update Bill b set b.depositSurplusShift = null")
+                                .executeUpdate();
+                        // Payments taken while shifts are off carry no shift.
+                        em.createQuery("delete from Payment p where p.createdBy in :u")
+                                .setParameter("u", testUsers)
+                                .executeUpdate();
                         em.createQuery("delete from Payment p where p.cashierShift.cashier in :u")
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
@@ -93,7 +99,7 @@ abstract class CashierApiTestBase {
                                 .setParameter("u", testUsers)
                                 .executeUpdate();
                     }
-                    em.createQuery("delete from Notification where kind = 'PAYMENT'")
+                    em.createQuery("delete from Notification where kind in ('PAYMENT', 'CASHIER_SHIFT_CLOSED')")
                             .executeUpdate();
                     em.createQuery("delete from DiscountCodeRedemption").executeUpdate();
                     em.createQuery(
@@ -198,7 +204,6 @@ abstract class CashierApiTestBase {
         bill.setCode(prefix() + "-B-" + UUID.randomUUID().toString().substring(0, 8));
         bill.setSubtotal(new BigDecimal("100000"));
         bill.setTotal(new BigDecimal("100000"));
-        bill.setRequestedAt(Instant.now());
         bill = persist(bill);
         TableSession session = new TableSession();
         session.setBill(bill);
@@ -206,7 +211,6 @@ abstract class CashierApiTestBase {
         session.setWaiter(waiter);
         session.setGuestCount(2);
         session.setStartedAt(Instant.now());
-        session.setStatus(TableSession.Status.PAYMENT_REQUESTED);
         session = persist(session);
         bill.getSessions().add(session);
         MenuItem menu = menu("Dish");

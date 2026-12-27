@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -34,6 +35,7 @@ class ReceptionWorkflowTests {
     @Autowired WorkspaceStore db;
     @Autowired WorkspaceService workspace;
     @Autowired ReservationWorkflow reservations;
+    @Autowired BillingWorkflow billing;
     @Autowired MockMvc mvc;
     @MockitoSpyBean ReservationMailer mailer;
 
@@ -649,6 +651,8 @@ class ReceptionWorkflowTests {
         assertEquals(last, ReservationWorkflowImpl.lastBookableDate(s, Instant.now()));
         assertEquals(last.toString(), reservations.settings().get("lastBookableDate"));
         assertEquals(7, reservations.settings().get("bookingWindowDays"));
+        s.setDepositRatePercent(100);
+        assertEquals(100, reservations.settings().get("depositRatePercent"));
 
         var lastNight = groupInput(last.atTime(23, 0), area, 2);
         assertDoesNotThrow(() -> reservations.createPublic(lastNight));
@@ -836,7 +840,7 @@ class ReceptionWorkflowTests {
     }
 
     @Test
-    void overlappingWebBookingOnOnePhoneAsksBeforeCreating() {
+    void overlappingWebBookingOnOnePhoneIsRefused() {
         var area = area("Dup");
         table(area, 4);
         table(area, 4);
@@ -858,17 +862,13 @@ class ReceptionWorkflowTests {
         var later = groupInput(at.plusHours(3), area, 2);
         later.put("phone", "0903111222");
         assertDoesNotThrow(() -> reservations.createPublic(later));
+        // There is no way around it: the old confirm flag no longer lets a second booking through.
         again.put("confirmDuplicate", true);
-        var second = byCode(reservations.createPublic(again).get("code").toString());
-        assertTrue(
-                db.query(
-                                AuditLog.class,
-                                "from AuditLog h where h.targetId=?1 and h.action=?2",
-                                second.getId(),
-                                "duplicate-phone")
-                        .getFirst()
-                        .getDescription()
-                        .contains(first.get("code").toString()));
+        assertThrows(ApiException.class, () -> reservations.createPublic(again));
+        // A cancelled booking frees its slot.
+        reservations.cancelPublic(
+                Map.of("code", first.get("code"), "phone", "0903111222", "reason", "Đổi lịch"));
+        assertDoesNotThrow(() -> reservations.createPublic(again));
     }
 
     Map<String, Object> groupInput(LocalDateTime at, Area area, int guests) {
@@ -902,6 +902,53 @@ class ReceptionWorkflowTests {
                 ApiException.class,
                 () -> reservations.createPublic(slotInput(next, "00:30", area, 6)));
         db.lock().setOpeningHours(null);
+    }
+
+    @Test
+    void weeklyHoursLimitBookingsPerWeekday() {
+        var area = area("Weekly");
+        for (int i = 0; i < 6; i++) table(area, 4);
+        var zone = ZoneId.of(db.lock().getTimezone());
+        var day = LocalDate.now(zone).plusDays(2);
+        var dow = day.getDayOfWeek();
+        String[] week = new String[7];
+        java.util.Arrays.fill(week, "10:00-22:00");
+        week[dow.getValue() - 1] = "off"; // the booking day is a weekly day off
+        week[dow.plus(1).getValue() - 1] = "17:00-02:00"; // the next day closes after midnight
+        db.lock().setOpeningHours("10:00 - 22:00");
+        db.lock().setWeeklyHours(String.join(";", week));
+        try {
+            var closed =
+                    assertThrows(
+                            ApiException.class,
+                            () -> reservations.createPublic(slotInput(day, "12:00", area, 1)));
+            assertTrue(closed.getMessage().contains("hằng tuần"), closed.getMessage());
+
+            var next = day.plusDays(1);
+            assertThrows(
+                    ApiException.class,
+                    () -> reservations.createPublic(slotInput(next, "12:00", area, 2)),
+                    "before the late opening");
+            assertDoesNotThrow(() -> reservations.createPublic(slotInput(next, "23:30", area, 3)));
+            // 00:00 the morning after still belongs to the 17:00-02:00 shift.
+            assertDoesNotThrow(
+                    () -> reservations.createPublic(slotInput(next.plusDays(1), "00:00", area, 4)));
+            assertThrows(
+                    ApiException.class,
+                    () -> reservations.createPublic(slotInput(next.plusDays(1), "00:30", area, 5)));
+
+            var settings = reservations.settings();
+            @SuppressWarnings("unchecked")
+            var weekly = (List<Map<String, Object>>) settings.get("weeklyHours");
+            assertEquals(false, weekly.get(dow.getValue() - 1).get("open"));
+            assertEquals(1020, weekly.get(dow.plus(1).getValue() - 1).get("openMinutes"));
+            assertEquals(1560, weekly.get(dow.plus(1).getValue() - 1).get("closeMinutes"));
+            assertEquals(600, settings.get("openMinutes"));
+            assertEquals(1560, settings.get("closeMinutes"));
+        } finally {
+            db.lock().setWeeklyHours(null);
+            db.lock().setOpeningHours(null);
+        }
     }
 
     Map<String, Object> slotInput(LocalDate day, String time, Area area, int n) {
@@ -999,6 +1046,93 @@ class ReceptionWorkflowTests {
         assertEquals(Reservation.Status.CONFIRMED, booking.getStatus());
     }
 
+    void cancelWithApproval(Employee reception, Reservation r, String reason) {
+        run(reception, "type", "cancel", "id", id(r), "reason", reason);
+        var request = cancelRequest(r);
+        billing.decide(request.getId(), true, "Đồng ý hủy", user(Role.MANAGER));
+    }
+
+    ApprovalRequest cancelRequest(Reservation r) {
+        return db.query(
+                        ApprovalRequest.class,
+                        "from ApprovalRequest a where a.type=?1 and a.targetId=?2 order by a.createdAt desc",
+                        ApprovalRequest.Type.RESERVATION,
+                        r.getId())
+                .getFirst();
+    }
+
+    @Test
+    void receptionCancelOnlyAsksAndTheBookingStaysUntilAManagerApproves() {
+        var reception = user(Role.RECEPTIONIST);
+        var area = area("Cancel approval");
+        var booking = staffBooking(reception, area, table(area, 4), 1800, 120, "0902000101");
+        booking.setStatus(Reservation.Status.CONFIRMED);
+
+        run(reception, "type", "cancel", "id", id(booking), "reason", "Khách báo hủy");
+
+        assertEquals(Reservation.Status.CONFIRMED, booking.getStatus(), "not cancelled yet");
+        var request = cancelRequest(booking);
+        assertEquals(ApprovalRequest.Status.PENDING, request.getStatus());
+        assertEquals(reception.getId(), request.getRequestedBy().getId());
+        assertTrue(
+                db.query(
+                                Notification.class,
+                                "from Notification n where n.kind='RESERVATION_CANCEL_REQUEST'"
+                                        + " and n.audienceRole=?1",
+                                Role.MANAGER)
+                        .stream()
+                        .anyMatch(n -> n.getBody().contains(booking.getCode())));
+        var again =
+                assertThrows(
+                        ApiException.class,
+                        () ->
+                                run(reception, "type", "cancel", "id", id(booking), "reason", "Lại"));
+        assertEquals(HttpStatus.CONFLICT, again.getStatus(), "one pending request per booking");
+    }
+
+    @Test
+    void managerApprovalCancelsTheBookingAndTellsReception() {
+        var reception = user(Role.RECEPTIONIST);
+        var manager = user(Role.MANAGER);
+        var area = area("Cancel approved");
+        var booking = staffBooking(reception, area, table(area, 4), 1800, 120, "0902000102");
+        booking.setStatus(Reservation.Status.CONFIRMED);
+        run(reception, "type", "cancel", "id", id(booking), "reason", "Khách báo hủy");
+
+        billing.decide(cancelRequest(booking).getId(), true, "Đồng ý hủy", manager);
+
+        assertEquals(Reservation.Status.CANCELLED, booking.getStatus());
+        assertEquals(ApprovalRequest.Status.APPROVED, cancelRequest(booking).getStatus());
+        assertTrue(hasKind(reception, "staff", "notifications", "REQUEST_DECIDED"));
+    }
+
+    @Test
+    void managerRejectingKeepsTheBookingAndReceptionCanAskAgain() {
+        var reception = user(Role.RECEPTIONIST);
+        var area = area("Cancel rejected");
+        var booking = staffBooking(reception, area, table(area, 4), 1800, 120, "0902000103");
+        booking.setStatus(Reservation.Status.CONFIRMED);
+        run(reception, "type", "cancel", "id", id(booking), "reason", "Khách báo hủy");
+
+        billing.decide(cancelRequest(booking).getId(), false, "Khách đã cọc", user(Role.MANAGER));
+
+        assertEquals(Reservation.Status.CONFIRMED, booking.getStatus());
+        run(reception, "type", "cancel", "id", id(booking), "reason", "Hỏi lại");
+        assertEquals(ApprovalRequest.Status.PENDING, cancelRequest(booking).getStatus());
+    }
+
+    @Test
+    void theGuestStillCancelsDirectlyWithoutApproval() {
+        var area = area("Guest cancel");
+        table(area, 4);
+        var created = reservations.createPublic(webBooking(area, "0902000104", List.of()));
+        var booking = byCode(created.get("code").toString());
+
+        reservations.cancelPublic(
+                map("code", booking.getCode(), "phone", "0902000104", "reason", "Bận"));
+
+        assertEquals(Reservation.Status.CANCELLED, booking.getStatus());
+    }
     void assertFieldError(Employee staff, Map<String, Object> body, String field) throws Exception {
         var request =
                 MockMvcRequestBuilders.post(
@@ -1061,6 +1195,7 @@ class ReceptionWorkflowTests {
         var area = area("Deposit");
         table(area, 4);
         db.lock().setBankAccountNumber("0123456789");
+        db.lock().setDepositRatePercent(50);
         var crab = dish("300001");
         var view =
                 reservations.createPublic(
@@ -1074,27 +1209,58 @@ class ReceptionWorkflowTests {
         assertEquals(
                 "COC " + view.get("code").toString().replace("-", ""), deposit.get("reference"));
         assertNull(deposit.get("bank"), "online deposits no longer expose a static account");
-        @SuppressWarnings("unchecked")
-        var link = (Map<String, Object>) deposit.get("payos");
-        assertNotNull(link.get("checkoutUrl"), "customer pays through the payOS link");
-        assertNotNull(link.get("qrCode"));
+        assertNull(deposit.get("payos"), "no payOS link before reception approves");
+        assertNull(deposit.get("dueAt"));
         var r = byCode(view.get("code").toString());
         assertTrue(r.awaitingDeposit());
+
+        // Approval asks for the deposit by mail; the booking waits for the money.
+        run(reception, "type", "confirm", "id", id(r));
+        assertEquals(Reservation.Status.PENDING, r.getStatus());
+        @SuppressWarnings("unchecked")
+        var asked = (Map<String, Object>) reservations.publicView(r).get("deposit");
+        @SuppressWarnings("unchecked")
+        var link = (Map<String, Object>) asked.get("payos");
+        assertNotNull(link.get("checkoutUrl"), "customer pays through the payOS link");
+        assertNotNull(link.get("qrCode"));
+        org.mockito.Mockito.verify(mailer)
+                .send(
+                        org.mockito.ArgumentMatchers.eq(r),
+                        org.mockito.ArgumentMatchers.eq(
+                                "Đặt bàn đã được duyệt, vui lòng chuyển cọc"),
+                        org.mockito.ArgumentMatchers.contains("300.001đ"),
+                        org.mockito.ArgumentMatchers.eq("Thanh toán cọc"),
+                        org.mockito.ArgumentMatchers.eq((String) link.get("checkoutUrl")),
+                        org.mockito.ArgumentMatchers.eq((String) link.get("qrCode")));
         assertThrows(ApiException.class, () -> run(reception, "type", "confirm", "id", id(r)));
+        // Reception can send the same link again by email.
+        r.setEmail(null);
+        assertThrows(
+                ApiException.class,
+                () ->
+                        reservations.command(
+                                "deposit-link", map("id", id(r), "mail", true), reception));
+        r.setEmail("khach@test.example");
+        reservations.command("deposit-link", map("id", id(r), "mail", true), reception);
+        org.mockito.Mockito.verify(mailer, org.mockito.Mockito.times(2))
+                .send(
+                        org.mockito.ArgumentMatchers.eq(r),
+                        org.mockito.ArgumentMatchers.eq(
+                                "Đặt bàn đã được duyệt, vui lòng chuyển cọc"),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.eq((String) link.get("checkoutUrl")),
+                        org.mockito.ArgumentMatchers.any());
+
         payDeposit(r);
         assertNotNull(r.depositPaidAt());
-        org.mockito.Mockito.verify(mailer, org.mockito.Mockito.never())
-                .send(
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.any(),
-                        org.mockito.ArgumentMatchers.any());
         run(reception, "type", "confirm", "id", id(r));
         assertEquals(Reservation.Status.CONFIRMED, r.getStatus());
         org.mockito.Mockito.verify(mailer)
                 .send(
                         org.mockito.ArgumentMatchers.eq(r),
-                        org.mockito.ArgumentMatchers.eq("Đã tiếp nhận yêu cầu đặt bàn"),
-                        org.mockito.ArgumentMatchers.any());
+                        org.mockito.ArgumentMatchers.eq("Đặt bàn đã được xác nhận"),
+                        org.mockito.ArgumentMatchers.contains("đã ghi nhận tiền cọc 300.001đ"));
         @SuppressWarnings("unchecked")
         var paid = (Map<String, Object>) reservations.publicView(r).get("deposit");
         assertNull(paid.get("payos"), "payOS link hidden once paid");
@@ -1126,7 +1292,7 @@ class ReceptionWorkflowTests {
 
         reservations.cancelPublic(
                 map("code", byGuest.getCode(), "phone", "0905000004", "reason", "Bận"));
-        run(reception, "type", "cancel", "id", id(byStaff), "reason", "Bếp sự cố");
+        cancelWithApproval(reception, byStaff, "Bếp sự cố");
 
         for (var r : List.of(byGuest, byStaff)) {
             org.mockito.Mockito.verify(mailer)
@@ -1187,8 +1353,8 @@ class ReceptionWorkflowTests {
         org.mockito.Mockito.verify(mailer)
                 .send(
                         org.mockito.ArgumentMatchers.eq(r),
-                        org.mockito.ArgumentMatchers.eq("Đã tiếp nhận yêu cầu đặt bàn"),
-                        org.mockito.ArgumentMatchers.any());
+                        org.mockito.ArgumentMatchers.eq("Đặt bàn đã được xác nhận"),
+                        org.mockito.ArgumentMatchers.contains("Hẹn gặp quý khách tại"));
     }
 
     @Test
@@ -1249,14 +1415,19 @@ class ReceptionWorkflowTests {
                                 id(area)),
                         reception,
                         false);
+        // Reception's booking took the other table and was confirmed at once; that table then
+        // breaks, so the booking is left PENDING with no table, as when none was free.
         broken.setStatus(TableStatus.OUT_OF_SERVICE);
+        db.remove(reservations.assignment(waiting));
+        db.flush();
+        waiting.setStatus(Reservation.Status.PENDING);
 
         reservations.expireNoShows();
         reservations.expireNoShows();
         assertNull(reservations.assignment(waiting));
         assertEquals(1, notifications("NO_TABLE_SOON", waiting).size(), "warned once");
 
-        reservations.command("cancel", map("id", id(holder), "reason", "Đổi lịch"), reception);
+        reservations.command("cancel", map("id", id(holder), "reason", "Đổi lịch"), null);
         reservations.expireNoShows();
         assertEquals(only, reservations.assignment(waiting).getTable());
         assertEquals(1, notifications("TABLE_AUTO_ASSIGNED", waiting).size());

@@ -13,6 +13,7 @@ import com.vertex.restosphere.common.enums.Role;
 import com.vertex.restosphere.entity.Area;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Reservation;
+import com.vertex.restosphere.repository.DiscountCodeRepository;
 import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.service.WorkspaceStore;
 import com.vertex.restosphere.service.impl.ReservationMailer;
@@ -41,6 +42,7 @@ class CustomerApiIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired EmployeeRepository users;
     @Autowired WorkspaceStore db;
+    @Autowired DiscountCodeRepository discountCodes;
     @MockitoSpyBean ReservationMailer mailer;
 
     RequestPostProcessor as(Role role) {
@@ -86,14 +88,16 @@ class CustomerApiIntegrationTests {
         org.mockito.Mockito.verify(mailer)
                 .sendWelcome(
                         org.mockito.ArgumentMatchers.argThat(
-                                c -> c.getPhone().equals("0901234567")));
+                                c -> c.getPhone().equals("0901234567")),
+                        org.mockito.ArgumentMatchers.any());
     }
 
     @Test
     void responseReportsWhenTheWelcomeEmailWasQueued() throws Exception {
         org.mockito.Mockito.doReturn(true)
                 .when(mailer)
-                .sendWelcome(org.mockito.ArgumentMatchers.any());
+                .sendWelcome(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         mvc.perform(
                         post(REGISTER)
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -102,7 +106,8 @@ class CustomerApiIntegrationTests {
                 .andExpect(jsonPath("$.welcomeEmailSent").value(true));
         org.mockito.Mockito.doReturn(false)
                 .when(mailer)
-                .sendWelcome(org.mockito.ArgumentMatchers.any());
+                .sendWelcome(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         mvc.perform(
                         post(REGISTER)
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -112,15 +117,67 @@ class CustomerApiIntegrationTests {
                 .andExpect(jsonPath("$.items[0].welcomeEmailSent").doesNotExist());
     }
 
+    com.vertex.restosphere.entity.DiscountCode code(
+            String text,
+            boolean memberOnly,
+            boolean active,
+            Instant from,
+            Instant to,
+            Integer limit) {
+        var c = new com.vertex.restosphere.entity.DiscountCode();
+        c.setCode(text);
+        c.setMode(com.vertex.restosphere.common.enums.DiscountMode.PERCENT);
+        c.setValue(new java.math.BigDecimal("10"));
+        c.setStartsAt(from);
+        c.setEndsAt(to);
+        c.setMemberOnly(memberOnly);
+        c.setActive(active);
+        c.setUsageLimit(limit);
+        c.setUsedCount(limit == null ? 0 : limit);
+        return discountCodes.save(c);
+    }
+
+    @Test
+    void newMemberIsToldWhichMemberCodesTheyCanUseNow() throws Exception {
+        var now = Instant.now();
+        var day = java.time.Duration.ofDays(1);
+        code("TVMOI", true, true, now.minus(day), now.plus(day), null);
+        code("TVTAT", true, false, now.minus(day), now.plus(day), null);
+        code("TVHETHAN", true, true, now.minus(day.multipliedBy(3)), now.minus(day), null);
+        code("TVCHUATOI", true, true, now.plus(day), now.plus(day.multipliedBy(3)), null);
+        code("TVHETLUOT", true, true, now.minus(day), now.plus(day), 5);
+        code("AICUNGDUOC", false, true, now.minus(day), now.plus(day), null);
+        mvc.perform(
+                        post(REGISTER)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body("Lê Hòa", "0909000010")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.memberOffers.length()").value(1))
+                .andExpect(jsonPath("$.memberOffers[0].code").value("TVMOI"))
+                .andExpect(jsonPath("$.memberOffers[0].mode").value("PERCENT"));
+        org.mockito.Mockito.verify(mailer)
+                .sendWelcome(
+                        org.mockito.ArgumentMatchers.argThat(
+                                c -> c.getPhone().equals("0909000010")),
+                        org.mockito.ArgumentMatchers.argThat(
+                                offers ->
+                                        offers.size() == 1
+                                                && offers.get(0).code().equals("TVMOI")));
+        mvc.perform(get(MANAGE).with(as(Role.MANAGER)).param("q", "0909000010"))
+                .andExpect(jsonPath("$.items[0].memberOffers").doesNotExist());
+    }
+
     @Test
     void welcomeEmailIsSkippedWithoutAddressOrWhenNotificationsAreOff() {
         var c = new com.vertex.restosphere.entity.Customer();
         c.setFullName("Lan");
         c.setPhone("0909000003");
-        org.junit.jupiter.api.Assertions.assertFalse(mailer.sendWelcome(c), "no email address");
+        org.junit.jupiter.api.Assertions.assertFalse(
+                mailer.sendWelcome(c, java.util.List.of()), "no email address");
         c.setEmail("lan@example.com");
         db.lock().setEmailNotifications(false);
-        org.junit.jupiter.api.Assertions.assertFalse(mailer.sendWelcome(c), "notifications off");
+        org.junit.jupiter.api.Assertions.assertFalse(
+                mailer.sendWelcome(c, java.util.List.of()), "notifications off");
     }
 
     @Test

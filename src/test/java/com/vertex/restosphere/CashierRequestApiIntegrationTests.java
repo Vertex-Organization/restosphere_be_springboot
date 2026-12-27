@@ -3,7 +3,9 @@ package com.vertex.restosphere;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.vertex.restosphere.common.enums.DiscountMode;
 import com.vertex.restosphere.common.enums.Role;
+import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Bill;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.OrderItem;
@@ -61,12 +63,6 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
                         "{\"reason\":\"r\"}")
                 .andExpect(status().isForbidden());
         call(HttpMethod.POST, "/requests/" + UUID.randomUUID() + "/withdraw", waiterToken, null)
-                .andExpect(status().isForbidden());
-        call(
-                        HttpMethod.POST,
-                        "/bills/" + f.bill().getId() + "/return-payment-request",
-                        waiterToken,
-                        "{\"billVersion\":0,\"reason\":\"r\"}")
                 .andExpect(status().isForbidden());
     }
 
@@ -146,7 +142,7 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
     @Test
     void voidRequestTargetsASuccessfulPayment() throws Exception {
         Fixture f = billFixture();
-        openShift(cashierToken, 0);
+        String shiftId = openShift(cashierToken, 0);
         String paymentId = pay(f, 100000, "c6-void");
         long before = revision();
         String res =
@@ -162,6 +158,14 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
         assertThat(this.<Number>json(res, "$.amount").longValue()).isEqualTo(100000L);
         assertThat(revision()).isEqualTo(before + 1);
         assertThat(auditCount("request-void")).isEqualTo(1);
+
+        // The shift cannot close while the void waits: once closed, it could never be approved.
+        call(
+                        HttpMethod.POST,
+                        "/shifts/" + shiftId + "/close",
+                        cashierToken,
+                        "{\"countedCash\":100000}")
+                .andExpect(status().isConflict());
 
         call(
                         HttpMethod.POST,
@@ -205,6 +209,133 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
                 .andExpect(status().isConflict());
     }
 
+    private org.springframework.test.web.servlet.ResultActions decide(
+            String managerToken, String requestId, boolean approve, String reason) throws Exception {
+        return mockMvc.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                "/api/v1/manager/approvals/" + requestId + "/decision")
+                        .header(org.springframework.http.HttpHeaders.AUTHORIZATION, managerToken)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"approve\":%s,\"reason\":\"%s\"}".formatted(approve, reason)));
+    }
+
+    private Bill.Status statusOf(Fixture f) {
+        return tx.execute(s -> em.find(Bill.class, f.bill().getId()).getStatus());
+    }
+
+    private void markSessionsClosedAndTablesCleaned(Fixture f) {
+        tx.executeWithoutResult(
+                t -> {
+                    var table = em.find(com.vertex.restosphere.entity.RestaurantTable.class, f.table().getId());
+                    table.setStatus(com.vertex.restosphere.common.enums.TableStatus.AVAILABLE);
+                });
+    }
+
+    @Test
+    void voidRequestIsRefusedForPayosPayments() throws Exception {
+        Fixture f = billFixture();
+        openShift(cashierToken, 0);
+        String paymentId = pay(f, 1000, "c6-payos");
+        tx.executeWithoutResult(
+                t ->
+                        em.createQuery("update Payment p set p.method = :m where p.id = :id")
+                                .setParameter("m", com.vertex.restosphere.entity.Payment.Method.PAYOS)
+                                .setParameter("id", UUID.fromString(paymentId))
+                                .executeUpdate());
+
+        String detail =
+                this.<String>json(
+                        call(
+                                        HttpMethod.POST,
+                                        "/payments/" + paymentId + "/void-requests",
+                                        cashierToken,
+                                        "{\"reason\":\"khach doi y\"}")
+                                .andExpect(status().isConflict())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString(),
+                        "$.detail");
+        assertThat(detail).isEqualTo("Chỉ hủy được giao dịch tiền mặt. Giao dịch payOS tiền đã vào tài khoản.");
+    }
+
+    @Test
+    void approvedCashVoidReopensTheBillAndTheTableAndAllowsCollectingAgain() throws Exception {
+        Fixture f = billFixture();
+        openShift(cashierToken, 0);
+        String paymentId = pay(f, 100000, "c6-flow");
+        assertThat(statusOf(f)).isEqualTo(Bill.Status.PAID);
+        String requestId =
+                this.<String>json(
+                        created(
+                                call(
+                                        HttpMethod.POST,
+                                        "/payments/" + paymentId + "/void-requests",
+                                        cashierToken,
+                                        "{\"reason\":\"thu nham so tien\"}")),
+                        "$.id");
+        Employee manager = saveUser("c6-manager@restosphere.test", Role.MANAGER);
+        String managerToken = bearer(manager.getEmail());
+
+        decide(managerToken, requestId, true, "Dong y huy giao dich")
+                .andExpect(status().isOk());
+
+        Bill bill = tx.execute(s -> em.find(Bill.class, f.bill().getId()));
+        assertThat(bill.getStatus()).isEqualTo(Bill.Status.OPEN);
+        assertThat(bill.getPaidAt()).isNull();
+        TableSession session = tx.execute(s -> em.find(TableSession.class, f.session().getId()));
+        assertThat(session.getStatus()).isEqualTo(TableSession.Status.OPEN);
+        com.vertex.restosphere.common.enums.TableStatus tableStatus =
+                tx.execute(
+                        s ->
+                                em.find(
+                                                com.vertex.restosphere.entity.RestaurantTable.class,
+                                                f.table().getId())
+                                        .getStatus());
+        assertThat(tableStatus).isEqualTo(com.vertex.restosphere.common.enums.TableStatus.OCCUPIED);
+        com.vertex.restosphere.entity.Payment.Status paymentStatus =
+                tx.execute(
+                        s ->
+                                em.find(
+                                                com.vertex.restosphere.entity.Payment.class,
+                                                UUID.fromString(paymentId))
+                                        .getStatus());
+        assertThat(paymentStatus).isEqualTo(com.vertex.restosphere.entity.Payment.Status.VOIDED);
+
+        pay(f, 100000, "c6-flow-again");
+        assertThat(statusOf(f)).isEqualTo(Bill.Status.PAID);
+    }
+
+    @Test
+    void approvingAVoidAfterTheTableWasCleanedIsRefusedWithAClearMessage() throws Exception {
+        Fixture f = billFixture();
+        openShift(cashierToken, 0);
+        String paymentId = pay(f, 100000, "c6-cleaned");
+        String requestId =
+                this.<String>json(
+                        created(
+                                call(
+                                        HttpMethod.POST,
+                                        "/payments/" + paymentId + "/void-requests",
+                                        cashierToken,
+                                        "{\"reason\":\"thu nham so tien\"}")),
+                        "$.id");
+        markSessionsClosedAndTablesCleaned(f);
+        Employee manager = saveUser("c6-manager2@restosphere.test", Role.MANAGER);
+        String managerToken = bearer(manager.getEmail());
+
+        String detail =
+                this.<String>json(
+                        decide(managerToken, requestId, true, "Dong y huy giao dich")
+                                .andExpect(status().isConflict())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString(),
+                        "$.detail");
+
+        assertThat(detail).isEqualTo("Không hủy được giao dịch: bàn đã dọn, hãy xử lý ngoài hệ thống và ghi chú khi đóng ca.");
+        assertThat(statusOf(f)).isEqualTo(Bill.Status.PAID);
+    }
+
     @Test
     void withdrawOnlyOwnPendingRequests() throws Exception {
         Fixture f = billFixture();
@@ -246,13 +377,19 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
         openShift(cashierToken, 0);
         String paymentId = pay(f, 1000, "c6-list");
         Fixture g = billFixture();
-        created(
-                call(
-                        HttpMethod.POST,
-                        "/bills/" + g.bill().getId() + "/discount-requests",
-                        cashierToken,
-                        "{\"billVersion\":%d,\"discount\":{\"mode\":\"PERCENT\",\"value\":20,\"reason\":\"vip\"}}"
-                                .formatted(version(g))));
+        tx.executeWithoutResult(
+                s -> {
+                    ApprovalRequest legacy = new ApprovalRequest();
+                    legacy.setType(ApprovalRequest.Type.DISCOUNT);
+                    legacy.setTargetType("BILL");
+                    legacy.setTargetId(g.bill().getId());
+                    legacy.setAmount(new java.math.BigDecimal("20000"));
+                    legacy.setReason("vip");
+                    legacy.setRequestedBy(em.find(Employee.class, cashier.getId()));
+                    legacy.setDiscountMode(DiscountMode.PERCENT);
+                    legacy.setDiscountValue(new java.math.BigDecimal("20"));
+                    em.persist(legacy);
+                });
         created(
                 call(
                         HttpMethod.POST,
@@ -281,63 +418,5 @@ class CashierRequestApiIntegrationTests extends CashierApiTestBase {
                         "$[?(@.type=='BILL_ADJUSTMENT' && @.billId=='%s')].itemId"
                                 .formatted(g.bill().getId()));
         assertThat(items).containsExactly(g.item().getId().toString());
-    }
-
-    @Test
-    void returnPaymentRequestGivesTheBillBackToTheWaiter() throws Exception {
-        Fixture f = billFixture();
-        String path = "/bills/" + f.bill().getId() + "/return-payment-request";
-        long before = revision();
-        call(
-                        HttpMethod.POST,
-                        path,
-                        cashierToken,
-                        "{\"billVersion\":%d,\"reason\":\" \"}".formatted(version(f)))
-                .andExpect(status().isBadRequest());
-        call(
-                        HttpMethod.POST,
-                        path,
-                        cashierToken,
-                        "{\"billVersion\":%d,\"reason\":\"r\"}".formatted(version(f) + 4))
-                .andExpect(status().isConflict());
-        assertThat(revision()).isEqualTo(before);
-
-        String res =
-                ok(
-                        call(
-                                HttpMethod.POST,
-                                path,
-                                cashierToken,
-                                "{\"billVersion\":%d,\"reason\":\"guest wants more\"}"
-                                        .formatted(version(f))));
-        assertThat(this.<String>json(res, "$.status")).isEqualTo("UNPAID");
-        assertThat(revision()).isEqualTo(before + 1);
-        assertThat(auditCount("return-payment-request")).isEqualTo(1);
-        TableSession session = tx.execute(s -> em.find(TableSession.class, f.session().getId()));
-        assertThat(session.getStatus()).isEqualTo(TableSession.Status.OPEN);
-        Bill reloaded = tx.execute(s -> em.find(Bill.class, f.bill().getId()));
-        assertThat(reloaded.getRequestedAt()).isNull();
-
-        call(
-                        HttpMethod.POST,
-                        path,
-                        cashierToken,
-                        "{\"billVersion\":%d,\"reason\":\"r\"}".formatted(version(f)))
-                .andExpect(status().isConflict());
-        call(HttpMethod.POST, path, cashierToken, "{\"reason\":\"r\"}")
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void returnPaymentRequestIsBlockedByPayments() throws Exception {
-        Fixture f = billFixture();
-        openShift(cashierToken, 0);
-        pay(f, 1000, "c6-ret");
-        call(
-                        HttpMethod.POST,
-                        "/bills/" + f.bill().getId() + "/return-payment-request",
-                        cashierToken,
-                        "{\"billVersion\":%d,\"reason\":\"r\"}".formatted(version(f)))
-                .andExpect(status().isConflict());
     }
 }

@@ -1,6 +1,8 @@
 package com.vertex.restosphere.service.impl;
 
+import com.vertex.restosphere.common.enums.DiscountMode;
 import com.vertex.restosphere.common.util.Values;
+import com.vertex.restosphere.dto.response.MemberOfferResponse;
 import com.vertex.restosphere.entity.Customer;
 import com.vertex.restosphere.entity.Reservation;
 import com.vertex.restosphere.entity.ReservationItem;
@@ -45,9 +47,29 @@ public class ReservationMailer {
     @Value("${app.mail.from:}")
     String from;
 
-    record Content(String subject, String text, String html, boolean inlineLogo) {}
+    private static final String QR_CID = "deposit-qr";
+
+    record Content(String subject, String text, String html, boolean inlineLogo, byte[] qrPng) {
+        Content(String subject, String text, String html, boolean inlineLogo) {
+            this(subject, text, html, inlineLogo, null);
+        }
+    }
 
     public void send(Reservation r, String subject, String body) {
+        send(r, subject, body, null, null, null);
+    }
+
+    /**
+     * Same mail with one button (e.g. the payOS deposit link) under the message, and the payOS QR
+     * as an inline image above it when {@code qrPayload} is given.
+     */
+    public void send(
+            Reservation r,
+            String subject,
+            String body,
+            String actionLabel,
+            String actionUrl,
+            String qrPayload) {
         var mail = sender.getIfAvailable();
         var s = db.lock();
         if (mail == null
@@ -59,24 +81,63 @@ public class ReservationMailer {
                         ReservationItem.class,
                         "from ReservationItem i join fetch i.menuItem where i.reservation=?1",
                         r);
-        deliver(mail, r.getEmail(), r.getCode(), render(r, s, subject, body, items));
+        deliver(
+                mail,
+                r.getEmail(),
+                r.getCode(),
+                render(r, s, subject, body, items, actionLabel, actionUrl, qrPayload));
+    }
+
+    /**
+     * Sends the one-time code a guest needs to change their booking online. It is a security mail,
+     * so it goes out even when booking notifications are turned off. Returns whether it was queued.
+     */
+    public boolean sendChangeCode(Reservation r, String code, int validMinutes) {
+        var mail = sender.getIfAvailable();
+        if (mail == null || !notBlank(r.getEmail())) return false;
+        var s = db.lock();
+        var items =
+                db.query(
+                        ReservationItem.class,
+                        "from ReservationItem i join fetch i.menuItem where i.reservation=?1",
+                        r);
+        String body =
+                "Mã xác thực (OTP) để đổi thông tin lịch đặt bàn của bạn là "
+                        + code
+                        + ". Mã có hiệu lực trong "
+                        + validMinutes
+                        + " phút. Không chia sẻ mã này cho bất kỳ ai. Nếu bạn không yêu cầu đổi"
+                        + " lịch, hãy bỏ qua email này.";
+        deliver(
+                mail,
+                r.getEmail(),
+                r.getCode(),
+                render(r, s, "Mã xác thực đổi lịch đặt bàn: " + code, body, items));
+        return true;
     }
 
     /** Returns whether the email was queued; SMTP delivery itself happens in the background. */
-    public boolean sendWelcome(Customer c) {
+    public boolean sendWelcome(Customer c, List<MemberOfferResponse> offers) {
         var mail = sender.getIfAvailable();
         var s = db.lock();
         if (mail == null || !s.isEmailNotifications() || !notBlank(c.getEmail())) return false;
-        deliver(mail, c.getEmail(), "member " + c.getId(), renderWelcome(c, s));
+        deliver(mail, c.getEmail(), "member " + c.getId(), renderWelcome(c, s, offers));
         return true;
     }
 
     static Content renderWelcome(Customer c, RestaurantSettings s) {
+        return renderWelcome(c, s, List.of());
+    }
+
+    static Content renderWelcome(
+            Customer c, RestaurantSettings s, List<MemberOfferResponse> offers) {
         var zone = ZoneId.of(s.getTimezone());
         var rows = new ArrayList<String[]>();
         rows.add(new String[] {"Số điện thoại", c.getPhone()});
         var joined = c.getCreatedAt() == null ? Instant.now() : c.getCreatedAt();
         rows.add(new String[] {"Ngày tham gia", joined.atZone(zone).format(DATE)});
+        for (var offer : offers)
+            rows.add(new String[] {"Mã " + offer.code(), describeOffer(offer, zone)});
         var contact = contact(s);
         boolean customLogo = notBlank(s.getLogoUrl());
         String logo = customLogo ? s.getLogoUrl() : "cid:" + LOGO_CID;
@@ -85,7 +146,11 @@ public class ReservationMailer {
                 "Chúc mừng quý khách đã trở thành thành viên của "
                         + s.getName()
                         + ". Cảm ơn quý khách đã đồng hành cùng nhà hàng, chúng tôi rất mong được"
-                        + " đón tiếp quý khách trong những lần ghé thăm sắp tới.";
+                        + " đón tiếp quý khách trong những lần ghé thăm sắp tới."
+                        + (offers.isEmpty()
+                                ? ""
+                                : " Quý khách có thể dùng ngay các mã giảm giá dành cho thành viên"
+                                        + " bên dưới khi thanh toán tại nhà hàng.");
         return new Content(
                 "[" + s.getName() + "] " + title,
                 text(s.getName(), c.getFullName(), body, rows, contact),
@@ -97,7 +162,7 @@ public class ReservationMailer {
                         c.getFullName(),
                         body,
                         rows,
-                        MEMBER_NOTE,
+                        offers.isEmpty() ? MEMBER_NOTE : MEMBER_OFFER_NOTE,
                         contact),
                 !customLogo && DEFAULT_LOGO.exists());
     }
@@ -105,6 +170,27 @@ public class ReservationMailer {
     private static final String RESERVATION_NOTE =
             "Vui lòng giữ mã đặt bàn để tra cứu hoặc hủy lịch trên trang web của nhà hàng. Rất hân"
                     + " hạnh được đón tiếp quý khách.";
+    private static final String MEMBER_OFFER_NOTE =
+            "Khi thanh toán, quý khách báo mã và số điện thoại thành viên cho thu ngân. Mỗi mã thành"
+                    + " viên dùng được một lần cho mỗi thành viên.";
+
+    /** Ví dụ: "Giảm 10% (tối đa 50.000đ) cho hóa đơn từ 300.000đ, hạn đến 31/12/2026". */
+    static String describeOffer(MemberOfferResponse o, ZoneId zone) {
+        var out = new StringBuilder("Giảm ");
+        if (o.mode() == DiscountMode.PERCENT) {
+            out.append(o.value().stripTrailingZeros().toPlainString()).append('%');
+            if (o.maxDiscount() != null)
+                out.append(" (tối đa ").append(money(o.maxDiscount())).append(')');
+        } else {
+            out.append(money(o.value()));
+        }
+        if (o.minSubtotal() != null && o.minSubtotal().signum() > 0)
+            out.append(" cho hóa đơn từ ").append(money(o.minSubtotal()));
+        // endsAt is exclusive; show the last moment the code still works.
+        out.append(", hạn đến ").append(o.endsAt().minusSeconds(1).atZone(zone).format(DATE));
+        return out.toString();
+    }
+
     private static final String MEMBER_NOTE =
             "Khi đặt bàn, quý khách chỉ cần dùng số điện thoại này để nhà hàng nhận ra và phục vụ"
                     + " chu đáo hơn.";
@@ -128,6 +214,12 @@ public class ReservationMailer {
                         helper.setText(content.text(), content.html());
                         if (content.inlineLogo())
                             helper.addInline(LOGO_CID, DEFAULT_LOGO, "image/png");
+                        if (content.qrPng() != null)
+                            helper.addInline(
+                                    QR_CID,
+                                    new org.springframework.core.io.ByteArrayResource(
+                                            content.qrPng()),
+                                    "image/png");
                         mail.send(message);
                     } catch (MessagingException | MailException e) {
                         log.warn("Email for {} failed: {}", tag, e.getMessage());
@@ -152,6 +244,21 @@ public class ReservationMailer {
             String subject,
             String body,
             List<ReservationItem> items) {
+        return render(r, s, subject, body, items, null, null, null);
+    }
+
+    static Content render(
+            Reservation r,
+            RestaurantSettings s,
+            String subject,
+            String body,
+            List<ReservationItem> items,
+            String actionLabel,
+            String actionUrl,
+            String qrPayload) {
+        byte[] qr = notBlank(qrPayload) ? qrPng(qrPayload) : null;
+        boolean action = notBlank(actionLabel) && notBlank(actionUrl);
+        String textBody = action ? body + "\n\n" + actionLabel + ": " + actionUrl : body;
         var zone = ZoneId.of(s.getTimezone());
         var start = r.getStartsAt().atZone(zone);
         var rows = new ArrayList<String[]>();
@@ -162,15 +269,17 @@ public class ReservationMailer {
         rows.add(new String[] {"Giờ", time});
         rows.add(new String[] {"Số khách", r.getGuestCount() + " khách"});
         rows.add(new String[] {"Khu vực", r.areaName()});
-        if (r.getDepositAmount() != null && !r.awaitingDeposit())
-            rows.add(new String[] {"Đã cọc", money(r.getDepositAmount())});
+        if (r.depositReceived().signum() > 0)
+            rows.add(new String[] {"Đã cọc", money(r.depositReceived())});
+        if (r.depositReceived().signum() > 0 && r.depositShortfall().signum() > 0)
+            rows.add(new String[] {"Cọc còn thiếu", money(r.depositShortfall())});
         var contact = contact(s);
         boolean customLogo = notBlank(s.getLogoUrl());
         String logo = customLogo ? s.getLogoUrl() : "cid:" + LOGO_CID;
         String fullSubject = "[" + s.getName() + "] " + subject + " - " + r.getCode();
         return new Content(
                 fullSubject,
-                text(s.getName(), r.getCustomerName(), body, rows, contact) + textMenu(items),
+                text(s.getName(), r.getCustomerName(), textBody, rows, contact) + textMenu(items),
                 html(
                                 logo,
                                 s.getName(),
@@ -181,11 +290,74 @@ public class ReservationMailer {
                                 rows,
                                 RESERVATION_NOTE,
                                 contact)
-                        .replace(MENU_SLOT, htmlMenu(items)),
-                !customLogo && DEFAULT_LOGO.exists());
+                        .replace(
+                                MENU_SLOT,
+                                (qr != null ? QR_HTML : "")
+                                        + (action ? button(actionLabel, actionUrl) : "")
+                                        + htmlMenu(items)),
+                !customLogo && DEFAULT_LOGO.exists(),
+                qr);
     }
 
     private static final String MENU_SLOT = "<!--preorder-->";
+
+    // Inline (cid) image: Gmail and Outlook drop data: URIs.
+    private static final String QR_HTML =
+            """
+            <tr><td align="center" style="padding:20px 40px 0">
+            <img src="cid:%s" alt="Mã QR chuyển cọc" width="200" height="200" \
+            style="display:block;width:200px;height:200px;border:1px solid #e8d5a8;padding:8px;\
+            background:#ffffff">
+            <div style="font-family:%s;font-size:13px;color:#7a6650;margin-top:10px">\
+            Quét mã bằng ứng dụng ngân hàng, hoặc bấm nút bên dưới</div>
+            </td></tr>
+            """
+                    .formatted(QR_CID, SANS);
+
+    /** PNG of a QR code (payOS VietQR payload), null if it cannot be drawn. */
+    static byte[] qrPng(String payload) {
+        try {
+            var hints =
+                    java.util.Map.of(
+                            com.google.zxing.EncodeHintType.CHARACTER_SET,
+                            "UTF-8",
+                            com.google.zxing.EncodeHintType.MARGIN,
+                            1);
+            var matrix =
+                    new com.google.zxing.qrcode.QRCodeWriter()
+                            .encode(
+                                    payload,
+                                    com.google.zxing.BarcodeFormat.QR_CODE,
+                                    400,
+                                    400,
+                                    hints);
+            int w = matrix.getWidth();
+            int h = matrix.getHeight();
+            var image =
+                    new java.awt.image.BufferedImage(
+                            w, h, java.awt.image.BufferedImage.TYPE_BYTE_BINARY);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    image.setRGB(x, y, matrix.get(x, y) ? 0x000000 : 0xFFFFFF);
+            var out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(image, "png", out);
+            return out.toByteArray();
+        } catch (com.google.zxing.WriterException | java.io.IOException e) {
+            log.warn("Could not draw deposit QR: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private static String button(String label, String url) {
+        return """
+                <tr><td align="center" style="padding:20px 40px 4px">
+                <a href="%s" style="display:inline-block;background:#870000;color:#fffdf8;\
+                font-family:%s;font-size:15px;font-weight:700;letter-spacing:1px;\
+                text-decoration:none;padding:14px 32px;border:1px solid #c9a24a">%s</a>
+                </td></tr>
+                """
+                .formatted(esc(url), SANS, esc(label));
+    }
 
     static String quantity(ReservationItem i) {
         return "× " + i.getQuantity().stripTrailingZeros().toPlainString();

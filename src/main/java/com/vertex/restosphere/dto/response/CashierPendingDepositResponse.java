@@ -5,7 +5,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Một dòng "Cọc chờ thu": đặt bàn lễ tân đã chuyển sang thu ngân thu cọc tiền mặt. */
+/**
+ * Một dòng "Cọc chờ thu": đặt bàn lễ tân đã chuyển sang thu ngân thu cọc tiền mặt. {@code amount}
+ * là số còn phải thu; {@code topUp} là cọc bổ sung cho món lễ tân thêm sau khi đơn đã xác nhận.
+ */
 public record CashierPendingDepositResponse(
         UUID reservationId,
         String code,
@@ -14,7 +17,8 @@ public record CashierPendingDepositResponse(
         Instant startsAt,
         BigDecimal amount,
         Instant dueAt,
-        Instant requestedAt) {
+        Instant requestedAt,
+        boolean topUp) {
     public static CashierPendingDepositResponse from(Reservation r) {
         return new CashierPendingDepositResponse(
                 r.getId(),
@@ -22,8 +26,9 @@ public record CashierPendingDepositResponse(
                 r.getCustomerName(),
                 r.getPhone(),
                 r.getStartsAt(),
-                r.getDepositAmount(),
+                r.depositShortfall(),
                 r.getDepositDueAt(),
-                r.getDepositCashRequestedAt());
+                r.getDepositCashRequestedAt(),
+                r.depositReceived().signum() > 0);
     }
 }

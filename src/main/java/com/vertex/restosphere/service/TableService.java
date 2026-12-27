@@ -21,5 +21,8 @@ public interface TableService {
 
     TableResponse updateStatus(UUID id, TableStatus status);
 
+    TableResponse move(
+            UUID actorId, UUID id, com.vertex.restosphere.dto.request.TablePositionRequest req);
+
     void delete(UUID id);
 }

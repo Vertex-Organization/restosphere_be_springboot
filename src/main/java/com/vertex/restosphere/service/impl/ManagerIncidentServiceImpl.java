@@ -17,7 +17,6 @@ import com.vertex.restosphere.service.ServiceWorkflow;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -29,8 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class ManagerIncidentServiceImpl implements ManagerIncidentService {
 
     private static final int AUDIT_MAX = 4000;
-    private static final Set<Incident.Status> CLOSED =
-            Set.of(Incident.Status.RESOLVED, Incident.Status.CLOSED);
 
     private final CurrentUserService currentUser;
     private final RestaurantLock restaurantLock;
@@ -57,11 +54,20 @@ public class ManagerIncidentServiceImpl implements ManagerIncidentService {
                 incidents
                         .findWithDetailsById(id)
                         .orElseThrow(() -> ApiException.notFound("Incident"));
-        if (CLOSED.contains(i.getStatus())) {
-            throw ApiException.conflict("Incident is already closed");
+        if (i.getStatus() == Incident.Status.CLOSED) {
+            throw ApiException.conflict("Sự cố đã đóng, không thể mở lại.");
         }
-        if (req.status() == Incident.Status.CLOSED) {
-            throw bad("Status must be OPEN, ACKNOWLEDGED or RESOLVED");
+        if (i.getStatus() == Incident.Status.RESOLVED
+                && req.status() != Incident.Status.CLOSED) {
+            throw ApiException.conflict("Sự cố đã xử lý chỉ có thể chuyển sang đã đóng.");
+        }
+        if (req.status() == Incident.Status.CLOSED
+                && i.getStatus() != Incident.Status.RESOLVED) {
+            throw ApiException.conflict("Cần xử lý sự cố trước khi đóng.");
+        }
+        if (req.status() == Incident.Status.CLOSED
+                && (req.assigneeId() != null || req.reply() != null)) {
+            throw bad("Đóng sự cố phải giữ nguyên người xử lý và cách xử lý.");
         }
         String reply = req.reply() == null || req.reply().isBlank() ? null : req.reply().strip();
         if (reply != null && reply.length() < 5) {
@@ -145,7 +151,8 @@ public class ManagerIncidentServiceImpl implements ManagerIncidentService {
         return switch (s) {
             case OPEN -> "Chưa xử lý";
             case ACKNOWLEDGED -> "Đã tiếp nhận";
-            case RESOLVED, CLOSED -> "Đã đóng";
+            case RESOLVED -> "Đã xử lý";
+            case CLOSED -> "Đã đóng";
         };
     }
 

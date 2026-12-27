@@ -20,10 +20,23 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class BillingWorkflowImpl implements BillingWorkflow {
+    /** Sent dishes the kitchen still has on its board. */
+    private static final Set<OrderItem.Status> IN_KITCHEN =
+            EnumSet.of(
+                    OrderItem.Status.SUBMITTED,
+                    OrderItem.Status.PREPARING,
+                    OrderItem.Status.READY);
+
     private final WorkspaceStore db;
     private final PayosLinks links;
     private final ServiceWorkflow events;
     private final DiscountCodes discountCodes;
+    private final PendingTableChanges pendingTableChanges;
+    private final CashierShiftPolicy shiftPolicy;
+    // Lazy: ReservationWorkflowImpl depends on this class, so a direct reference loops.
+    private final org.springframework.beans.factory.ObjectProvider<
+                    com.vertex.restosphere.service.ReservationWorkflow>
+            reservations;
 
     @Override
     public Bill open() {
@@ -117,6 +130,11 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         return b.getTotal().subtract(received(b)).max(BigDecimal.ZERO);
     }
 
+    @Override
+    public BigDecimal depositRefund(Bill b) {
+        return deposit(b).subtract(b.getTotal()).max(BigDecimal.ZERO);
+    }
+
     private Collection<Payment> counted(Bill b) {
         Map<UUID, Payment> found = new LinkedHashMap<>();
         db.query(
@@ -166,11 +184,16 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     @Override
     public void notifyPaid(Bill b) {
         if (b.getStatus() != Bill.Status.PAID) return;
+        String tables =
+                b.getSessions().stream()
+                        .map(s -> s.getTable().getCode())
+                        .sorted()
+                        .collect(java.util.stream.Collectors.joining(" + "));
         events.notify(
                 Role.WAITER,
                 "PAYMENT",
-                "Payment received",
-                b.getCode(),
+                "Đã nhận thanh toán",
+                "Bàn " + tables + " · " + b.getCode(),
                 b.primarySession().getId().toString());
     }
 
@@ -190,18 +213,41 @@ public class BillingWorkflowImpl implements BillingWorkflow {
     @Override
     public void settle(Bill b) {
         if (received(b).compareTo(b.getTotal()) >= 0) {
+            boolean wasOpen = b.getStatus() != Bill.Status.PAID;
             b.setStatus(Bill.Status.PAID);
             b.setPaidAt(Instant.now());
             discountCodes.redeem(b);
             closeSessions(b);
+            if (wasOpen) tellManagerAboutSurplusDeposit(b);
         } else {
             b.setStatus(Bill.Status.OPEN);
             b.setPaidAt(null);
         }
     }
 
+    // The deposit is never refunded automatically: the manager returns the surplus by hand.
+    private void tellManagerAboutSurplusDeposit(Bill b) {
+        var refund = depositRefund(b);
+        if (refund.signum() <= 0) return;
+        events.notify(
+                Role.MANAGER,
+                "DEPOSIT_REFUND_DUE",
+                "Cọc dư cần hoàn",
+                "Hóa đơn "
+                        + b.getCode()
+                        + ": cọc dư cần hoàn "
+                        + String.format("%,d", refund.longValue()).replace(',', '.')
+                        + "đ.",
+                b.getId().toString());
+    }
+
     // Payment closes every session of the bill at once; each table then waits to be cleaned.
     private void closeSessions(Bill b) {
+        // A merge/split still waiting on these tables can never run once they are paid: end it
+        // here so it does not sit in the queue forever (cash, payOS webhook and 0đ all pass by).
+        Set<UUID> ids = new HashSet<>();
+        for (var s : b.getSessions()) ids.add(s.getId());
+        pendingTableChanges.expireFor(ids, PendingTableChanges.PAID_NOTE);
         var now = Instant.now();
         for (var s : b.getSessions()) {
             if (s.getStatus() == TableSession.Status.CLOSED) continue;
@@ -238,11 +284,14 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                             table,
                                             TableSession.Status.CLOSED)
                                     .isEmpty();
-            if (taken) throw ApiException.conflict("Payment can no longer be voided");
+            if (taken)
+                throw ApiException.conflict(
+                        "Không hủy được giao dịch: bàn đã dọn, hãy xử lý ngoài hệ thống và ghi chú"
+                                + " khi đóng ca.");
         }
         for (var s : b.getSessions()) {
             if (s.getStatus() != TableSession.Status.CLOSED) continue;
-            s.setStatus(TableSession.Status.PAYMENT_REQUESTED);
+            s.setStatus(TableSession.Status.OPEN);
             s.setEndedAt(null);
             s.setGuestLeftAt(null);
             s.getTable().setStatus(TableStatus.OCCUPIED);
@@ -298,6 +347,7 @@ public class BillingWorkflowImpl implements BillingWorkflow {
         if (approve
                 && user.getRole() == Role.MANAGER
                 && r.getType() != ApprovalRequest.Type.CANCEL_ITEM
+                && r.getType() != ApprovalRequest.Type.RESERVATION
                 && r.getAmount() != null
                 && r.getAmount().compareTo(BigDecimal.valueOf(db.lock().getManagerApprovalLimit()))
                         > 0) throw ApiException.conflict("Approval exceeds manager limit");
@@ -321,32 +371,26 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                                     OrderItem.Status.VOIDED)
                             .contains(item.getStatus()))
                         throw ApiException.conflict("Line already removed");
-                    if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM
-                            && item.getStatus() == OrderItem.Status.SERVED)
-                        throw ApiException.conflict("Món đã được phục vụ, không thể hủy.");
+                    boolean inKitchen = IN_KITCHEN.contains(item.getStatus());
                     item.setStatus(
                             r.getType() == ApprovalRequest.Type.CANCEL_ITEM
                                     ? OrderItem.Status.CANCELLED
                                     : OrderItem.Status.VOIDED);
                     item.setRejectionReason(r.getReason());
                     recalculate(b);
-                    if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) {
-                        var k = new Notification();
-                        k.setAudienceRole(Role.KITCHEN);
-                        k.setKind("ITEM_CANCELLED");
-                        k.setTitle("Món đã bị hủy");
-                        k.setBody(item.getItemName());
-                        k.setPath(item.getOrder().getId().toString());
-                        db.save(k);
-                    }
+                    // A line removed while the kitchen still has it must leave the kitchen too.
+                    if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM || inKitchen)
+                        notifyKitchen(
+                                item,
+                                "ITEM_CANCELLED",
+                                inKitchen ? "Đã duyệt hủy món, dừng làm" : "Món đã bị hủy");
                 }
                 case PAYMENT_VOID -> {
                     var p = db.get(Payment.class, r.getTargetId().toString());
                     if (p.getStatus() != Payment.Status.COMPLETED
                             || p.getBill() == null
                             || p.getReservation() != null
-                            || p.getCashierShift() == null
-                            || p.getCashierShift().getClosedAt() != null)
+                            || !shiftPolicy.voidable(p))
                         throw ApiException.conflict("Payment can no longer be voided");
                     reopenSessions(p.getBill());
                     p.setStatus(Payment.Status.VOIDED);
@@ -356,21 +400,48 @@ public class BillingWorkflowImpl implements BillingWorkflow {
                 case MENU_STATUS ->
                         db.get(MenuItem.class, r.getTargetId().toString())
                                 .setStatus(r.getMenuStatus());
-                case RESERVATION -> {
-                    var reservation = db.get(Reservation.class, r.getTargetId().toString());
-                    if (reservation.getStatus() == Reservation.Status.PENDING
-                            && !db.query(
-                                            ReservationTable.class,
-                                            "from ReservationTable a where a.reservation=?1",
-                                            reservation)
-                                    .isEmpty()) reservation.setStatus(Reservation.Status.CONFIRMED);
-                }
+                case RESERVATION ->
+                        reservations
+                                .getObject()
+                                .cancelApproved(
+                                        db.get(Reservation.class, r.getTargetId().toString()),
+                                        r.getReason(),
+                                        user);
             }
         r.setStatus(approve ? ApprovalRequest.Status.APPROVED : ApprovalRequest.Status.REJECTED);
         r.setDecidedBy(user);
         r.setDecidedAt(Instant.now());
         r.setDecisionNote(reason);
-        if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) notifyCancelDecision(r, approve);
+        if (r.getType() == ApprovalRequest.Type.CANCEL_ITEM) {
+            notifyCancelDecision(r, approve);
+            var item = db.get(OrderItem.class, r.getTargetId().toString());
+            if (!approve && IN_KITCHEN.contains(item.getStatus()))
+                notifyKitchen(item, "CANCEL_ITEM_REJECTED", "Không hủy món, tiếp tục làm");
+        }
+        if (r.getType() == ApprovalRequest.Type.RESERVATION) notifyReservationDecision(r, approve);
+    }
+
+    private void notifyReservationDecision(ApprovalRequest r, boolean approved) {
+        var reservation = db.get(Reservation.class, r.getTargetId().toString());
+        var n = new Notification();
+        n.setRecipient(r.getRequestedBy());
+        n.setKind("REQUEST_DECIDED");
+        n.setTitle(
+                (approved ? "Quản lý đã duyệt hủy đặt bàn " : "Quản lý từ chối hủy đặt bàn ")
+                        + reservation.getCode());
+        n.setBody(r.getDecisionNote() == null ? "" : r.getDecisionNote());
+        n.setPath(id(reservation));
+        db.save(n);
+    }
+
+    private void notifyKitchen(OrderItem item, String kind, String title) {
+        var k = new Notification();
+        k.setAudienceRole(Role.KITCHEN);
+        k.setKind(kind);
+        k.setTitle(title);
+        k.setBody(item.getItemName());
+        k.setPath(item.getOrder().getId().toString());
+        db.save(k);
     }
 
     private void notifyCancelDecision(ApprovalRequest r, boolean approved) {

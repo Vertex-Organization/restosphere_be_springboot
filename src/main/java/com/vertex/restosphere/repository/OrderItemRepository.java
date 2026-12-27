@@ -31,4 +31,15 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, UUID> {
                     + " where i.id in :ids")
     java.util.List<OrderItem> findWithOrderByIdIn(
             @org.springframework.data.repository.query.Param("ids") java.util.Collection<UUID> ids);
+    /**
+     * A renamed dish shows its new name on every bill and in the waiter history, so lines of the
+     * same dish ordered before and after the rename stay one dish.
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @org.springframework.data.jpa.repository.Query(
+            "update OrderItem i set i.itemName = :name where i.menuItem.id = :menuItemId"
+                    + " and i.itemName <> :name")
+    int renameMenuItem(
+            @org.springframework.data.repository.query.Param("menuItemId") UUID menuItemId,
+            @org.springframework.data.repository.query.Param("name") String name);
 }

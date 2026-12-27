@@ -20,11 +20,13 @@ import com.vertex.restosphere.service.WaiterService;
 import com.vertex.restosphere.service.WorkspaceStore;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -33,30 +35,24 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class WaiterServiceImpl implements WaiterService {
 
-    private static final Set<OrderItem.Status> NOT_SERVED_YET =
-            EnumSet.of(
-                    OrderItem.Status.DRAFT,
-                    OrderItem.Status.SUBMITTED,
-                    OrderItem.Status.PREPARING,
-                    OrderItem.Status.READY);
-    private static final Set<OrderItem.Status> CANCELLABLE =
-            EnumSet.of(
-                    OrderItem.Status.SUBMITTED, OrderItem.Status.PREPARING, OrderItem.Status.READY);
+    // The waiter alone may cancel only a dish the kitchen has not started. Once it is cooking,
+    // ready or served, a manager or cashier must approve; until then the dish stays as it is.
+    private static final Set<OrderItem.Status> CANCELLABLE = EnumSet.of(OrderItem.Status.SUBMITTED);
     private static final int MAX_NOTE = 1000;
+    // A dish note has to fit the kitchen ticket; the apps stop typing at the same length.
+    static final int MAX_DISH_NOTE = 120;
     private static final Map<String, String> PREORDER_REMOVAL_REASONS =
             Map.of("CUSTOMER_DROPPED", "Khách bỏ", "SOLD_OUT", "Hết món");
 
     private final WorkspaceStore db;
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
-    private final ReservationItemRepository reservationItems;
-    private final ApprovalRequestRepository approvals;
     private final BillingWorkflow billing;
     private final ServiceWorkflow events;
-    private final PendingTableChanges pendingChanges;
 
     @Override
     public void handle(String type, Map<String, Object> command, Employee waiter) {
+        if (handleGroup(type, command, waiter)) return;
         UUID session = uuid(command, "sessionId");
         switch (type) {
             case "accept" -> accept(session, waiter);
@@ -74,66 +70,104 @@ public class WaiterServiceImpl implements WaiterService {
             case "serve" -> serve(session, uuid(command, "itemId"), waiter);
             case "request-cancel" ->
                     requestCancel(
-                            session,
-                            uuid(command, "itemId"),
-                            required(command, "reason", MAX_NOTE),
-                            waiter);
+                            session, uuid(command, "itemId"), text(command, "reason"), waiter);
             case "request-priority" ->
                     requestPriority(
                             session,
                             uuid(command, "orderId"),
                             required(command, "reason", MAX_NOTE),
                             waiter);
-            case "request-payment" -> requestPayment(session, waiter);
-            case "withdraw-payment-request" -> withdrawPaymentRequest(session, waiter);
-            case "guest-left" -> guestLeft(session, isConfirmed(command), waiter);
             case "clean" -> clean(session, isConfirmed(command), waiter);
+            case "release-table" -> releaseEmpty(session, waiter);
             default -> throw invalid("Unsupported waiter command");
         }
     }
 
+    private boolean handleGroup(String type, Map<String, Object> command, Employee waiter) {
+        switch (type) {
+            case "accept-tables" -> acceptTables(uuids(command, "sessionIds"), waiter);
+            case "serve-items" -> serveItems(uuids(command, "itemIds"), waiter);
+            case "clean-tables" ->
+                    cleanTables(uuids(command, "sessionIds"), isConfirmed(command), waiter);
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public void acceptTables(List<UUID> sessionIds, Employee waiter) {
+        // Kept for older apps: refuse the whole list if any table is already taken, then let the
+        // first table of a merged group take its siblings and skip those in the same list.
+        each(sessionIds, sessionId -> requireWaiting(sessionId));
+        each(
+                sessionIds,
+                sessionId -> {
+                    if (db.get(TableSession.class, sessionId.toString()).getWaiter() == null) {
+                        accept(sessionId, waiter);
+                    }
+                });
+    }
+
+    private void requireWaiting(UUID sessionId) {
+        TableSession session = db.get(TableSession.class, sessionId.toString());
+        if (session.getStatus() != TableSession.Status.OPEN || session.getWaiter() != null) {
+            throw ApiException.conflict("Session cannot be accepted");
+        }
+    }
+
+    @Override
+    public void serveItems(List<UUID> itemIds, Employee waiter) {
+        each(
+                itemIds,
+                itemId -> {
+                    OrderItem item = db.get(OrderItem.class, itemId.toString());
+                    serve(item.getOrder().getSession().getId(), itemId, waiter);
+                });
+    }
+
+    // One merged group is one bill and one waiter: taking any table takes every table still
+    // waiting on the same bill, all at once. Any refused table refuses the whole group.
     @Override
     public void accept(UUID sessionId, Employee waiter) {
         TableSession session = db.get(TableSession.class, sessionId.toString());
         if (session.getStatus() != TableSession.Status.OPEN || session.getWaiter() != null) {
             throw ApiException.conflict("Session cannot be accepted");
         }
+        List<TableSession> group =
+                session.getBill().getSessions().stream()
+                        .filter(
+                                s ->
+                                        s.getStatus() == TableSession.Status.OPEN
+                                                && s.getWaiter() == null)
+                        .toList();
+        // The area is checked on the first table of the booking only; the others follow it.
         Area area = waiter.getAssignedArea();
-        if (area != null && !same(area, session.getTable().getArea())) {
+        TableSession lead =
+                session.getBill().getSessions().stream()
+                        .min(Comparator.comparing(TableSession::getStartedAt))
+                        .orElse(session);
+        if (area != null && !same(area, lead.getTable().getArea())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Table is outside your assigned area");
         }
-        boolean firstOfReservation = isFirstAccepted(session);
-        session.setWaiter(waiter);
-        session.setAcceptedAt(Instant.now());
-        if (!firstOfReservation) return;
-        for (ReservationItem preorder :
-                reservationItems.findByReservation(session.getReservation())) {
-            OrderItem line =
-                    addToCart(
-                            session,
-                            waiter,
-                            preorder.getMenuItem(),
-                            preorder.getQuantity(),
-                            preorder.getNote());
-            line.setPreorder(preorder);
-            line.setUnitPrice(preorder.getUnitPrice());
+        Instant now = Instant.now();
+        for (TableSession member : group) {
+            member.setWaiter(waiter);
+            member.setAcceptedAt(now);
+            // Check-in already sent the preorder as round 1, filed under the receptionist
+            // because an order needs a waiter; the waiter who takes the table now owns it.
+            for (Order preorder :
+                    db.query(
+                            Order.class,
+                            "from Order o where o.session=?1 and o.waiter.role=?2",
+                            member,
+                            Role.RECEPTIONIST)) preorder.setWaiter(waiter);
         }
     }
-
-    // A group booking spans several tables; only the first accepted table carries the preorder.
-    private boolean isFirstAccepted(TableSession session) {
-        return session.getReservation() != null
-                && db.query(
-                                TableSession.class,
-                                "from TableSession s where s.reservation=?1 and s.acceptedAt is"
-                                        + " not null",
-                                session.getReservation())
-                        .isEmpty();
-    }
-
     @Override
     public void addDraft(UUID sessionId, UUID menuItemId, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = orderingSession(sessionId);
         MenuItem menu = db.get(MenuItem.class, menuItemId.toString());
         requireAvailable(menu);
         addToCart(session, waiter, menu, BigDecimal.ONE, "");
@@ -142,18 +176,19 @@ public class WaiterServiceImpl implements WaiterService {
     @Override
     public void editDraft(
             UUID sessionId, UUID draftId, BigDecimal quantity, String note, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = orderingSession(sessionId);
         OrderItem draft = ownDraft(session, waiter, draftId);
         String cleanNote = note == null ? "" : note.trim();
         validateQuantity(quantity);
-        if (cleanNote.length() > MAX_NOTE) throw invalid("Note too long");
+        if (cleanNote.length() > MAX_DISH_NOTE)
+            throw invalid("note", "Ghi chú món tối đa " + MAX_DISH_NOTE + " ký tự.");
         draft.setQuantity(quantity);
         draft.setNote(cleanNote);
     }
 
     @Override
     public void removeDraft(UUID sessionId, UUID draftId, String reason, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = orderingSession(sessionId);
         OrderItem draft = ownDraft(session, waiter, draftId);
         if (draft.getPreorder() != null) {
             String label = PREORDER_REMOVAL_REASONS.get(reason == null ? "" : reason);
@@ -173,7 +208,7 @@ public class WaiterServiceImpl implements WaiterService {
 
     @Override
     public void submit(UUID sessionId, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = orderingSession(sessionId);
         Order order =
                 orders.findBySessionAndWaiterAndStatus(session, waiter, Order.Status.DRAFT)
                         .orElseThrow(() -> invalid("No draft items"));
@@ -196,44 +231,70 @@ public class WaiterServiceImpl implements WaiterService {
         order.setStatus(Order.Status.SUBMITTED);
         billing.recalculate(billing.bill(session));
         events.notify(
-                Role.KITCHEN, "NEW_ORDER", "New order", session.getTable().getCode(), id(order));
+                Role.KITCHEN,
+                "NEW_ORDER",
+                "New order",
+                session.getBill().representativeCode(session),
+                id(order));
+        recordAssist(session, waiter, "assist-submit", "đã gọi thêm món");
     }
 
     @Override
     public void serve(UUID sessionId, UUID itemId, Employee waiter) {
-        TableSession session = ownSession(sessionId, waiter);
+        // Any waiter may carry a ready dish out; servedBy records who did, even for another's table.
+        TableSession session = db.get(TableSession.class, sessionId.toString());
+        if (session.getStatus() == TableSession.Status.CLOSED)
+            throw ApiException.conflict("Session is closed");
         OrderItem item = sessionItem(session, itemId);
         if (item.getStatus() != OrderItem.Status.READY)
             throw ApiException.conflict("Item is not ready");
         item.setStatus(OrderItem.Status.SERVED);
         item.setServedAt(Instant.now());
+        item.setServedBy(waiter);
     }
 
     @Override
     public void requestCancel(UUID sessionId, UUID itemId, String reason, Employee waiter) {
-        TableSession session = orderingSession(sessionId, waiter);
+        TableSession session = requireOrderingOpen(ownSession(sessionId, waiter));
         OrderItem item = sessionItem(session, itemId);
-        if (!CANCELLABLE.contains(item.getStatus()))
-            throw ApiException.conflict("Item cannot be cancelled");
-        if (approvals.existsByTypeAndTargetIdAndStatus(
-                ApprovalRequest.Type.CANCEL_ITEM, item.getId(), ApprovalRequest.Status.PENDING)) {
-            throw ApiException.conflict("A cancel request is already pending");
-        }
-        if (item.getStatus() == OrderItem.Status.SUBMITTED) {
-            cancelNow(session, item, reason);
+        if (OrderItem.NOT_BILLABLE.contains(item.getStatus()))
+            throw ApiException.conflict("Món đã bị hủy hoặc bỏ khỏi hóa đơn.");
+        String table = session.getBill().representativeCode(session);
+        if (withdrawable(item)) {
+            withdraw(session, item, table, waiter);
             return;
         }
-        BigDecimal amount = Values.whole(item.getUnitPrice().multiply(item.getQuantity()));
-        billing.request(
-                ApprovalRequest.Type.CANCEL_ITEM,
-                "ORDER_ITEM",
-                item.getId(),
-                amount,
-                reason,
-                waiter);
-    }
-
-    private void cancelNow(TableSession session, OrderItem item, String reason) {
+        reason = reason == null ? "" : reason.trim();
+        if (reason.isEmpty()) throw invalid("reason", "Vui lòng nhập lý do hủy.");
+        if (reason.length() > MAX_NOTE)
+            throw invalid("reason", "Lý do hủy tối đa " + MAX_NOTE + " ký tự.");
+        if (!CANCELLABLE.contains(item.getStatus())) {
+            // The kitchen has started (or the guest has the dish): a manager or cashier decides.
+            ApprovalRequest r =
+                    billing.request(
+                            ApprovalRequest.Type.CANCEL_ITEM,
+                            "ORDER_ITEM",
+                            item.getId(),
+                            Values.whole(item.getUnitPrice().multiply(item.getQuantity())),
+                            reason,
+                            waiter);
+            events.notify(
+                    Role.CASHIER,
+                    "CANCEL_ITEM_REQUEST",
+                    "Yêu cầu hủy món",
+                    item.getItemName() + " · Bàn " + table + " · " + reason,
+                    id(r));
+            if (item.getStatus() != OrderItem.Status.SERVED) {
+                // The kitchen keeps cooking until the request is decided, but must know it may stop.
+                events.notify(
+                        Role.KITCHEN,
+                        "CANCEL_ITEM_REQUEST",
+                        "Phục vụ xin hủy món, chờ duyệt",
+                        item.getItemName() + " · Bàn " + table + " · " + reason,
+                        id(item.getOrder()));
+            }
+            return;
+        }
         item.setStatus(OrderItem.Status.CANCELLED);
         item.setRejectionReason(reason);
         billing.recalculate(billing.bill(session));
@@ -241,94 +302,65 @@ public class WaiterServiceImpl implements WaiterService {
                 Role.KITCHEN,
                 "ITEM_CANCELLED",
                 "Món đã bị hủy",
-                item.getItemName() + " · Bàn " + session.getTable().getCode(),
+                item.getItemName() + " · Bàn " + table,
                 id(item.getOrder()));
+    }
+
+    /**
+     * The kitchen has not picked the dish up yet: the line is simply taken back, so it leaves the
+     * guest's list, the kitchen board and the bill. A preorder line or one an incident points at
+     * keeps the old rule so nothing it is tied to loses its target.
+     */
+    private boolean withdrawable(OrderItem item) {
+        return item.getStatus() == OrderItem.Status.SUBMITTED
+                && item.getStartedAt() == null
+                && item.getPreorder() == null
+                && db.query(Incident.class, "from Incident i where i.orderItem=?1", item).isEmpty();
+    }
+
+    private void withdraw(TableSession session, OrderItem item, String table, Employee waiter) {
+        Order order = item.getOrder();
+        String dish =
+                item.getQuantity().stripTrailingZeros().toPlainString()
+                        + " × "
+                        + item.getItemName();
+        // The row goes away; the audit log keeps who took back what, from which table and order.
+        events.audit(
+                waiter,
+                "withdraw-item",
+                order.getId(),
+                "ORDER",
+                "Hủy món bếp chưa làm: " + dish + " · Bàn " + table + " · món " + item.getId());
+        orderItems.delete(item);
+        billing.recalculate(billing.bill(session));
+        events.notify(
+                Role.KITCHEN,
+                "ITEM_CANCELLED",
+                "Món đã bị hủy",
+                dish + " · Bàn " + table,
+                id(order));
     }
 
     @Override
     public void requestPriority(UUID sessionId, UUID orderId, String reason, Employee waiter) {
         TableSession session = ownSession(sessionId, waiter);
         Order order = db.get(Order.class, orderId.toString());
-        if (!same(order.getSession(), session)) throw invalid("Order belongs to another session");
+        if (!same(order.getSession().getBill(), session.getBill()))
+            throw invalid("Order belongs to another session");
         order.setPriorityAt(Instant.now());
         order.setPriorityBy(waiter);
         order.setPriorityReason(reason);
         events.notify(
                 Role.KITCHEN,
                 "PRIORITY",
-                "Ưu tiên đơn · Bàn " + session.getTable().getCode(),
+                "Ưu tiên đơn · Bàn " + session.getBill().representativeCode(session),
                 reason,
                 id(order));
     }
 
     @Override
-    public void requestPayment(UUID sessionId, Employee waiter) {
-        TableSession session = ownSession(sessionId, waiter);
-        if (session.getStatus() != TableSession.Status.OPEN)
-            throw ApiException.conflict("Payment already requested");
-        Bill bill = billing.bill(session);
-        pendingChanges.requirePayable(
-                bill.getSessions().stream()
-                        .map(TableSession::getId)
-                        .collect(java.util.stream.Collectors.toSet()));
-        List<String> pendingTables =
-                bill.getSessions().stream()
-                        .filter(s -> orderItems.existsByOrderSessionAndStatusIn(s, NOT_SERVED_YET))
-                        .map(s -> s.getTable().getCode())
-                        .sorted()
-                        .toList();
-        if (!pendingTables.isEmpty()) {
-            throw ApiException.conflict(
-                    "Còn món chưa phục vụ ở bàn: "
-                            + String.join(", ", pendingTables)
-                            + ". Cần phục vụ hết món của mọi bàn trong hóa đơn.");
-        }
-        billing.recalculate(bill);
-        if (bill.getTotal().signum() <= 0) throw ApiException.conflict("Bill has no payable items");
-
-        session.setStatus(TableSession.Status.PAYMENT_REQUESTED);
-        bill.setRequestedAt(Instant.now());
-        events.notify(
-                Role.CASHIER,
-                "PAYMENT_REQUEST",
-                "Payment requested",
-                session.getTable().getCode(),
-                id(bill));
-    }
-
-    @Override
-    public void withdrawPaymentRequest(UUID sessionId, Employee waiter) {
-        TableSession session = ownSession(sessionId, waiter);
-        if (session.getStatus() != TableSession.Status.PAYMENT_REQUESTED)
-            throw ApiException.conflict("Payment not requested");
-        Bill bill = billing.bill(session);
-        billing.editable(bill);
-
-        session.setStatus(TableSession.Status.OPEN);
-        bill.setRequestedAt(null);
-        events.notify(
-                Role.CASHIER,
-                "PAYMENT_REQUEST_WITHDRAWN",
-                "Payment request withdrawn",
-                session.getTable().getCode(),
-                id(bill));
-    }
-
-    // Optional bookkeeping: payment already closed the session and put the table in CLEANING.
-    @Override
-    public void guestLeft(UUID sessionId, boolean confirmed, Employee waiter) {
-        TableSession session = ownedSession(sessionId, waiter);
-        if (!confirmed
-                || session.getGuestLeftAt() != null
-                || billing.bill(session).getStatus() != Bill.Status.PAID) {
-            throw ApiException.conflict("Confirm departure after payment");
-        }
-        session.setGuestLeftAt(Instant.now());
-    }
-
-    @Override
     public void clean(UUID sessionId, boolean confirmed, Employee waiter) {
-        TableSession session = ownedSession(sessionId, waiter);
+        TableSession session = staffedSession(sessionId);
         if (!confirmed
                 || session.getStatus() != TableSession.Status.CLOSED
                 || session.getTable().getStatus() != TableStatus.CLEANING
@@ -343,6 +375,7 @@ public class WaiterServiceImpl implements WaiterService {
                         .isEmpty()) {
             throw ApiException.conflict("Table is not waiting to be cleaned");
         }
+        if (session.getGuestLeftAt() == null) session.setGuestLeftAt(Instant.now());
         session.getTable().setStatus(TableStatus.AVAILABLE);
         events.notify(
                 Role.RECEPTIONIST,
@@ -350,6 +383,97 @@ public class WaiterServiceImpl implements WaiterService {
                 "Bàn " + session.getTable().getCode() + " đã sẵn sàng",
                 "Đã dọn xong",
                 id(session.getTable()));
+        recordAssist(session, waiter, "assist-clean", "đã dọn bàn");
+    }
+
+    // Guests sat down and left without ordering: there is nothing to pay, so the waiter frees the
+    // table. Anything with a dish or money on it goes to the cashier instead.
+    @Override
+    public void releaseEmpty(UUID sessionId, Employee waiter) {
+        TableSession session = ownSession(sessionId, waiter);
+        Bill bill = billing.bill(session);
+        if (bill.getStatus() != Bill.Status.OPEN) {
+            throw ApiException.conflict("Chỉ hủy được bàn có hóa đơn đang mở.");
+        }
+        // A merged group is one bill: guests who leave without ordering free every table of it.
+        List<TableSession> group =
+                bill.getSessions().stream()
+                        .filter(s -> s.getStatus() != TableSession.Status.CLOSED)
+                        .toList();
+        if (group.stream().anyMatch(s -> !same(s.getWaiter(), waiter))) {
+            throw new ApiException(
+                    HttpStatus.FORBIDDEN, "Nhóm bàn ghép có bàn do phục vụ khác phụ trách.");
+        }
+        boolean hasDishes =
+                !db.query(
+                                OrderItem.class,
+                                "from OrderItem i where i.order.session.bill=?1 and i.status not in ?2",
+                                bill,
+                                OrderItem.NOT_BILLABLE)
+                        .isEmpty();
+        if (hasDishes) {
+            throw ApiException.conflict(
+                    "Bàn đã có món, không hủy được. Thu ngân sẽ đóng hóa đơn khi khách thanh toán.");
+        }
+        if (billing.deposit(bill).signum() > 0
+                || !db.query(
+                                Payment.class,
+                                "from Payment p where p.bill=?1 and p.status in ?2",
+                                bill,
+                                EnumSet.of(Payment.Status.PENDING, Payment.Status.COMPLETED))
+                        .isEmpty()) {
+            throw ApiException.conflict("Bàn đã có tiền cọc hoặc thanh toán, hãy chuyển thu ngân xử lý.");
+        }
+        if (!db.query(
+                        ApprovalRequest.class,
+                        "from ApprovalRequest r where r.type in ?1 and r.status=?2 and r.targetId in ?3",
+                        PendingTableChanges.TYPES,
+                        ApprovalRequest.Status.PENDING,
+                        group.stream().map(TableSession::getId).toList())
+                .isEmpty()) {
+            throw ApiException.conflict("Bàn đang có yêu cầu ghép/tách chờ duyệt.");
+        }
+        Instant now = Instant.now();
+        bill.setStatus(Bill.Status.VOIDED);
+        for (TableSession member : group) {
+            member.setStatus(TableSession.Status.CLOSED);
+            member.setEndedAt(now.isBefore(member.getStartedAt()) ? member.getStartedAt() : now);
+            if (member.getGuestLeftAt() == null) member.setGuestLeftAt(now);
+            member.getTable().setStatus(TableStatus.AVAILABLE);
+            Reservation reservation = member.getReservation();
+            if (reservation != null && reservation.getStatus() == Reservation.Status.SEATED) {
+                reservation.setStatus(Reservation.Status.COMPLETED);
+            }
+            events.notify(
+                    Role.RECEPTIONIST,
+                    "TABLE_READY",
+                    "Bàn " + member.getTable().getCode() + " đã sẵn sàng",
+                    "Khách về không gọi món, phục vụ đã hủy bàn",
+                    id(member.getTable()));
+        }
+    }
+
+    @Override
+    public void cleanTables(List<UUID> sessionIds, boolean confirmed, Employee waiter) {
+        each(sessionIds, sessionId -> clean(sessionId, confirmed, waiter));
+    }
+
+    // Any waiter may help a table that has an owner; the owner stays in charge of it.
+    private TableSession staffedSession(UUID sessionId) {
+        TableSession session = db.get(TableSession.class, sessionId.toString());
+        if (session.getWaiter() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Bàn chưa có người phụ trách.");
+        }
+        return session;
+    }
+
+    private void recordAssist(TableSession session, Employee helper, String action, String what) {
+        Employee owner = session.getWaiter();
+        if (same(owner, helper)) return;
+        String text =
+                "Bàn " + session.getTable().getCode() + " · " + helper.getFullName() + " " + what;
+        events.audit(helper, action, session.getId(), "TABLE_SESSION", text);
+        events.notify(owner, "TABLE", "Có người hỗ trợ bàn của bạn", text, id(session));
     }
 
     private TableSession ownedSession(UUID sessionId, Employee waiter) {
@@ -367,8 +491,16 @@ public class WaiterServiceImpl implements WaiterService {
         return session;
     }
 
-    private TableSession orderingSession(UUID sessionId, Employee waiter) {
-        TableSession session = ownSession(sessionId, waiter);
+    // Dishes of a merged bill belong to the bill: whichever table the waiter opened, the cart and
+    // the sent rounds go on the representative table.
+    private TableSession orderingSession(UUID sessionId) {
+        TableSession session = staffedSession(sessionId);
+        TableSession representative = session.getBill().orderingSession(session);
+        return requireOrderingOpen(
+                same(representative, session) ? session : staffedSession(representative.getId()));
+    }
+
+    private TableSession requireOrderingOpen(TableSession session) {
         if (session.getStatus() != TableSession.Status.OPEN || session.getGuestLeftAt() != null) {
             throw ApiException.conflict("Ordering is closed");
         }
@@ -396,7 +528,7 @@ public class WaiterServiceImpl implements WaiterService {
 
     private OrderItem sessionItem(TableSession session, UUID itemId) {
         OrderItem item = db.get(OrderItem.class, itemId.toString());
-        if (!same(item.getOrder().getSession(), session))
+        if (!same(item.getOrder().getSession().getBill(), session.getBill()))
             throw invalid("Item belongs to another session");
         return item;
     }
@@ -432,6 +564,20 @@ public class WaiterServiceImpl implements WaiterService {
     private static UUID uuid(Map<String, Object> command, String key) {
         try {
             return UUID.fromString(required(command, key, 100));
+        } catch (IllegalArgumentException e) {
+            throw invalid("Invalid " + key);
+        }
+    }
+
+    private static void each(List<UUID> ids, Consumer<UUID> action) {
+        if (ids.isEmpty()) throw invalid("Nothing selected");
+        ids.stream().distinct().forEach(action);
+    }
+
+    private static List<UUID> uuids(Map<String, Object> command, String key) {
+        if (!(command.get(key) instanceof List<?> values)) throw invalid("Invalid " + key);
+        try {
+            return values.stream().map(value -> UUID.fromString(String.valueOf(value))).toList();
         } catch (IllegalArgumentException e) {
             throw invalid("Invalid " + key);
         }

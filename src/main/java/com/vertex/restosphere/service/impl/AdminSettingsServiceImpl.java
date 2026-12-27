@@ -111,10 +111,23 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
                             "emailNotifications",
                             SystemSettingsRequest::emailNotifications,
                             RestaurantSettings::isEmailNotifications,
-                            (s, v) -> s.setEmailNotifications((Boolean) v)));
+                            (s, v) -> s.setEmailNotifications((Boolean) v)),
+                    new Field(
+                            "preorderLeadMinutes",
+                            SystemSettingsRequest::preorderLeadMinutes,
+                            RestaurantSettings::getPreorderLeadMinutes,
+                            (s, v) -> s.setPreorderLeadMinutes((Integer) v)),
+                    new Field(
+                            "earlyCheckInMinutes",
+                            SystemSettingsRequest::earlyCheckInMinutes,
+                            RestaurantSettings::getEarlyCheckInMinutes,
+                            (s, v) -> s.setEarlyCheckInMinutes((Integer) v)));
 
     private static final Set<String> RATES =
             Set.of("billing.serviceChargePercent", "billing.vatPercent");
+
+    // Missing field keeps the stored value, so older clients can still save settings.
+    private static final Set<String> OPTIONAL = Set.of("preorderLeadMinutes", "earlyCheckInMinutes");
 
     private final WorkspaceStore store;
     private final CurrentUserService currentUser;
@@ -146,6 +159,9 @@ public class AdminSettingsServiceImpl implements AdminSettingsService {
         List<Object> values = new ArrayList<>();
         for (Field f : FIELDS) {
             Object value = f.in().apply(req);
+            if (value == null && OPTIONAL.contains(f.name())) {
+                continue;
+            }
             if (!same(f.get().apply(settings), value)) {
                 changed.add(f);
                 values.add(value);

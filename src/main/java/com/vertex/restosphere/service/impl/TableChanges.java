@@ -21,6 +21,7 @@ import com.vertex.restosphere.repository.PaymentRepository;
 import com.vertex.restosphere.repository.RestaurantTableRepository;
 import com.vertex.restosphere.repository.TableSessionRepository;
 import com.vertex.restosphere.service.BillingWorkflow;
+import com.vertex.restosphere.service.ServiceWorkflow;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -35,7 +36,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class TableChanges {
 
-    public record MergePlan(TableSession target, TableSession source) {}
+    /** {@code representative} is the session the waiter chose to show the group as, or null. */
+    public record MergePlan(
+            TableSession target, TableSession source, TableSession representative) {}
 
     public record SplitLine(OrderItem item, BigDecimal quantity) {}
 
@@ -43,6 +46,7 @@ public class TableChanges {
             TableSession from, RestaurantTable table, List<SplitLine> lines, int guestCount) {}
 
     private final BillingWorkflow billing;
+    private final ServiceWorkflow events;
     private final TableSessionRepository sessions;
     private final RestaurantTableRepository tables;
     private final OrderRepository orders;
@@ -51,6 +55,11 @@ public class TableChanges {
     private final ApprovalRequestRepository approvals;
 
     public MergePlan checkMerge(Employee owner, UUID targetSessionId, UUID sourceSessionId) {
+        return checkMerge(owner, targetSessionId, sourceSessionId, null);
+    }
+
+    public MergePlan checkMerge(
+            Employee owner, UUID targetSessionId, UUID sourceSessionId, UUID representativeTableId) {
         if (targetSessionId.equals(sourceSessionId)) {
             throw ApiException.badRequest("Hãy chọn một bàn khác để ghép.");
         }
@@ -67,20 +76,115 @@ public class TableChanges {
         requireMergeable(voided);
         voided.getSessions().forEach(s -> requireOwnSession(owner, s));
         keep.getSessions().forEach(s -> requireOwnSession(owner, s));
-        return new MergePlan(target, source);
+        TableSession representative = null;
+        if (representativeTableId != null) {
+            representative =
+                    java.util.stream.Stream.concat(
+                                    keep.getSessions().stream(), voided.getSessions().stream())
+                            .filter(s -> s.getTable().getId().equals(representativeTableId))
+                            .findFirst()
+                            .orElseThrow(
+                                    () ->
+                                            ApiException.badRequest(
+                                                    "representativeTableId",
+                                                    "Bàn đại diện phải là một bàn trong nhóm ghép."));
+        }
+        return new MergePlan(target, source, representative);
+    }
+
+    // A dish counts once it was sent to the kitchen and not dropped: that is money on the bill.
+    private boolean hasBilledDish(Bill bill) {
+        return bill.getSessions().stream()
+                .anyMatch(
+                        s ->
+                                orderItems.findByOrderSessionId(s.getId()).stream()
+                                        .anyMatch(i -> !OrderItem.NOT_BILLABLE.contains(i.getStatus())));
     }
 
     public SessionChangeResponse merge(MergePlan plan) {
         Bill keep = plan.target().getBill();
         Bill voided = plan.source().getBill();
+        // The group is shown as the chosen table; otherwise as the table that already has
+        // dishes, so the dishes need not move; otherwise as a table picked earlier; otherwise as
+        // its first table.
+        TableSession representative = plan.representative();
+        if (representative == null && hasBilledDish(keep)) representative = keep.representative();
+        if (representative == null && hasBilledDish(voided))
+            representative = voided.representative();
+        if (representative == null && keep.getRepresentativeSession() != null)
+            representative = keep.representative();
+        if (representative == null && voided.getRepresentativeSession() != null)
+            representative = voided.representative();
         List<TableSession> moving = List.copyOf(voided.getSessions());
         moving.forEach(s -> s.setBill(keep));
         keep.getSessions().addAll(moving);
         voided.getSessions().clear();
+        voided.setRepresentativeSession(null);
         voided.setStatus(Bill.Status.VOIDED);
+        keep.setRepresentativeSession(
+                representative == null ? keep.primarySession() : representative);
+        moveCarts(keep);
         billing.recalculate(keep);
+        // Waiters merge without approval; the cashier is told so the bill on the till follows.
+        events.notify(
+                Role.CASHIER,
+                "TABLE_CHANGED",
+                "Đã ghép bàn",
+                "Bàn " + keep.tableCodes() + " · hóa đơn " + keep.getCode(),
+                keep.getId().toString());
         return new SessionChangeResponse(plan.target().getId(), keep.getId(), keep.getCode());
     }
+
+    /** Show the merged bill as another of its tables; unsent carts follow it. */
+    public SessionChangeResponse changeRepresentative(
+            Employee owner, UUID sessionId, UUID tableId) {
+        TableSession session = find(sessionId);
+        Bill bill = session.getBill();
+        bill.getSessions().forEach(s -> requireOwnSession(owner, s, NOT_YOURS));
+        if (bill.getStatus() != Bill.Status.OPEN) {
+            throw ApiException.conflict("Hóa đơn " + bill.getCode() + " đã đóng.");
+        }
+        TableSession representative =
+                bill.getSessions().stream()
+                        .filter(s -> s.getTable().getId().equals(tableId))
+                        .findFirst()
+                        .orElseThrow(
+                                () ->
+                                        ApiException.badRequest(
+                                                "tableId",
+                                                "Bàn đại diện phải là một bàn trong nhóm ghép."));
+        bill.setRepresentativeSession(representative);
+        moveCarts(bill);
+        return new SessionChangeResponse(representative.getId(), bill.getId(), bill.getCode());
+    }
+
+    /**
+     * Dishes ordered for a merged bill wait in one cart per waiter on the representative table:
+     * carts left on other tables of the group are folded into it.
+     */
+    private void moveCarts(Bill bill) {
+        TableSession to = bill.representative();
+        for (TableSession from : List.copyOf(bill.getSessions())) {
+            if (from.getId().equals(to.getId())) continue;
+            for (Order old : orders.findBySessionAndStatus(from, Order.Status.DRAFT)) {
+                var cart =
+                        orders.findBySessionAndWaiterAndStatus(
+                                to, old.getWaiter(), Order.Status.DRAFT);
+                if (cart.isEmpty()) {
+                    old.setSession(to);
+                    orders.flush();
+                    continue;
+                }
+                orderItems.findByOrderIdIn(List.of(old.getId()))
+                        .forEach(draft -> draft.setOrder(cart.get()));
+                orderItems.flush();
+                orders.delete(old);
+                orders.flush();
+            }
+        }
+    }
+
+    private static final String NOT_YOURS = "Bạn chỉ được đổi bàn đại diện của bàn do mình phụ trách.";
 
     public SplitPlan checkSplit(
             Employee owner,
@@ -137,6 +241,17 @@ public class TableChanges {
         plan.table().setStatus(TableStatus.OCCUPIED);
         billing.recalculate(old);
         billing.recalculate(bill);
+        events.notify(
+                Role.CASHIER,
+                "TABLE_CHANGED",
+                "Đã tách bàn",
+                "Bàn "
+                        + from.getTable().getCode()
+                        + " tách sang bàn "
+                        + plan.table().getCode()
+                        + " · hóa đơn mới "
+                        + bill.getCode(),
+                bill.getId().toString());
         return new SessionChangeResponse(session.getId(), bill.getId(), bill.getCode());
     }
 
@@ -196,15 +311,17 @@ public class TableChanges {
         if (ids.size() != items.size()) {
             throw ApiException.badRequest("items", "Mỗi món chỉ được chọn một lần.");
         }
+        // Dishes of a merged bill belong to the bill, not to one of its tables.
         var owned =
-                orderItems.findByOrderSessionId(from.getId()).stream()
+                from.getBill().getSessions().stream()
+                        .flatMap(s -> orderItems.findByOrderSessionId(s.getId()).stream())
                         .collect(Collectors.toMap(OrderItem::getId, Function.identity()));
         return items.stream().map(req -> toLine(owned.get(req.itemId()), req)).toList();
     }
 
     private SplitLine toLine(OrderItem item, SplitItemRequest req) {
         if (item == null) {
-            throw ApiException.badRequest("items", "Có món không thuộc bàn đang tách.");
+            throw ApiException.badRequest("items", "Có món không thuộc hóa đơn của bàn đang tách.");
         }
         if (OrderItem.NOT_BILLABLE.contains(item.getStatus())) {
             throw ApiException.badRequest("items", "Chỉ tách được món đã gửi bếp và chưa bị hủy.");
@@ -246,6 +363,7 @@ public class TableChanges {
         copy.setStartedAt(item.getStartedAt());
         copy.setReadyAt(item.getReadyAt());
         copy.setServedAt(item.getServedAt());
+        copy.setServedBy(item.getServedBy());
         copy.setNote(item.getNote());
         copy.setRejectionReason(item.getRejectionReason());
         return copy;

@@ -4,13 +4,10 @@ import com.vertex.restosphere.config.OpenApiConfig;
 import com.vertex.restosphere.dto.request.ApprovalDecisionRequest;
 import com.vertex.restosphere.dto.request.CashierAdjustmentRequestRequest;
 import com.vertex.restosphere.dto.request.CashierReasonRequest;
-import com.vertex.restosphere.dto.request.CashierReturnPaymentRequest;
 import com.vertex.restosphere.dto.response.CashierBillResponse;
 import com.vertex.restosphere.dto.response.CashierRequestResponse;
-import com.vertex.restosphere.dto.response.TableChangeRequestResponse;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.CashierRequestService;
-import com.vertex.restosphere.service.TableChangeRequestService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,7 +34,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class CashierRequestController {
     private final CashierRequestService service;
-    private final TableChangeRequestService tableChanges;
 
     @GetMapping("/requests")
     public List<CashierRequestResponse> requests(@AuthenticationPrincipal Jwt jwt) {
@@ -63,24 +59,16 @@ public class CashierRequestController {
     }
 
     @PostMapping("/requests/{id}/decision")
-    public TableChangeRequestResponse decide(
+    public CashierRequestResponse decide(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID id,
             @Valid @RequestBody ApprovalDecisionRequest req) {
-        return tableChanges.decide(CurrentUserService.idOf(jwt), id, req);
+        return service.decide(CurrentUserService.idOf(jwt), id, req);
     }
 
     @PostMapping("/requests/{id}/withdraw")
     public CashierRequestResponse withdraw(
             @AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return service.withdraw(CurrentUserService.idOf(jwt), id);
-    }
-
-    @PostMapping("/bills/{id}/return-payment-request")
-    public CashierBillResponse returnPaymentRequest(
-            @AuthenticationPrincipal Jwt jwt,
-            @PathVariable UUID id,
-            @Valid @RequestBody CashierReturnPaymentRequest req) {
-        return service.returnPaymentRequest(CurrentUserService.idOf(jwt), id, req);
     }
 }

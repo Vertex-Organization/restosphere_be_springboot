@@ -19,7 +19,6 @@ import com.vertex.restosphere.entity.Payment;
 import com.vertex.restosphere.entity.Reservation;
 import com.vertex.restosphere.entity.RestaurantSettings;
 import com.vertex.restosphere.exception.ApiException;
-import com.vertex.restosphere.repository.CashierShiftRepository;
 import com.vertex.restosphere.repository.EmployeeRepository;
 import com.vertex.restosphere.repository.PaymentRepository;
 import com.vertex.restosphere.repository.ReservationRepository;
@@ -63,7 +62,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
     private final WorkspaceCommit writes;
     private final ServiceWorkflow workflow;
     private final PaymentRepository payments;
-    private final CashierShiftRepository shifts;
+    private final CashierShiftPolicy shiftPolicy;
     private final RestaurantSettingsRepository settings;
     private final EmployeeRepository employees;
     private final PasswordEncoder passwordEncoder;
@@ -274,8 +273,9 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         return outcome;
     }
 
-    // A deposit is whatever the reservation asks for, never the client's number: the cashier only
-    // says how it was paid. It lands on the reservation, not on a bill, until the guest checks in.
+    // A deposit is whatever the reservation still owes, never the client's number: the cashier
+    // only says how it was paid. It lands on the reservation, not on a bill, until the guest
+    // checks in.
     private Outcome createDeposit(
             UUID actorId,
             UUID reservationId,
@@ -302,18 +302,17 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
             return new Outcome(CashierPaymentResponse.from(p), false);
         }
         Reservation reservation = store.get(Reservation.class, reservationId.toString());
-        if (reservation.getStatus() != Reservation.Status.PENDING
-                || !reservation.awaitingDeposit()) {
+        // A PENDING booking pays its whole deposit; a CONFIRMED one only the top-up for dishes
+        // reception added after confirming.
+        if (!PayosLinks.owesDeposit(reservation)) {
             throw ApiException.conflict("Đặt bàn này không còn chờ thu cọc.");
         }
         if (method == Payment.Method.CASH && reservation.getDepositCashRequestedAt() == null) {
             // Cash only arrives through reception handing the guest over; keeps one clear queue.
             throw ApiException.conflict("Lễ tân chưa chuyển đặt bàn này sang thu ngân.");
         }
-        CashierShift shift =
-                shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                        .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
-        BigDecimal amount = reservation.getDepositAmount();
+        CashierShift shift = shiftPolicy.forPayment(user.getId());
+        BigDecimal amount = reservation.depositShortfall();
         // The guest may not also pay the old QR: drop it before taking the money.
         payosLinks.cancelDepositLink(reservation, "Đã thu cọc tại quầy");
         Payment payment = new Payment();
@@ -393,9 +392,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         if (payments.existsByBillIdAndStatus(bill.getId(), Payment.Status.PENDING)) {
             throw ApiException.conflict("Hóa đơn đang có mã QR payOS chờ thanh toán.");
         }
-        CashierShift shift =
-                shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                        .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        CashierShift shift = shiftPolicy.forPayment(user.getId());
         Payment payment = new Payment();
         payment.setBill(bill);
         payment.setCashierShift(shift);
@@ -422,8 +419,8 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         return new Outcome(CashierPaymentResponse.from(payment), true);
     }
 
-    // Loads the bill and checks it can take money now: current version, check requested, all
-    // served.
+    // Loads the bill and checks it can take money now: current version, open bill, all served.
+    // The cashier does not wait for a waiter request.
     private Bill payableBill(UUID billId, Long billVersion) {
         Bill bill = store.get(Bill.class, billId.toString());
         billing.requireVersion(bill, billVersion);
@@ -432,8 +429,8 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
 
     private Bill requirePayable(Bill bill) {
         billing.recalculate(bill);
-        if (bill.getStatus() != Bill.Status.OPEN || !bill.awaitingPayment()) {
-            throw ApiException.conflict("Bill is not awaiting payment");
+        if (bill.getStatus() != Bill.Status.OPEN || bill.getSessions().isEmpty()) {
+            throw ApiException.conflict("Bill is not open for payment");
         }
         if (billing.items(bill).stream().anyMatch(i -> UNSERVED.contains(i.getStatus()))) {
             throw ApiException.conflict("Unserved dishes remain");
@@ -443,16 +440,23 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
 
     @Transactional
     @Override
-    public CashierBillResponse closeZero(UUID actorId, UUID billId) {
+    public CashierBillResponse closeZero(UUID actorId, UUID billId, String surplus) {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
-        shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        CashierShift shift = shiftPolicy.forPayment(user.getId());
         requirePayable(bill);
         if (billing.outstanding(bill).signum() > 0) {
             throw ApiException.conflict("Hóa đơn còn số tiền phải thu.");
         }
+        // No dish and no deposit means no money at all: that table is the waiter's to release.
+        if (billing.items(bill).stream()
+                        .allMatch(i -> OrderItem.NOT_BILLABLE.contains(i.getStatus()))
+                && billing.deposit(bill).signum() <= 0) {
+            throw ApiException.conflict(
+                    "Hóa đơn chưa có món nào. Phục vụ hủy bàn trống, thu ngân không đóng hóa đơn này.");
+        }
+        settleSurplus(bill, surplus, shift);
         billing.settle(bill);
         writes.commit(user, "close-zero-bill");
         billing.notifyPaid(bill);
@@ -460,6 +464,26 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         return billViews.view(billId);
     }
 
+    // A deposit bigger than the bill is never left hanging: the cashier says what happened to the
+    // surplus. A cash refund leaves the drawer (taken off expected cash when the shift closes);
+    // VOLUNTARY means the guest chose to leave it. Nothing goes back through payOS.
+    private void settleSurplus(Bill bill, String choice, CashierShift shift) {
+        BigDecimal surplus = billing.depositRefund(bill);
+        if (surplus.signum() <= 0) return;
+        Bill.SurplusMethod method;
+        try {
+            method = Bill.SurplusMethod.valueOf(choice == null ? "" : choice.trim());
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest(
+                    "surplus",
+                    "Chọn cách xử lý phần cọc dư "
+                            + String.format("%,d", surplus.longValue()).replace(',', '.')
+                            + "đ: hoàn tiền mặt cho khách hoặc ghi nhận khách tự nguyện để lại.");
+        }
+        bill.setDepositSurplusMethod(method);
+        bill.setDepositSurplusAmount(surplus);
+        bill.setDepositSurplusShift(method == Bill.SurplusMethod.REFUND_CASH ? shift : null);
+    }
     @Transactional
     @Override
     public Outcome createPayosLink(UUID actorId, UUID billId, CashierPayosLinkRequest req) {
@@ -468,9 +492,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         Bill bill = payableBill(billId, req.billVersion());
         BigDecimal outstanding = billing.outstanding(bill);
         if (outstanding.signum() <= 0) throw ApiException.conflict("Bill is already paid");
-        CashierShift shift =
-                shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                        .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        CashierShift shift = shiftPolicy.forPayment(user.getId());
         var pending =
                 payments.findByBillIdAndMethodAndStatus(
                         bill.getId(), Payment.Method.PAYOS, Payment.Status.PENDING);
@@ -492,8 +514,7 @@ public class CashierPaymentServiceImpl implements CashierPaymentService {
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.CASHIER);
         restaurantLock.acquire();
         Bill bill = store.get(Bill.class, billId.toString());
-        shifts.findFirstByCashierIdAndClosedAtIsNull(user.getId())
-                .orElseThrow(() -> ApiException.conflict("Open a cashier shift first"));
+        shiftPolicy.forPayment(user.getId());
         var pending =
                 payments.findByBillIdAndMethodAndStatus(
                         bill.getId(), Payment.Method.PAYOS, Payment.Status.PENDING);

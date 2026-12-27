@@ -7,7 +7,16 @@ import java.util.UUID;
 
 public interface TableSessionService {
 
-    SessionChangeResponse merge(UUID actorId, UUID targetSessionId, UUID sourceSessionId);
+    default SessionChangeResponse merge(UUID actorId, UUID targetSessionId, UUID sourceSessionId) {
+        return merge(actorId, targetSessionId, sourceSessionId, null);
+    }
+
+    /** {@code representativeTableId} may be null: see {@code TableChanges.merge}. */
+    SessionChangeResponse merge(
+            UUID actorId, UUID targetSessionId, UUID sourceSessionId, UUID representativeTableId);
+
+    /** Show the merged bill of {@code sessionId} as {@code tableId}, one of its tables. */
+    SessionChangeResponse changeRepresentative(UUID actorId, UUID sessionId, UUID tableId);
 
     SessionChangeResponse split(
             UUID actorId,

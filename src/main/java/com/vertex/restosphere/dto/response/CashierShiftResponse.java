@@ -17,8 +17,14 @@ public record CashierShiftResponse(
         Instant closedAt,
         BigDecimal expectedCash,
         BigDecimal countedCash,
-        String closingNote) {
+        String closingNote,
+        /** Deposit surplus refunded in cash from this drawer; only filled while the shift is open. */
+        BigDecimal cashRefunds) {
     public static CashierShiftResponse from(CashierShift s) {
+        return from(s, null);
+    }
+
+    public static CashierShiftResponse from(CashierShift s, BigDecimal cashRefunds) {
         return new CashierShiftResponse(
                 s.getId(),
                 Values.code("S", s),
@@ -30,6 +36,7 @@ public record CashierShiftResponse(
                 s.getClosedAt(),
                 s.getExpectedCash(),
                 s.getCountedCash(),
-                s.getNote());
+                s.getNote(),
+                cashRefunds);
     }
 }

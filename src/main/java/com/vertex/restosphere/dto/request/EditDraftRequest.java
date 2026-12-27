@@ -6,4 +6,4 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 public record EditDraftRequest(
-        @NotNull @Positive BigDecimal quantity, @Size(max = 1000) String note) {}
+        @NotNull @Positive BigDecimal quantity, @Size(max = 120) String note) {}

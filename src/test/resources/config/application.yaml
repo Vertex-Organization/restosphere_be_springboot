@@ -1,4 +1,7 @@
 app:
+  cashier:
+    # Most cashier tests cover the shift flow; CashierShiftsDisabledApiIntegrationTests turns it off.
+    shifts-enabled: true
   security:
     jwt:
       secret: test-only-secret-not-used-outside-of-tests

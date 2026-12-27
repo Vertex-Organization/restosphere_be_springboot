@@ -9,9 +9,11 @@ import com.vertex.restosphere.dto.response.TableChangeRequestResponse;
 import com.vertex.restosphere.entity.ApprovalRequest;
 import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Notification;
+import com.vertex.restosphere.entity.TableSession;
 import com.vertex.restosphere.exception.ApiException;
 import com.vertex.restosphere.repository.ApprovalRequestRepository;
 import com.vertex.restosphere.repository.NotificationRepository;
+import com.vertex.restosphere.repository.TableSessionRepository;
 import com.vertex.restosphere.security.CurrentUserService;
 import com.vertex.restosphere.service.RestaurantLock;
 import com.vertex.restosphere.service.ServiceWorkflow;
@@ -41,6 +43,7 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
     private final PendingTableChanges pending;
     private final ApprovalRequestRepository approvals;
     private final NotificationRepository notifications;
+    private final TableSessionRepository sessions;
 
     @Override
     public TableChangeRequestResponse requestMerge(
@@ -48,14 +51,29 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         Employee user = currentUser.require(actorId, Role.ADMIN, Role.WAITER);
         restaurantLock.acquire();
         pending.requireNone(sessionId, req.otherSessionId());
-        var plan = changes.checkMerge(user, sessionId, req.otherSessionId());
+        var plan =
+                changes.checkMerge(
+                        user, sessionId, req.otherSessionId(), req.representativeTableId());
+        if (user.getRole() == Role.WAITER) {
+            var change = changes.merge(plan);
+            writes.commit(user, "merge-sessions");
+            return TableChangeRequestResponse.done(
+                    ApprovalRequest.Type.MERGE_TABLE,
+                    sessionId,
+                    req.otherSessionId(),
+                    null,
+                    null,
+                    null,
+                    change);
+        }
         ApprovalRequest r =
                 create(
                         ApprovalRequest.Type.MERGE_TABLE,
                         sessionId,
                         reasonOr(req.reason(), "Ghép bàn"),
                         PendingTableChanges.write(
-                                new PendingTableChanges.MergePayload(req.otherSessionId())),
+                                new PendingTableChanges.MergePayload(
+                                        req.otherSessionId(), req.representativeTableId())),
                         user);
         announce(
                 r,
@@ -77,6 +95,18 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         List<SplitItemRequest> items = req.items() == null ? List.of() : req.items();
         var plan =
                 changes.checkSplit(user, sessionId, req.targetTableId(), items, req.guestCount());
+        if (user.getRole() == Role.WAITER) {
+            var change = changes.split(plan);
+            writes.commit(user, "split-session");
+            return TableChangeRequestResponse.done(
+                    ApprovalRequest.Type.SPLIT_TABLE,
+                    sessionId,
+                    null,
+                    req.targetTableId(),
+                    req.guestCount(),
+                    items,
+                    change);
+        }
         ApprovalRequest r =
                 create(
                         ApprovalRequest.Type.SPLIT_TABLE,
@@ -129,6 +159,19 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         if (note.length() > MAX_NOTE || (!approve && note.length() < MIN_REJECT)) {
             throw ApiException.badRequest("reason", "Lý do phải từ 5 đến 200 ký tự.");
         }
+        // Requests left from before payments closed them: end them instead of failing forever.
+        if (approve
+                && PendingTableChanges.sessionsOf(r).stream()
+                        .map(sessions::findById)
+                        .anyMatch(
+                                s ->
+                                        s.isEmpty()
+                                                || s.get().getStatus()
+                                                        == TableSession.Status.CLOSED)) {
+            pending.expire(r, PendingTableChanges.PAID_NOTE);
+            writes.commit(user, "expire-table-change");
+            return TableChangeRequestResponse.from(r);
+        }
         String result = approve ? execute(r) : "";
         r.setStatus(approve ? ApprovalRequest.Status.APPROVED : ApprovalRequest.Status.REJECTED);
         r.setDecidedBy(user);
@@ -143,7 +186,12 @@ public class TableChangeRequestServiceImpl implements TableChangeRequestService 
         try {
             if (r.getType() == ApprovalRequest.Type.MERGE_TABLE) {
                 var payload = PendingTableChanges.merge(r);
-                var plan = changes.checkMerge(null, r.getTargetId(), payload.otherSessionId());
+                var plan =
+                        changes.checkMerge(
+                                null,
+                                r.getTargetId(),
+                                payload.otherSessionId(),
+                                payload.representativeTableId());
                 changes.merge(plan);
                 return "Đã ghép bàn "
                         + plan.source().getTable().getCode()
