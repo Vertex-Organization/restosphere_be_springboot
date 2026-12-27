@@ -8,6 +8,7 @@ import com.vertex.restosphere.entity.Employee;
 import com.vertex.restosphere.entity.Notification;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 
@@ -15,6 +16,16 @@ class CashierNotificationApiIntegrationTests extends CashierApiTestBase {
     @Override
     String prefix() {
         return "c9";
+    }
+
+    // Other test classes share this database and may leave cashier notifications behind
+    @BeforeEach
+    void removeLeftoverNotifications() {
+        tx.executeWithoutResult(
+                s -> {
+                    em.createQuery("delete from NotificationRead").executeUpdate();
+                    em.createQuery("delete from Notification").executeUpdate();
+                });
     }
 
     private Notification notification(String kind, Role audience, Employee recipient, String path) {
