@@ -119,7 +119,10 @@ class ReservationCapacityTests {
         assertTrue(toBook >= 0, "Test cần ít nhất " + left + " ghế trống");
         while (toBook > 0) {
             int guests = Math.min(toBook, 200);
-            book(guests, null);
+            var filler = book(guests, null);
+            // Staff bookings get a free table at once, which may be the one of the tested area
+            db.query(ReservationTable.class, "from ReservationTable a where a.reservation=?1", filler)
+                    .forEach(db::remove);
             toBook -= guests;
         }
     }
