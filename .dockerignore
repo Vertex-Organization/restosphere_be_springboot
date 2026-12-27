@@ -1,0 +1,4 @@
+# Only pom.xml and src are needed; this also keeps .env out of the build
+*
+!pom.xml
+!src
