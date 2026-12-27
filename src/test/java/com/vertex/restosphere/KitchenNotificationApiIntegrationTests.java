@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 
@@ -21,6 +22,16 @@ class KitchenNotificationApiIntegrationTests extends KitchenApiTestBase {
     @Override
     String prefix() {
         return "k5";
+    }
+
+    // Other test classes share this database and may leave kitchen notifications behind
+    @BeforeEach
+    void removeLeftoverNotifications() {
+        tx.executeWithoutResult(
+                s -> {
+                    em.createQuery("delete from NotificationRead").executeUpdate();
+                    em.createQuery("delete from Notification").executeUpdate();
+                });
     }
 
     private Notification notification(String kind, Role audience, Employee recipient, String path) {
