@@ -159,3 +159,13 @@ Mọi trường hợp **cọc lớn hơn tổng hóa đơn** (khách bỏ bớt 
 | Admin đầu tiên | tạo từ `ADMIN_EMAIL` / `ADMIN_PASSWORD` khi khởi động | `AdminBootstrapConfig` |
 | Quản lý nhập sai mật khẩu xác nhận chuyển khoản | khóa 15 phút sau 10 lần | `FailureLimiter(10, 15 phút)` |
 | Endpoint công khai có giới hạn tốc độ | đặt bàn, tra cứu, hủy, đăng ký thành viên | `PublicRateLimiter` |
+
+## 8. Cập nhật tức thời
+
+| Quy tắc | Vị trí |
+| --- | --- |
+| Máy chủ báo "có thay đổi" qua STOMP tại `/api/v1/ws` sau khi giao dịch lưu xong; tin chỉ có tên loại dữ liệu, màn hình tải lại qua REST API | `RealtimeChangeListener` |
+| Mỗi vai trò một kênh: `/topic/kitchen`, `/topic/cashier`, `/topic/manager`, `/topic/staff` (lễ tân và phục vụ). Quản trị viên chưa có kênh | `RealtimeChannel`, `RealtimeAuthInterceptor` |
+| Access token gửi trong khung CONNECT, không đặt trên URL; token hết hạn thì máy chủ đóng kết nối với mã 4001 | `RealtimeSessions` |
+| Đang kết nối: tải lại dự phòng mỗi 30 giây. Mất kết nối: web 5 giây (thẻ ẩn 15 giây, riêng quản lý tạm dừng), app 15 giây | `api/realtime/polling.ts` (web), `store/app-store.tsx` (app) |
+| Thêm bảng mới cần báo cho màn hình thì thêm vào `AUDIENCE`. Lệnh JPQL cập nhật hàng loạt không được báo | `RealtimeChangeListener` |
