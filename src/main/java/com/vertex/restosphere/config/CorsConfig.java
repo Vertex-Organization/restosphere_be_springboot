@@ -21,6 +21,12 @@ public class CorsConfig {
         config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        // React Native always sends an Origin with a WebSocket and it does not match behind a
+        // tunnel.
+        // Any origin is safe here: the token travels in the CONNECT frame, never in a cookie.
+        CorsConfiguration realtime = new CorsConfiguration();
+        realtime.setAllowedOriginPatterns(List.of("*"));
+        source.registerCorsConfiguration(RealtimeConfig.ENDPOINT, realtime);
         source.registerCorsConfiguration("/**", config);
         return source;
     }

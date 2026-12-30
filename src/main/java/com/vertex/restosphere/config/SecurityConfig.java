@@ -83,6 +83,10 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers(HttpMethod.POST, PAYOS_WEBHOOK)
                                         .permitAll()
+                                        // Browsers cannot send a token with the handshake;
+                                        // RealtimeAuthInterceptor checks the CONNECT frame.
+                                        .requestMatchers(HttpMethod.GET, RealtimeConfig.ENDPOINT)
+                                        .permitAll()
                                         .requestMatchers(
                                                 request ->
                                                         dev
